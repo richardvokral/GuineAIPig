@@ -1,0 +1,12 @@
+menu "GuineAIPig"
+
+    config GUINEAPIG_BACKEND_URL
+        string "Adresa backendu (ws:// nebo wss://)"
+        default ""
+        help
+            WebSocket adresa backendu, např. wss://<backend>/ws. Prázdná hodnota znamená,
+            že zařízení se k backendu nepřipojuje a reaguje jen lokálními zvuky.
+            Hodnotu lze na konkrétní desce přepsat klíčem "backend_url" v NVS.
+            Do repozitáře se žádná adresa nezapisuje.
+
+endmenu

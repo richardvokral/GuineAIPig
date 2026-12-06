@@ -1,0 +1,235 @@
+// Firmware morčete: zapojení jádra (guineapig_core) a adaptérů do jedné smyčky událostí.
+//
+// Smyčka běží v hlavní úloze a je jediná, kdo volá DeviceController a ProtocolClient.
+// Ostatní úlohy (tlačítko, Wi-Fi, WebSocket, mikrofon, reproduktor) jen posílají AppEvent
+// do fronty. Časovače (reconnect, ping, hlídací časovač automatu) se vyhodnocují v tick()
+// podle nextDeadline().
+//
+// NELADĚNO, VYŽADUJE DESKU (fáze 4): ověřeno jen překladem a hostovými testy jádra.
+#include <algorithm>
+#include <cinttypes>
+#include <cstdio>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "board.hpp"
+#include "driver/gpio.h"
+#include "esp_app_desc.h"
+#include "esp_log.h"
+#include "esp_mac.h"
+#include "esp_random.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "guineapig/controller.hpp"
+#include "guineapig/i2s_audio.hpp"
+#include "guineapig/nvs_settings_store.hpp"
+#include "guineapig/websocket_transport.hpp"
+#include "guineapig/wifi_station.hpp"
+#include "sdkconfig.h"
+#include "sound_bank.hpp"
+
+namespace {
+
+using namespace guineapig;
+
+constexpr const char* kTag = "guineapig";
+constexpr UBaseType_t kQueueLength = 64;
+/** Nejdelší čekání smyčky, i když žádný časovač neběží. */
+constexpr int64_t kMaxIdleMs = 100;
+constexpr TickType_t kButtonPoll = pdMS_TO_TICKS(10);
+/** Kolik po sobě jdoucích stejných čtení tlačítka znamená změnu (odskok kontaktu). */
+constexpr int kButtonStableReads = 3;
+
+/** Událost z jiné úlohy pro smyčku aplikace. */
+struct AppEvent {
+  enum class Kind : uint8_t { button, transport, captured, playback_done, capture_failed };
+  Kind kind = Kind::button;
+  TransportEvent transport;
+  std::vector<int16_t> samples;
+  uint32_t generation = 0;
+};
+
+QueueHandle_t gQueue = nullptr;
+
+void post(std::unique_ptr<AppEvent> event) {
+  AppEvent* raw = event.release();
+  if (xQueueSend(gQueue, &raw, 0) != pdTRUE) {
+    delete raw;
+    ESP_LOGW(kTag, "fronta smyčky je plná, událost zahozena");
+  }
+}
+
+void post(AppEvent::Kind kind) {
+  auto event = std::make_unique<AppEvent>();
+  event->kind = kind;
+  post(std::move(event));
+}
+
+int64_t nowMs() { return esp_timer_get_time() / 1000; }
+
+double randomUnit() { return static_cast<double>(esp_random()) / 4294967296.0; }
+
+/** Identifikátor zařízení z MAC adresy (vyhovuje IdSchema: [A-Za-z0-9_-]). */
+std::string clientId() {
+  uint8_t mac[6] = {};
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  char id[32];
+  std::snprintf(id, sizeof id, "atom-%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3],
+                mac[4], mac[5]);
+  return id;
+}
+
+/** Tlačítko (G41) čtené dotazováním s ošetřením odskoku. Stisk = událost `button`. */
+void buttonTask(void* /*arg*/) {
+  gpio_config_t io = {};
+  io.pin_bit_mask = 1ULL << static_cast<unsigned>(board::kButton);
+  io.mode = GPIO_MODE_INPUT;
+  io.pull_up_en = GPIO_PULLUP_ENABLE;
+  gpio_config(&io);
+  bool pressed = false;
+  int stable = 0;
+  for (;;) {
+    vTaskDelay(kButtonPoll);
+    const bool down = gpio_get_level(board::kButton) == 0;
+    if (down == pressed) {
+      stable = 0;
+      continue;
+    }
+    if (++stable < kButtonStableReads) continue;
+    pressed = down;
+    stable = 0;
+    if (pressed) post(AppEvent::Kind::button);
+  }
+}
+
+void handleTransport(const TransportEvent& event, WebSocketTransport& transport,
+                     ProtocolClient& client) {
+  if (!transport.accept(event)) return;  // starší spojení
+  switch (event.type) {
+    case TransportEvent::Type::opened:
+      client.handleOpen();
+      break;
+    case TransportEvent::Type::text:
+      client.handleText(event.payload);
+      break;
+    case TransportEvent::Type::binary:
+      client.handleBinary(reinterpret_cast<const uint8_t*>(event.payload.data()),
+                          event.payload.size());
+      break;
+    case TransportEvent::Type::closed:
+      client.handleClosed(event.closeCode, "");
+      break;
+  }
+}
+
+TickType_t waitTicks(const std::optional<int64_t>& deadline) {
+  int64_t waitMs = kMaxIdleMs;
+  if (deadline) waitMs = std::clamp<int64_t>(*deadline - nowMs(), 0, kMaxIdleMs);
+  return pdMS_TO_TICKS(static_cast<uint32_t>(waitMs));
+}
+
+}  // namespace
+
+extern "C" void app_main(void) {
+  gQueue = xQueueCreate(kQueueLength, sizeof(AppEvent*));
+  if (gQueue == nullptr) {
+    ESP_LOGE(kTag, "nelze založit frontu smyčky");
+    return;
+  }
+
+  // ---------- nastavení (jen z NVS desky a z Kconfig, nic z repozitáře) ----------
+  if (!initNvs()) ESP_LOGE(kTag, "NVS nejde inicializovat, nastavení nebude k dispozici");
+  NvsSettingsStore settings;
+  std::string backendUrl = CONFIG_GUINEAPIG_BACKEND_URL;
+  if (auto stored = settings.getString(settings_key::kBackendUrl)) backendUrl = *stored;
+  if (backendUrl.empty()) {
+    ESP_LOGW(kTag, "adresa backendu není nastavená, morče zůstane offline");
+  }
+
+  // ---------- síť ----------
+  WifiStation wifi;
+  if (auto ssid = settings.getString(settings_key::kWifiSsid)) {
+    const std::string password = settings.getString(settings_key::kWifiPassword).value_or("");
+    if (!wifi.start(*ssid, password, {})) ESP_LOGE(kTag, "Wi-Fi nejde spustit");
+  } else {
+    ESP_LOGW(kTag, "Wi-Fi není nastavené (NVS \"%s\"); provisioning doplní fáze 4",
+             std::string(settings_key::kWifiSsid).c_str());
+  }
+  WebSocketTransport transport(
+      backendUrl, [&wifi] { return wifi.isConnected(); },
+      [](TransportEvent&& event) {
+        auto app = std::make_unique<AppEvent>();
+        app->kind = AppEvent::Kind::transport;
+        app->transport = std::move(event);
+        post(std::move(app));
+      });
+
+  // ---------- audio ----------
+  AudioCallbacks callbacks;
+  callbacks.captured = [](const int16_t* samples, std::size_t count) {
+    auto app = std::make_unique<AppEvent>();
+    app->kind = AppEvent::Kind::captured;
+    app->samples.assign(samples, samples + count);
+    post(std::move(app));
+  };
+  callbacks.playbackDone = [](uint32_t generation) {
+    auto app = std::make_unique<AppEvent>();
+    app->kind = AppEvent::Kind::playback_done;
+    app->generation = generation;
+    post(std::move(app));
+  };
+  callbacks.captureFailed = [] { post(AppEvent::Kind::capture_failed); };
+  I2sAudio audio(board::kAudioPins, std::move(callbacks));
+  if (!audio.begin()) ESP_LOGE(kTag, "audio nejde spustit");
+  EmbeddedSoundBank sounds;
+
+  // ---------- řadič ----------
+  ControllerConfig config;
+  config.backendConfigured = !backendUrl.empty();
+  config.clientId = clientId();
+  config.clientVersion = esp_app_get_description()->version;
+  config.getToken = [&settings] { return settings.getString(settings_key::kDeviceToken); };
+  DeviceController controller(std::move(config), transport, audio, sounds, &nowMs, &randomUnit,
+                              [](std::string_view line) {
+                                ESP_LOGI(kTag, "%.*s", static_cast<int>(line.size()),
+                                         line.data());
+                              });
+  ESP_LOGI(kTag, "morče %s (verze %s)", clientId().c_str(), esp_app_get_description()->version);
+
+  if (xTaskCreate(&buttonTask, "button", 3072, nullptr, 5, nullptr) != pdPASS) {
+    ESP_LOGE(kTag, "nelze spustit úlohu tlačítka");
+  }
+  controller.dispatch(DeviceEvent::of(EventType::power_on));
+
+  // ---------- smyčka událostí ----------
+  for (;;) {
+    AppEvent* raw = nullptr;
+    if (xQueueReceive(gQueue, &raw, waitTicks(controller.nextDeadline())) == pdTRUE) {
+      const std::unique_ptr<AppEvent> event(raw);
+      switch (event->kind) {
+        case AppEvent::Kind::button:
+          controller.dispatch(DeviceEvent::of(EventType::button));
+          break;
+        case AppEvent::Kind::transport:
+          handleTransport(event->transport, transport, controller.client());
+          break;
+        case AppEvent::Kind::captured:
+          controller.onCaptured(event->samples.data(), event->samples.size());
+          break;
+        case AppEvent::Kind::playback_done:
+          // Hlášení z přehrávání přerušeného stop_playback se ignoruje.
+          if (audio.isCurrent(event->generation)) controller.onPlaybackDone();
+          break;
+        case AppEvent::Kind::capture_failed:
+          controller.onCaptureFailed();
+          break;
+      }
+    }
+    controller.tick();
+  }
+}

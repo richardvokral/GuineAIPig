@@ -22,3 +22,10 @@ test-results/
 
 # Kopie assets/sounds pro simulátor (scripts/copy-sounds.mjs)
 apps/web/public/sounds/
+
+# Firmware (ESP-IDF): výstupy buildu, stažené komponenty a lokální konfigurace
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/host_tests/build/

@@ -86,6 +86,16 @@
 výpadek serveru klienta nezablokuje. Simulované události jsou označené. Nastavení osobnosti,
 hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skutečnou AI.
 
+- **Fáze 3 (firmware v cloudu):** `firmware/`, ESP-IDF v6.1.1 pro ESP32-S3 (M5Stack Atom
+  VoiceS3R, 8 MB flash, 8 MB Octal PSRAM). Jádro v čistém C++17 (`components/guineapig_core`):
+  kodek všech zpráv protokolu, stavový automat, klient protokolu (reconnect, ping, 4005/4006)
+  a řadič zařízení, port TypeScriptu. Oddělené adaptéry: síť (Wi-Fi, `esp_websocket_client`),
+  audio (I2S), úložiště (NVS) – jen kostry, **neladěno, vyžaduje desku**. Hostové testy
+  (`firmware/host_tests`, doctest) procházejí všech 8 scénářů automatu a fixtures zpráv.
+  CI: job hostových testů a build firmwaru s artefaktem `guineapig-firmware-esp32s3`
+  (bootloader, tabulka oddílů, aplikace, sloučený obraz od 0x0, `flash_args`). Návod
+  `firmware/README.md`. **Firmware nikdy neběžel na desce.**
+
 ## Jen mock / simulace
 
 - **Celý backend běží jen v režimu `mock`.** Simulátor to ukazuje žlutým pruhem „MOCK režim“.
@@ -127,7 +137,11 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
   spuštěná lokálně jako `http.Server` obsloužila `/healthz`, `/status` a WebSocket
   `hello` → `welcome` a s `VERCEL_ENV=production` bez tajemství odmítla start. Na skutečném
   Vercelu nic neběželo (přepisy cest a Fluid compute neověřené).
-- Nic na hardwaru.
+- Firmware: hostové testy lokálně 50/50 (1520 asercí); build ESP-IDF v6.1.1 v Dockeru
+  (`espressif/idf:v6.1.1`) pro esp32s3 bez varování překladače, aplikace 1,2 MB (62 % oddílu
+  volných), `idf.py merge-bin` vytvořil sloučený obraz. Build v CI viz historie níže.
+- Nic na hardwaru. Firmware nikdo nenahrál do desky; ovladač kodeku ES8311 chybí, piny
+  a tlačítko jsou převzaté z dokumentace, neověřené.
 
 ## Blokováno
 
@@ -143,8 +157,9 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
 1. Živý test poskytovatelů, až Richard dodá klíče s limitem útraty a ID hlasu.
 2. Richard: nasadit na Vercel podle `docs/DEPLOYMENT.md` (nejdřív mock) a ověřit simulátor
    se skutečným mikrofonem na HTTPS (podmínka fáze 1).
-3. Fáze 3: ESP-IDF projekt pro Atom, C++ jádro (protokol, automat) s hostovými testy nad
-   sdílenými scénáři, build v CI s flashovatelnými artefakty (rozpracováno).
+3. Fáze 4 (s deskou): nahrát artefakt z CI, inicializace kodeku ES8311, ověřit piny,
+   tlačítko, mikrofon, reproduktor, Wi-Fi a spojení s backendem; provisioning Wi-Fi.
+   Bez desky už další fáze nejde posunout dál (kromě živého testu AI a nasazení).
 
 Úkol pro Richarda: objednat M5Stack Atom VoiceS3R (C126-ECHO).
 
@@ -162,3 +177,4 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
 | 6. 12. 2026 | Úsporný režim spojení (4005/4006, stav `standby` v automatu), protokol 1.3.0. |
 | 6. 12. 2026 | Skuteční poskytovatelé AI (ElevenLabs, OpenAI) za proměnnými, testy bez sítě. |
 | 6. 12. 2026 | Backend na Vercelu (jedna funkce s WebSocketem) vedle Railway, návod Vercel-first. |
+| 6. 12. 2026 | Fáze 3: firmware ESP-IDF v6.1.1 pro Atom, C++ jádro s hostovými testy, build a artefakty v CI. |

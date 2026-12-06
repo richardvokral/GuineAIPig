@@ -2,6 +2,22 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 6. 12. 2026 — Fáze 3: firmware
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| ESP-IDF v6.1.1 připnuté v `firmware/esp-idf-version.txt` (jediný zdroj pro CI i README); CI builduje přes `espressif/esp-idf-ci-action` v1.2.0 a ukládá i sloučený obraz pro nahrání od 0x0 | AGENTS.md: připnout ESP-IDF; podmínka fáze 3 (flashovatelné artefakty z CI). |
+| Jádro firmwaru je čisté C++17 bez ESP-IDF, výjimek a RTTI; automat, klient a kodek jsou port TypeScriptu a sdílené fixtures jsou smlouva mezi TS a C++ | Jedno chování v simulátoru i na desce; jádro jde testovat na PC (hostové testy). |
+| Síť, audio a úložiště jsou adaptéry za rozhraními `Transport`, `AudioPort`, `SettingsStore`; v testech falešné implementace | PRD fáze 3: oddělené adaptéry; ovladače se nesmí ladit naslepo. |
+| JSON přes cJSON (na desce registr `espressif/cjson` ==1.7.19~2, na PC cJSON v1.7.19, MIT) se striktní předkontrolou a ručně přepsanými pravidly zod | ESP-IDF 6 už komponentu json nemá; zprávy se musí validovat stejně jako v TS. |
+| WebSocket přes `espressif/esp_websocket_client` ==1.8.0 (Apache-2.0) s vypnutým automatickým reconnectem | Reconnect a backoff řídí jádro stejně jako TS klient (včetně 4005/4006). |
+| Hostové testy: doctest v2.5.3 (MIT) přes FetchContent; fixtures se čtou za běhu z `packages/protocol/fixtures` | Žádné kopie fixtures, které by se rozešly. |
+| Jedna smyčka událostí v hlavní úloze, časovače jako deadliny v `tick()`; ostatní úlohy jen posílají události do fronty | Stejný model jako čistý automat; žádné souběžné změny stavu. |
+| Oddíly: nvs + phy_init + factory 3 MB, zbytek 8 MB flash volný pro OTA; 8 MB Octal PSRAM zapnutá | Deska ESP32-S3-PICO-1-N8R8 (docs.m5stack.com, datasheet Espressif). |
+| Wi-Fi, adresa backendu a token jen v NVS desky (jmenný prostor `guineapig`); adresa backendu i v Kconfig s prázdným výchozím | Repozitář je veřejný; provisioning portál až ve fázi 4. |
+| Lokální zvuky z `assets/sounds` se do firmwaru vkládají přes `EMBED_FILES` | Stejné soubory jako v simulátoru, bez kopií. |
+| Audio na desce 16 kHz podle protokolu; inicializace kodeku ES8311 a ladění pinů odloženy do fáze 4 | Bez desky nejde ověřit; piny převzaty jako fakta z docs.m5stack.com a z konfigurace firmwaru XiaoZhi (MIT), žádný převzatý kód. |
+
 ## 6. 12. 2026 — Backend na Vercelu (vedle Railway)
 
 | Rozhodnutí | Důvod |

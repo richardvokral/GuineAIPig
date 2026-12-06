@@ -1,0 +1,4 @@
+## Závislosti jádra z registru komponent ESP-IDF (verze připnuté přesně).
+## Hostové testy používají stejnou verzi cJSON (host_tests/CMakeLists.txt).
+dependencies:
+  espressif/cjson: '==1.7.19~2'

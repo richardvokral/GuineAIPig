@@ -1,0 +1,3 @@
+## Závislosti síťového adaptéru z registru komponent ESP-IDF (verze připnuté přesně).
+dependencies:
+  espressif/esp_websocket_client: '==1.8.0'

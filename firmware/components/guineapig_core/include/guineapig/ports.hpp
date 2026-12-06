@@ -1,0 +1,65 @@
+// Rozhraní adaptérů (síť, audio, úložiště). Jádro zná jen tato rozhraní; implementace pro
+// ESP-IDF jsou v komponentách guineapig_network, guineapig_audio a guineapig_storage,
+// v hostových testech falešné implementace.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace guineapig {
+
+/**
+ * Jedno WebSocket spojení s backendem. Volá ho jen jedno vlákno (smyčka DeviceController).
+ * Výsledky (otevření, zprávy, zavření) hlásí adaptér zpět do smyčky, která je předá
+ * ProtocolClient::handleOpen / handleText / handleBinary / handleClosed.
+ * Po `close()` už adaptér o tomto spojení nic nehlásí.
+ */
+class Transport {
+ public:
+  virtual ~Transport() = default;
+  /** Začne se připojovat (asynchronně). false = pokus nejde ani začít (např. chybí Wi-Fi). */
+  virtual bool open() = 0;
+  virtual void close(int code, std::string_view reason) = 0;
+  virtual bool isOpen() const = 0;
+  virtual bool sendText(std::string_view text) = 0;
+  virtual bool sendBinary(const uint8_t* data, std::size_t size) = 0;
+};
+
+/**
+ * Mikrofon a reproduktor, PCM s16le mono 16 kHz. Zachycené audio a konec přehrávání hlásí
+ * adaptér do smyčky (DeviceController::onCaptured, onPlaybackDone, onCaptureFailed).
+ */
+class AudioPort {
+ public:
+  virtual ~AudioPort() = default;
+  virtual bool startCapture() = 0;
+  virtual void stopCapture() = 0;
+  /** Zařadí vzorky do fronty přehrávání (kopie). Po dohrání celé fronty přijde playback_done. */
+  virtual bool play(const int16_t* samples, std::size_t count) = 0;
+  /** Okamžitě umlčí reproduktor a zahodí frontu (bez playback_done). */
+  virtual void stopPlayback() = 0;
+};
+
+/** Trvalé nastavení zařízení (na desce NVS). Hodnoty jsou jen v zařízení, ne v repozitáři. */
+class SettingsStore {
+ public:
+  virtual ~SettingsStore() = default;
+  virtual std::optional<std::string> getString(std::string_view key) = 0;
+  virtual bool setString(std::string_view key, std::string_view value) = 0;
+  virtual bool erase(std::string_view key) = 0;
+};
+
+/** Klíče nastavení (NVS: nejvýš 15 znaků). */
+namespace settings_key {
+inline constexpr std::string_view kWifiSsid = "wifi_ssid";
+inline constexpr std::string_view kWifiPassword = "wifi_pass";
+/** Přepíše adresu backendu z Kconfig (CONFIG_GUINEAPIG_BACKEND_URL). */
+inline constexpr std::string_view kBackendUrl = "backend_url";
+/** Token zařízení pro `hello.token` (tokeny zařízení doplní fáze 4). */
+inline constexpr std::string_view kDeviceToken = "device_token";
+}  // namespace settings_key
+
+}  // namespace guineapig

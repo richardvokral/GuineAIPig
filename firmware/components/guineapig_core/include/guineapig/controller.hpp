@@ -1,0 +1,98 @@
+// Řadič zařízení: spojuje stavový automat (device.hpp), klienta protokolu (client.hpp)
+// a adaptéry (ports.hpp). Stejná role jako apps/web/lib/simulator-controller.ts v simulátoru:
+// hlásí automatu události a provádí jeho akce. Žádná vlastní logika chování.
+//
+// Vše se volá z jednoho vlákna (smyčka v main/). Adaptéry z jiných vláken posílají události
+// do fronty smyčky, ne sem přímo.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "guineapig/client.hpp"
+#include "guineapig/device.hpp"
+#include "guineapig/ports.hpp"
+#include "guineapig/wav.hpp"
+
+namespace guineapig {
+
+/** Lokální zvuky uložené v zařízení (na desce vložené do flash). */
+class SoundBank {
+ public:
+  virtual ~SoundBank() = default;
+  virtual std::optional<PcmView> sound(LocalSound sound) = 0;
+};
+
+struct ControllerConfig {
+  /** false = adresa backendu není nastavená: akce `connect` nic neudělá, morče zůstane offline. */
+  bool backendConfigured = false;
+  std::string clientId;
+  std::string clientVersion;
+  std::function<std::optional<std::string>()> getToken;
+};
+
+using LogFn = std::function<void(std::string_view)>;
+
+class DeviceController : private ClientListener {
+ public:
+  DeviceController(ControllerConfig config, Transport& transport, AudioPort& audio,
+                   SoundBank& sounds, std::function<int64_t()> now,
+                   std::function<double()> random, LogFn log = {});
+
+  /** Předá událost automatu a provede vrácené akce. Události z akcí se zařadí do fronty. */
+  void dispatch(const DeviceEvent& event);
+
+  /** Audio z mikrofonu (PCM 16 kHz mono). */
+  void onCaptured(const int16_t* samples, std::size_t count);
+  void onPlaybackDone() { dispatch(DeviceEvent::of(EventType::playback_done)); }
+  void onCaptureFailed() { dispatch(DeviceEvent::of(EventType::capture_failed)); }
+
+  /** Události transportu se předávají klientovi: client().handleOpen() atd. */
+  ProtocolClient& client() { return client_; }
+  const ProtocolClient& client() const { return client_; }
+
+  /** Časovače klienta a hlídací časovač automatu. Volat pravidelně. */
+  void tick();
+  std::optional<int64_t> nextDeadline() const;
+
+  const DeviceState& state() const { return device_; }
+  std::optional<int64_t> watchdogDeadline() const { return watchdogDeadline_; }
+
+ private:
+  // ClientListener
+  void onConnection(ConnectionState state, std::string_view detail,
+                    std::optional<int64_t> retryInMs) override;
+  void onWelcome(const WelcomeMessage& welcome) override;
+  void onExchange(const ExchangeEvent& event) override;
+  void onAudio(std::string_view exchangeId, const uint8_t* data, std::size_t size) override;
+
+  void run(const DeviceAction& action);
+  void playSound(LocalSound sound);
+  void armWatchdog(WatchdogStage stage);
+  void sendAudioStart(ActivationTrigger trigger, bool simulated);
+  void log(const std::string& message) const;
+
+  ControllerConfig config_;
+  AudioPort& audio_;
+  SoundBank& sounds_;
+  std::function<int64_t()> now_;
+  std::function<double()> random_;
+  LogFn log_;
+  ProtocolClient client_;
+
+  DeviceState device_;
+  std::deque<DeviceEvent> queue_;
+  bool dispatching_ = false;
+  ConnectionState connection_ = ConnectionState::disconnected;
+  std::optional<int64_t> watchdogDeadline_;
+  std::optional<WatchdogStage> watchdogStage_;
+  /** Výměna, kterou začal tento řadič (zprávy k jiným výměnám se ignorují). */
+  std::optional<std::string> exchangeId_;
+};
+
+}  // namespace guineapig

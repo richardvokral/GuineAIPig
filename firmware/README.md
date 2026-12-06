@@ -1,0 +1,223 @@
+# Firmware AI morčete (ESP32-S3, M5Stack Atom VoiceS3R)
+
+> **Firmware NEBYL spuštěn na desce.** Nikdo ho zatím nenahrál do skutečného Atomu.
+> Ověřené je jen tohle: firmware se přeloží pro ESP32-S3 (lokálně v Dockeru, v CI) a hostové
+> testy jádra projdou na PC. Ovladače audia, Wi-Fi a WebSocket jsou kostry pro fázi 4,
+> ověřené jen překladem. Viz [Co je ověřené a co ne](#co-je-ověřené-a-co-ne).
+
+Fáze 3 z `PRD.md`: ESP-IDF projekt pro Atom, protokol v1 a stavový automat zařízení v C++
+s hostovými testy proti sdíleným fixtures a oddělené adaptéry pro audio, síť a úložiště.
+
+## Co tu je
+
+| Cesta                           | Obsah                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `esp-idf-version.txt`           | **Jediné místo s verzí ESP-IDF.** Čte ji CI (`.github/workflows/ci.yml`) i návod níže.                                                                                                                                                                                                                                 |
+| `CMakeLists.txt`                | Projekt ESP-IDF `guineapig`, verze aplikace `0.1.0`.                                                                                                                                                                                                                                                                   |
+| `sdkconfig.defaults`            | Cíl `esp32s3`, 8 MB flash (QIO), 8 MB Octal PSRAM, vlastní tabulka oddílů, balík kořenových CA pro `wss://`.                                                                                                                                                                                                           |
+| `partitions.csv`                | `nvs` (0x9000), `phy_init`, aplikace `factory` 3 MB od 0x10000. Zbytek flash zůstává pro pozdější OTA.                                                                                                                                                                                                                 |
+| `dependencies.lock`             | Zámek správce komponent: přesné verze a hashe komponent z registru.                                                                                                                                                                                                                                                    |
+| `components/guineapig_core/`    | **Jádro: čisté C++17 bez ESP-IDF.** Konstanty protokolu, kodek všech zpráv z `PROTOCOL.md` (cJSON), port `deviceStep`, `watchdogMs`, `networkEvent` a počátečního stavu, prodleva reconnectu a politika kódů zavření, klient protokolu (port `GuineaPigClient`), řadič zařízení a čtení WAV. Rozhraní adaptérů v `ports.hpp`. |
+| `components/guineapig_network/` | Adaptér sítě: Wi-Fi stanice a `WebSocketTransport` nad `esp_websocket_client`. **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                                                                                  |
+| `components/guineapig_audio/`   | Adaptér audia: I2S (mikrofon i reproduktor přes ES8311), pin zesilovače. Inicializace kodeku ES8311 přes I2C **chybí** (jen varování v logu). **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                     |
+| `components/guineapig_storage/` | Nastavení v NVS (Wi-Fi, adresa backendu, token). **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                                                                                                                |
+| `main/`                         | `app_main`: zapojení jádra a adaptérů, jedna smyčka událostí, tlačítko, piny desky (`board.hpp`), lokální zvuky z `assets/sounds/` vložené do firmwaru, `Kconfig.projbuild` s adresou backendu.                                                                                                                      |
+| `host_tests/`                   | Samostatný CMake projekt bez ESP-IDF: testy jádra (doctest) proti `packages/protocol/fixtures`.                                                                                                                                                                                                                        |
+
+### Jak to do sebe zapadá
+
+- Jádro nezná ESP-IDF. Na síť, audio a úložiště mluví jen přes rozhraní v
+  `components/guineapig_core/include/guineapig/ports.hpp` (`Transport`, `AudioPort`,
+  `SettingsStore`). V hostových testech jsou za nimi falešné implementace, na desce adaptéry.
+- `DeviceController` má stejnou roli jako `apps/web/lib/simulator-controller.ts`: hlásí
+  automatu události a provádí jeho akce. Chování zařízení je jen ve stavovém automatu.
+- Všechno běží v jedné smyčce v hlavní úloze (`main/main.cpp`). Ostatní úlohy (tlačítko,
+  Wi-Fi, WebSocket, mikrofon, reproduktor) jen posílají události do fronty. Časovače
+  (reconnect, ping, timeout pongu, hlídací časovač automatu) se vyhodnocují v `tick()` podle
+  `nextDeadline()`, žádné vlákno navíc.
+- Chování odpovídá TypeScriptu (`packages/client/src/device.ts`, `client.ts`,
+  `packages/protocol/src`). Smlouvou jsou fixtures; při změně protokolu se mění nejdřív ony.
+
+## Deska
+
+M5Stack Atom VoiceS3R (SKU C126-ECHO) s modulem **ESP32-S3-PICO-1-N8R8**:
+
+- **8 MB flash (Quad SPI)** a **8 MB PSRAM (Octal SPI)**.
+  Zdroje: <https://docs.m5stack.com/en/core/Atom_VoiceS3R> („8MB Flash and 8MB PSRAM“,
+  PSRAM „8MB Octal“) a datasheet modulu
+  <https://documentation.espressif.com/esp32-s3-pico-1_datasheet_en.pdf> (v1.2, tabulka
+  variant: N8R8 = 8 MB Quad SPI flash, 8 MB Octal SPI PSRAM).
+- Kodek ES8311 (I2C SDA G45, SCL G0), I2S MCLK G11, BCLK G17, WS G3, data do ESP (mikrofon)
+  G4, data z ESP (reproduktor) G48, zesilovač NS4150B (PA) G18, tlačítko G41.
+  Zdroje: tabulka pinů na stránce M5Stack výše a konfigurace desky
+  `main/boards/m5stack/atom-echos3r/config.h` ve firmwaru XiaoZhi
+  (<https://github.com/78/xiaozhi-esp32>, MIT). Z XiaoZhi jsou převzaté jen údaje o pinech,
+  žádný kód.
+
+## Verze a licence
+
+| Co                                                  | Verze                                                                       | Kde je připnutá                                    | Licence    |
+| --------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------- | ---------- |
+| ESP-IDF (Docker image `espressif/idf`)              | obsah `esp-idf-version.txt` (teď `v6.1.1`)                                  | `esp-idf-version.txt`                              | Apache-2.0 |
+| `espressif/esp-idf-ci-action`                       | `v1.2.0`                                                                    | `.github/workflows/ci.yml`                         | MIT        |
+| `espressif/cjson` (registr komponent)               | `==1.7.19~2` (cJSON 1.7.19)                                                 | `components/guineapig_core/idf_component.yml`      | MIT        |
+| `espressif/esp_websocket_client` (registr komponent) | `==1.8.0`                                                                   | `components/guineapig_network/idf_component.yml`   | Apache-2.0 |
+| doctest (jen hostové testy)                         | `v2.5.3`                                                                    | `host_tests/CMakeLists.txt` (FetchContent, Git tag) | MIT        |
+| cJSON (jen hostové testy)                           | `v1.7.19`                                                                   | `host_tests/CMakeLists.txt` (FetchContent, Git tag) | MIT        |
+
+Zdroje: <https://github.com/espressif/esp-idf/releases/tag/v6.1.1>,
+<https://github.com/espressif/esp-idf-ci-action/releases/tag/v1.2.0>,
+<https://components.espressif.com/components/espressif/cjson>,
+<https://components.espressif.com/components/espressif/esp_websocket_client>,
+<https://github.com/doctest/doctest/releases/tag/v2.5.3>,
+<https://github.com/DaveGamble/cJSON/releases/tag/v1.7.19>. Licence jsou ověřené v souborech
+`LICENSE` stažených zdrojů. Do repozitáře se žádná z knihoven nekopíruje; stahuje je správce
+komponent ESP-IDF (`managed_components/`) a CMake FetchContent (`host_tests/build/`).
+
+Novější ESP-IDF: změnit `esp-idf-version.txt`, přeložit, spustit hostové testy a obnovit
+`dependencies.lock` (`idf.py update-dependencies`).
+
+## Build
+
+### Hostové testy (bez ESP-IDF a bez desky)
+
+Potřeba: CMake ≥ 3.16, překladač C++17 (GCC nebo Clang), Git, volitelně Ninja.
+Z kořene repozitáře:
+
+```sh
+cmake -S firmware/host_tests -B firmware/host_tests/build -G Ninja
+cmake --build firmware/host_tests/build
+ctest --test-dir firmware/host_tests/build --output-on-failure
+```
+
+Fixtures se čtou za běhu přímo z `packages/protocol/fixtures/` a zvuky z `assets/sounds/`
+(cesty se do testů vloží při konfiguraci), nic se nekopíruje. Jádro se v hostovém buildu
+překládá s `-fno-exceptions -fno-rtti -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror`,
+aby se chovalo jako ve výchozím ESP-IDF.
+
+Testy pokrývají:
+
+- všech 8 scénářů `fixtures/device/*.json` krok po kroku (akce přesně, stav podle uvedených
+  polí) a kontrolu, že scénáře obsahují každou událost a akci;
+- `messages.valid.json` (dekódování, zachování známých polí, zahození neznámých, round-trip),
+  `messages.invalid.json` (odmítnutí s důvodem) a klientské zprávy ze `fixtures/conversations/`;
+- jednotkové testy `watchdogMs`, `networkEvent`, prodlevy reconnectu (`reconnectDelayMs`),
+  politiky kódů zavření, konstant, převodů audia a lokálních zvuků;
+- port testů klienta (`packages/client/test/client.test.ts`: reconnect, 4001/4002/4005/4006,
+  ping a timeout pongu, zahazování audia zrušené výměny, max_length) a integrační scénáře
+  řadiče s falešnými adaptéry.
+
+### Firmware (`idf.py build`)
+
+S nainstalovaným ESP-IDF ve verzi z `esp-idf-version.txt`:
+
+```sh
+cd firmware
+idf.py set-target esp32s3   # jen poprvé
+idf.py build
+idf.py merge-bin            # build/merged-binary.bin pro zápis od adresy 0x0
+```
+
+Bez instalace, v oficiálním Docker image (z kořene repozitáře):
+
+```sh
+docker run --rm -v "$PWD":/project -w /project/firmware \
+  espressif/idf:"$(cat firmware/esp-idf-version.txt)" \
+  bash -c "idf.py set-target esp32s3 && idf.py build && idf.py merge-bin"
+```
+
+Adresa backendu se nastavuje v `idf.py menuconfig` → **GuineAIPig** → *Adresa backendu*
+(`CONFIG_GUINEAPIG_BACKEND_URL`, výchozí prázdná = žádné připojení, morče reaguje jen
+lokálními zvuky). Na konkrétní desce ji přepíše klíč `backend_url` v NVS. Soubor `sdkconfig`
+je v `.gitignore`; adresy, SSID, hesla ani tokeny do repozitáře nepatří.
+
+### CI
+
+`.github/workflows/ci.yml` má dvě úlohy pro firmware:
+
+- **Firmware host tests**: CMake, build, `ctest`.
+- **Firmware build**: `espressif/esp-idf-ci-action` s verzí z `esp-idf-version.txt` a cílem
+  `esp32s3`, `idf.py build && idf.py merge-bin`. Artefakt `guineapig-firmware-esp32s3`
+  obsahuje `bootloader/bootloader.bin`, `partition_table/partition-table.bin`,
+  `guineapig.bin`, `merged-binary.bin` a `flash_args`.
+
+## Nahrání artefaktu z CI do desky
+
+Potřeba: esptool (`pip install esptool`; příkazy níže jsou pro esptool v5, ve v4 se píše
+`write_flash` místo `write-flash`). Deska připojená přes USB-C.
+
+1. V GitHub Actions otevřít běh workflow **CI** na `main`, stáhnout artefakt
+   `guineapig-firmware-esp32s3` a rozbalit ho.
+2. Zapsat sloučený obraz od adresy **0x0**:
+
+   ```sh
+   esptool --chip esp32s3 write-flash 0x0 merged-binary.bin
+   ```
+
+   Alternativa se samostatnými soubory (ve složce rozbaleného artefaktu):
+
+   ```sh
+   esptool --chip esp32s3 write-flash @flash_args
+   ```
+
+3. Sériový log: `idf.py -p <port> monitor`, nebo libovolný terminál na 115200 Bd.
+
+Pokud se deska nepřihlásí jako sériový port, je potřeba ji přepnout do režimu stahování
+(podle návodu M5Stack k desce). **Postup nahrání není na desce vyzkoušený.**
+
+Sloučený obraz pokrývá i oddíl `nvs` (0x9000–0xEFFF) a vyplní ho 0xFF, takže **smaže uložené
+nastavení**. Nastavení je pak potřeba zapsat znovu (další oddíl).
+
+### Nastavení zařízení bez provisioning portálu
+
+Portál pro Wi-Fi přijde ve fázi 4. Do té doby jde nastavení zapsat přímo do oddílu NVS.
+Soubor s heslem drž **mimo repozitář**. Jmenný prostor `guineapig`, klíče `wifi_ssid`,
+`wifi_pass`, `backend_url` (volitelně, přepíše Kconfig) a `device_token` (volitelně):
+
+```csv
+key,type,encoding,value
+guineapig,namespace,,
+wifi_ssid,data,string,<SSID>
+wifi_pass,data,string,<heslo>
+backend_url,data,string,wss://<backend>/ws
+```
+
+```sh
+python "$IDF_PATH/components/nvs_flash/nvs_partition_generator/nvs_partition_gen.py" \
+  generate nastaveni.csv nastaveni.bin 0x6000
+esptool --chip esp32s3 write-flash 0x9000 nastaveni.bin
+```
+
+Ani tenhle postup zatím nikdo na desce nezkoušel.
+
+## Co je ověřené a co ne
+
+**Ověřené (bez desky):**
+
+- Hostové testy jádra na PC: všechny projdou (50 testovacích případů, 1520 asercí).
+- Překlad pro ESP32-S3 v `espressif/idf` ve verzi z `esp-idf-version.txt` včetně
+  `idf.py merge-bin` (lokálně v Dockeru; v CI po prvním běhu workflow).
+
+**Simulované nebo jen v testech:** síť, audio a čas v hostových testech jsou falešné
+implementace rozhraní z `ports.hpp`. Testy ověřují logiku jádra, ne hardware.
+
+**Neověřené, neladěné, vyžaduje desku (fáze 4):**
+
+- Firmware vůbec neběžel na desce: start, PSRAM, oddíly, velikosti zásobníků, paměť.
+- Audio: kodek ES8311 se neinicializuje (chybí I2C ovladač), takže reproduktor ani mikrofon
+  fungovat nebudou. Formát I2S (Philips, 16 bit, mono, výchozí hodiny ESP-IDF), vzorkovací frekvence
+  16 kHz (XiaoZhi na této desce používá 24 kHz), zesílení, časování zesilovače (PA) a odhad
+  konce přehrávání (30 ms bez dalších dat) jsou nevyzkoušené předpoklady.
+- Tlačítko G41: předpoklad aktivní v nule s interním pull-upem, krátký stisk = událost
+  `button`. Dlouhý stisk ani režim nastavení nejsou.
+- Wi-Fi: jen připojení k síti z NVS s opakováním. Žádný provisioning portál, žádné hledání
+  známých sítí.
+- WebSocket: `esp_websocket_client` bez vlastního reconnectu (reconnect a backoff řídí jádro),
+  TLS přes balík kořenových CA z ESP-IDF. Zavření spojení blokuje smyčku až ~1 s. Chování při
+  výpadku Wi-Fi, TLS a skutečném backendu je nevyzkoušené.
+- Není detektor ticha (promluva končí tlačítkem nebo po `maxUtteranceMs`), wake-up slovo,
+  AEC, OTA ani tokeny zařízení.
+
+**Známé odchylky kodeku od TypeScriptu:** escape `\u0000` v řetězci, osamocené surrogate
+escapy (`\ud800`) a zanoření JSON hlubší než 1000 úrovní C++ odmítne, `JSON.parse` je přijme.
+Žádná fixture je neobsahuje a žádná platná zpráva protokolu je nepotřebuje.
