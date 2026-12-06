@@ -6,22 +6,27 @@
   "type": "module",
   "workspaces": [
     "packages/protocol",
-    "apps/backend"
+    "packages/client",
+    "apps/backend",
+    "apps/web"
   ],
   "engines": {
     "node": ">=22.12.0 <23",
     "npm": ">=10"
   },
   "scripts": {
-    "build:packages": "npm run build -w @guineaipig/protocol",
-    "build": "npm run build:packages && npm run build -w @guineaipig/backend",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build:packages": "npm run build -w @guineaipig/protocol && npm run build -w @guineaipig/client",
+    "build": "npm run build:packages && npm run build -w @guineaipig/backend && npm run build -w @guineaipig/web",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tests/tsconfig.json",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "npm run test --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present && npm run test:integration",
     "check": "npm run build:packages && npm run lint && npm run format:check && npm run typecheck && npm run test && npm run build",
-    "dev:backend": "npm run dev -w @guineaipig/backend"
+    "dev:backend": "npm run dev -w @guineaipig/backend",
+    "dev:web": "npm run dev -w @guineaipig/web",
+    "test:integration": "vitest run --config tests/vitest.config.ts",
+    "test:e2e": "npm run test:e2e -w @guineaipig/web"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

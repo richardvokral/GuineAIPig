@@ -2,6 +2,18 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 6. 12. 2026 — Fáze 1: simulátor
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Klient protokolu jako samostatný balíček `packages/client` | Stejný kód používá simulátor i integrační test; firmware ho jen napodobí v C++. |
+| Adresu backendu dostává prohlížeč za běhu z `/api/token` (`BACKEND_WS_URL`), ne přes `NEXT_PUBLIC_*` | Jedna proměnná na serveru, změna bez nového buildu. |
+| `/api/token` s tajemstvím vydává tokeny jen při nastaveném `WEB_ACCESS_PASSWORD` (HTTP Basic Auth na celý web v `proxy.ts`) | Jinak by si token mohl vzít kdokoli a backend by byl veřejný placený endpoint (PRD 5). Jeden správce, žádná databáze uživatelů. |
+| Mikrofon se otevírá jen na dobu promluvy | Do cloudu jde audio až po aktivaci; prohlížeč ukazuje aktivní mikrofon jen tehdy (PRD 5). |
+| Konec promluvy po simulovaném wake-up slovu / tlačítku zařízení: ticho ~1 s podle hlasitosti; push-to-talk končí ručně | PRD 3.3. Jednoduchý prah hlasitosti, ne VAD model. |
+| Lokální zvuky v simulátoru syntetizované v kódu | Bez licenčních otázek; skutečné zvuky do `assets/sounds/` později. |
+| E2E test v Chromiu s falešným mikrofonem (`@playwright/test` 1.65.2), samostatný job v CI | Ověří celou cestu UI → backend bez mikrofonu a bez API klíčů (podmínka fáze 1). |
+
 ## 6. 12. 2026 — Fáze 0: stack a protokol
 
 | Rozhodnutí | Důvod |

@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import { verifyToken } from '@guineaipig/protocol';
+import { checkBasicAuth, constantTimeEqual } from '../lib/basic-auth';
+import { derivePigState, ERROR_DISPLAY_MS, type UiInputs } from '../lib/ui-state';
+import { SilenceDetector } from '../lib/vad';
+import { backendHttpBase, issueSimulatorToken } from '../lib/web-config';
+
+const base: UiInputs = {
+  connection: 'connected',
+  exchange: 'idle',
+  playing: false,
+  lastErrorAt: undefined,
+  now: 10_000,
+};
+
+describe('derivePigState', () => {
+  it.each([
+    [{ connection: 'disconnected' }, 'off'],
+    [{ connection: 'connecting' }, 'offline'],
+    [{ connection: 'reconnecting', exchange: 'listening' }, 'offline'],
+    [{ connection: 'failed' }, 'error'],
+    [{}, 'idle'],
+    [{ exchange: 'listening' }, 'listening'],
+    [{ exchange: 'processing' }, 'processing'],
+    [{ exchange: 'responding' }, 'speaking'],
+    [{ playing: true }, 'speaking'],
+    [{ lastErrorAt: 10_000 - ERROR_DISPLAY_MS + 1 }, 'error'],
+    [{ lastErrorAt: 10_000 - ERROR_DISPLAY_MS }, 'idle'],
+    [{ exchange: 'listening', lastErrorAt: 9_999 }, 'listening'],
+  ] as const)('%j → %s', (patch, expected) => {
+    expect(derivePigState({ ...base, ...patch })).toBe(expected);
+  });
+});
+
+describe('SilenceDetector', () => {
+  it('ends after 1 s of silence following speech', () => {
+    const d = new SilenceDetector();
+    expect(d.push(0.1, 100)).toBe(false);
+    for (let i = 0; i < 9; i++) expect(d.push(0.001, 100)).toBe(false);
+    expect(d.push(0.001, 100)).toBe(true);
+  });
+
+  it('resets the silence timer when speech resumes', () => {
+    const d = new SilenceDetector({ silenceMs: 300 });
+    d.push(0.1, 100);
+    d.push(0, 200);
+    d.push(0.1, 100);
+    expect(d.push(0, 200)).toBe(false);
+    expect(d.push(0, 100)).toBe(true);
+  });
+
+  it('gives up when nobody speaks', () => {
+    const d = new SilenceDetector({ noSpeechTimeoutMs: 500 });
+    expect(d.push(0, 400)).toBe(false);
+    expect(d.push(0, 100)).toBe(true);
+  });
+});
+
+describe('basic auth', () => {
+  const header = (user: string, pass: string) => `Basic ${btoa(`${user}:${pass}`)}`;
+
+  it('accepts the right password with any user name', () => {
+    expect(checkBasicAuth(header('richard', 'tajne:heslo'), 'tajne:heslo')).toBe(true);
+    expect(checkBasicAuth(header('', 'x'), 'x')).toBe(true);
+  });
+
+  it('rejects wrong, missing and malformed credentials', () => {
+    expect(checkBasicAuth(header('a', 'spatne'), 'tajne')).toBe(false);
+    expect(checkBasicAuth(null, 'tajne')).toBe(false);
+    expect(checkBasicAuth('Bearer abc', 'tajne')).toBe(false);
+    expect(checkBasicAuth('Basic !!!', 'tajne')).toBe(false);
+    expect(checkBasicAuth(`Basic ${btoa('nocolon')}`, 'tajne')).toBe(false);
+  });
+
+  it('compares strings of different lengths safely', () => {
+    expect(constantTimeEqual('abc', 'abc')).toBe(true);
+    expect(constantTimeEqual('abc', 'abcd')).toBe(false);
+    expect(constantTimeEqual('', '')).toBe(true);
+    expect(constantTimeEqual('', 'a')).toBe(false);
+  });
+});
+
+describe('issueSimulatorToken', () => {
+  const secret = 'web-test-secret-that-is-32-chars-long!';
+
+  it('returns no token when auth is disabled (mock only)', async () => {
+    expect(await issueSimulatorToken({})).toEqual({
+      ok: true,
+      body: { wsUrl: 'ws://localhost:8787/ws', token: null, expiresAt: null, authRequired: false },
+    });
+  });
+
+  it('refuses to hand out tokens without a web password', async () => {
+    const result = await issueSimulatorToken({ SESSION_TOKEN_SECRET: secret });
+    expect(result).toMatchObject({ ok: false, status: 503 });
+  });
+
+  it('issues a short-lived simulator token the backend accepts', async () => {
+    const result = await issueSimulatorToken({
+      SESSION_TOKEN_SECRET: secret,
+      WEB_ACCESS_PASSWORD: 'heslo',
+      BACKEND_WS_URL: 'wss://backend.example/ws',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok || !result.body.token) throw new Error('expected token');
+    expect(result.body.wsUrl).toBe('wss://backend.example/ws');
+    const verified = await verifyToken(result.body.token, secret);
+    expect(verified).toMatchObject({ ok: true, payload: { kind: 'simulator' } });
+    if (verified.ok) expect(verified.payload.exp - verified.payload.iat).toBe(600);
+  });
+});
+
+describe('backendHttpBase', () => {
+  it('maps WebSocket URLs to HTTP origins', () => {
+    expect(backendHttpBase('wss://api.example.com/ws')).toBe('https://api.example.com');
+    expect(backendHttpBase('ws://localhost:8787/ws?x=1')).toBe('http://localhost:8787');
+  });
+});

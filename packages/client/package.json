@@ -1,0 +1,26 @@
+{
+  "name": "@guineaipig/client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Klient protokolu v1: připojení, reconnect, ping/pong a stav výměny (prohlížeč i Node.js 22)",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@guineaipig/protocol": "1.0.0"
+  }
+}

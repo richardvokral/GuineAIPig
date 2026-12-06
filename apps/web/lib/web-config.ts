@@ -1,0 +1,50 @@
+import { createToken, SIMULATOR_TOKEN_LIFETIME_S } from '@guineaipig/protocol';
+
+export const DEFAULT_BACKEND_WS_URL = 'ws://localhost:8787/ws';
+
+export interface TokenResponse {
+  wsUrl: string;
+  token: string | null;
+  expiresAt: number | null;
+  authRequired: boolean;
+}
+
+export type TokenResult =
+  { ok: true; body: TokenResponse } | { ok: false; status: number; error: string };
+
+/**
+ * Vydá krátkodobý token pro simulátor. Bez SESSION_TOKEN_SECRET vrací token null (jen mock).
+ * S tajemstvím vyžaduje i WEB_ACCESS_PASSWORD, jinak by tokeny dostal kdokoli (PRD 5).
+ */
+export async function issueSimulatorToken(
+  env: Record<string, string | undefined>,
+): Promise<TokenResult> {
+  const wsUrl = env.BACKEND_WS_URL || DEFAULT_BACKEND_WS_URL;
+  const secret = env.SESSION_TOKEN_SECRET || undefined;
+  if (!secret) {
+    return { ok: true, body: { wsUrl, token: null, expiresAt: null, authRequired: false } };
+  }
+  if (!env.WEB_ACCESS_PASSWORD) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'WEB_ACCESS_PASSWORD must be set when SESSION_TOKEN_SECRET is set',
+    };
+  }
+  const { token, expiresAt } = await createToken(
+    'simulator',
+    'web',
+    secret,
+    SIMULATOR_TOKEN_LIFETIME_S,
+  );
+  return { ok: true, body: { wsUrl, token, expiresAt, authRequired: true } };
+}
+
+/** wss://host/ws → https://host (pro /healthz). */
+export function backendHttpBase(wsUrl: string): string {
+  const url = new URL(wsUrl);
+  url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
+  url.pathname = '';
+  url.search = '';
+  return url.toString().replace(/\/$/, '');
+}
