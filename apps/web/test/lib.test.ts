@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { verifyToken } from '@guineaipig/protocol';
+import { decideAccess } from '../lib/access';
 import { checkBasicAuth, constantTimeEqual } from '../lib/basic-auth';
 import { derivePigState, ERROR_DISPLAY_MS, type UiInputs } from '../lib/ui-state';
 import { SilenceDetector } from '../lib/vad';
@@ -77,6 +78,31 @@ describe('basic auth', () => {
     expect(constantTimeEqual('abc', 'abcd')).toBe(false);
     expect(constantTimeEqual('', '')).toBe(true);
     expect(constantTimeEqual('', 'a')).toBe(false);
+  });
+});
+
+describe('decideAccess', () => {
+  const auth = (pass: string) => `Basic ${btoa(`x:${pass}`)}`;
+
+  it('is open locally without a password', () => {
+    expect(decideAccess({}, null)).toEqual({ allow: true });
+  });
+
+  it('never serves a deployed Vercel site without a password', () => {
+    for (const VERCEL_ENV of ['production', 'preview', 'development']) {
+      expect(decideAccess({ VERCEL_ENV }, null)).toMatchObject({
+        allow: false,
+        status: 503,
+        challenge: false,
+      });
+    }
+  });
+
+  it('asks for the password and accepts the right one', () => {
+    const env = { VERCEL_ENV: 'production', WEB_ACCESS_PASSWORD: 'heslo' };
+    expect(decideAccess(env, null)).toMatchObject({ allow: false, status: 401, challenge: true });
+    expect(decideAccess(env, auth('spatne'))).toMatchObject({ allow: false, status: 401 });
+    expect(decideAccess(env, auth('heslo'))).toEqual({ allow: true });
   });
 });
 

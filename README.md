@@ -1,7 +1,8 @@
 # GuineAIPig — AI morče 🐹
 
 Interaktivní plyšové morče s českou hlasovou konverzací. Požadavky jsou v [PRD.md](PRD.md),
-aktuální stav v [docs/STATUS.md](docs/STATUS.md), rozhodnutí v [docs/DECISIONS.md](docs/DECISIONS.md).
+aktuální stav v [docs/STATUS.md](docs/STATUS.md), rozhodnutí v [docs/DECISIONS.md](docs/DECISIONS.md), nasazení v
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Struktura
 

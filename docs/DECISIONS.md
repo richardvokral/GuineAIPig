@@ -2,6 +2,17 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 6. 12. 2026 — Fáze 1: nasazení
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Railway konfigurovat přes Infrastructure as Code `.railway/railway.ts` (balíček `railway` 3.20.3, MIT) | `railway.json` / `railway.toml` jsou podle dokumentace zastaralé, nové služby je nepodporují a od 1. 1. 2027 se přestanou číst. |
+| Backend jako služba sdíleného monorepa: instalace z kořene, build jen protokolu a backendu, watch paths | Backend potřebuje `packages/protocol`; zbytečné rebuildy při změně webu nejsou potřeba. |
+| Region Railway `europe-west4-drams3a` (Amsterdam) | Nejnižší latence pro uživatele v Česku. |
+| Tajemství a adresy nasazení jen v Railway / Vercelu, v IaC `preserve()` | Repozitář je veřejný (PRD 5). |
+| Backend s `RAILWAY_ENVIRONMENT_ID` odmítne start bez `SESSION_TOKEN_SECRET` a `ALLOWED_ORIGINS`; web s `VERCEL_ENV` bez `WEB_ACCESS_PASSWORD` vrací 503 | Nasazení nesmí být omylem otevřené, ani v režimu mock (PRD 5). |
+| Vercel: Root Directory `apps/web`, `vercel.json` instaluje a builduje z kořene, `engines.node: 22.x` | Výchozí Node.js na Vercelu je novější než 22 a kořenové `engines` s `engine-strict` by instalaci shodily. |
+
 ## 6. 12. 2026 — Fáze 1: simulátor
 
 | Rozhodnutí | Důvod |

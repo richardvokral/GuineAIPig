@@ -71,6 +71,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       'AI_MODE=live requires SESSION_TOKEN_SECRET (no anonymous paid endpoint)',
     );
   }
+  // Nasazený backend (Railway nastavuje RAILWAY_ENVIRONMENT_ID) nikdy neběží bez tokenů
+  // a bez seznamu povolených originů, ani v režimu mock (PRD 5).
+  if (env.RAILWAY_ENVIRONMENT_ID) {
+    if (!e.SESSION_TOKEN_SECRET) {
+      throw new ConfigError(
+        'Deployed backend (RAILWAY_ENVIRONMENT_ID) requires SESSION_TOKEN_SECRET',
+      );
+    }
+    if (e.ALLOWED_ORIGINS.length === 0) {
+      throw new ConfigError('Deployed backend (RAILWAY_ENVIRONMENT_ID) requires ALLOWED_ORIGINS');
+    }
+  }
   if (e.AI_MODE === 'live') {
     throw new ConfigError(
       'AI_MODE=live is not implemented yet: AI providers are waiting for a decision (docs/STATUS.md)',

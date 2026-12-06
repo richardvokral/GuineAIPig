@@ -1,21 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { checkBasicAuth } from '@/lib/basic-auth';
+import { decideAccess } from '@/lib/access';
 
-/**
- * Celý web (simulátor, administrace, /api/token) je za heslem, pokud je nastaveno
- * WEB_ACCESS_PASSWORD. Uživatelské jméno je libovolné.
- */
+/** Celý web je za heslem (viz lib/access.ts). */
 export function proxy(request: NextRequest) {
-  const password = process.env.WEB_ACCESS_PASSWORD;
-  if (!password) return NextResponse.next();
-  if (checkBasicAuth(request.headers.get('authorization'), password)) return NextResponse.next();
-  return new NextResponse('Přístup jen s heslem.', {
-    status: 401,
-    headers: {
-      'WWW-Authenticate': 'Basic realm="AI morce", charset="UTF-8"',
-      'Cache-Control': 'no-store',
-    },
-  });
+  const decision = decideAccess(process.env, request.headers.get('authorization'));
+  if (decision.allow) return NextResponse.next();
+  const headers: Record<string, string> = { 'Cache-Control': 'no-store' };
+  if (decision.challenge) headers['WWW-Authenticate'] = 'Basic realm="AI morce", charset="UTF-8"';
+  return new NextResponse(decision.body, { status: decision.status, headers });
 }
 
 export const config = {

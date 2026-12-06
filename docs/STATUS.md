@@ -30,6 +30,10 @@
   - Mock integrační test celé cesty `tests/integration` (WAV → klient → backend → audio odpovědi,
     zrušení, reconnect po restartu backendu, neplatný token) a e2e test simulátoru v Chromiu
     s falešným mikrofonem (`apps/web/e2e`). Oba v CI.
+  - Příprava nasazení (**nenasazeno**): Railway přes `.railway/railway.ts` (služba `backend`,
+    region Amsterdam, healthcheck `/healthz`), Vercel přes `apps/web/vercel.json` (Root Directory
+    `apps/web`, Node 22). Návod `docs/DEPLOYMENT.md`. Pojistky: backend na Railway nenaběhne bez
+    `SESSION_TOKEN_SECRET` a `ALLOWED_ORIGINS`; web na Vercelu bez `WEB_ACCESS_PASSWORD` vrací 503.
 
 ## Jen mock / simulace
 
@@ -43,13 +47,17 @@
 ## Skutečně otestováno
 
 - Automatické testy (lokálně v cloudovém prostředí, 6. 12. 2026): protokol 82, klient 19, backend 54,
-  web 22, integrace 6, e2e v Chromiu 4. Backend testy pokrývají
+  web 25, integrace 6, e2e v Chromiu 4. Backend testy pokrývají
   (běžná výměna, neplatné zprávy, zprávy před `hello`, `hello` timeout, nepodporovaná verze,
   autentizace, krátká/dlouhá promluva, timeout audia i zpracování, zrušení během zpracování
   i odpovědi, souběžná výměna, chyby STT/LLM/TTS, rate limit, denní limit, ping, idle timeout,
   vypnutí serveru, kontext přes reconnect, Origin).
 - Ruční smoke test backendu přes WebSocket z Node.js (mock).
-- CI na GitHubu: běh pro commit fáze 0 (58850a4) prošel. Job e2e je nový; výsledek ověřit v Actions.
+- CI na GitHubu: běhy pro fázi 0 (58850a4) i fázi 1 (be55839) prošly, včetně jobu e2e v Chromiu.
+- Konfigurace Railway: `.railway/railway.ts` prochází typovou kontrolou a lokálně se vyhodnotí na
+  očekávanou službu. `railway config plan` neběžel (potřebuje účet). Build na Vercelu neběžel.
+- Start backendu s `RAILWAY_ENVIRONMENT_ID` lokálně: bez tajemství odmítne start, s tajemstvím
+  a originy běží a `/healthz` hlásí `authRequired: true`.
 - Simulátor ručně v headless Chromiu s falešným mikrofonem: připojení, testovací tón, push-to-talk,
   stav „Mluví“, výpadek a reconnect, bez chyb v konzoli. **Se skutečným mikrofonem a reproduktorem
   zatím nikdo nezkoušel.**
@@ -62,15 +70,17 @@
 | Zkouška mikrofonu, reproduktoru a AEC | Hardware není objednaný ani doručený |
 | České wake-up slovo na zařízení | Hardware; natrénovaný model |
 | Skutečná AI konverzace (`AI_MODE=live`) | Výběr poskytovatele STT / LLM / TTS a API klíče (rozhodnutí Richarda) |
-| Nasazení na Railway a Vercel | Souhlas Richarda |
+| Nasazení na Railway a Vercel (HTTPS preview, podmínka fáze 1) | Souhlas Richarda; účty; tajemství nastavená v Railway a Vercelu (`docs/DEPLOYMENT.md`) |
 
 ## Další krok
 
 Fáze 1 podle PRD, oddíl 6:
 
-1. Konfigurace nasazení (Railway, Vercel) a `docs/DEPLOYMENT.md`; nasadit až se souhlasem.
-2. Skuteční AI poskytovatelé za rozhraními v `apps/backend/src/providers/` po rozhodnutí Richarda.
-3. Ověřit simulátor se skutečným mikrofonem v prohlížeči (Richard, po nasazení na HTTPS).
+1. Richard: rozhodnout o nasazení a podle `docs/DEPLOYMENT.md` nasadit backend (Railway) a web
+   (Vercel) v režimu mock; ověřit simulátor se skutečným mikrofonem na HTTPS.
+2. Richard: vybrat poskytovatele STT / LLM / TTS. Pak implementovat skutečné poskytovatele za
+   rozhraními v `apps/backend/src/providers/` (vypnuté ve výchozím stavu, pravidla obsahu pro děti
+   v systémovém promptu) a povolit `AI_MODE=live`.
 
 Úkol pro Richarda: objednat M5Stack Atom VoiceS3R (C126-ECHO).
 
@@ -81,3 +91,4 @@ Fáze 1 podle PRD, oddíl 6:
 | 6. 12. 2026 | Založen repozitář, PRD 0.2, instrukce pro agenty. |
 | 6. 12. 2026 | Fáze 0: monorepo, protokol v1, mock backend, CI, `.env.example`. |
 | 6. 12. 2026 | Fáze 1: klient protokolu, webový simulátor, administrace, integrační a e2e testy (mock). |
+| 6. 12. 2026 | Fáze 1: konfigurace nasazení Railway a Vercel, `docs/DEPLOYMENT.md` (nenasazeno). |

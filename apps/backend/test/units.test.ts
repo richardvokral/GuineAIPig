@@ -79,6 +79,20 @@ describe('loadConfig', () => {
   it('refuses live mode without a token secret (no anonymous paid endpoint)', () => {
     expect(() => loadConfig({ AI_MODE: 'live' })).toThrow(/SESSION_TOKEN_SECRET/);
   });
+
+  it('refuses to run deployed on Railway without a token secret and allowed origins', () => {
+    const deployed = { RAILWAY_ENVIRONMENT_ID: 'env-id' };
+    expect(() => loadConfig(deployed)).toThrow(/SESSION_TOKEN_SECRET/);
+    expect(() => loadConfig({ ...deployed, SESSION_TOKEN_SECRET: 'x'.repeat(32) })).toThrow(
+      /ALLOWED_ORIGINS/,
+    );
+    const config = loadConfig({
+      ...deployed,
+      SESSION_TOKEN_SECRET: 'x'.repeat(32),
+      ALLOWED_ORIGINS: 'https://web.example',
+    });
+    expect(config).toMatchObject({ mode: 'mock', allowedOrigins: ['https://web.example'] });
+  });
 });
 
 describe('mock providers', () => {

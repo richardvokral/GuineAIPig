@@ -17,7 +17,7 @@
   "scripts": {
     "build:packages": "npm run build -w @guineaipig/protocol && npm run build -w @guineaipig/client",
     "build": "npm run build:packages && npm run build -w @guineaipig/backend && npm run build -w @guineaipig/web",
-    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tests/tsconfig.json",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p tests/tsconfig.json && tsc -p .railway/tsconfig.json",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -33,6 +33,7 @@
     "@types/node": "22.20.7",
     "eslint": "10.16.0",
     "prettier": "3.10.2",
+    "railway": "3.20.3",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
     "vitest": "5.1.2"
