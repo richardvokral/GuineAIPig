@@ -88,6 +88,28 @@ function Usage({ status }: { status: BackendStatus }) {
         <p className="muted">Počítá se jen v paměti backendu, restart čísla vynuluje.</p>
       </section>
       <section className="card">
+        <h2>AI</h2>
+        <dl className="facts">
+          <dt>Přepis (STT)</dt>
+          <dd>
+            <code>{status.providers.stt}</code>
+          </dd>
+          <dt>Odpověď (LLM)</dt>
+          <dd>
+            <code>{status.providers.llm}</code>
+          </dd>
+          <dt>Hlas (TTS)</dt>
+          <dd>
+            <code>{status.providers.tts}</code>
+          </dd>
+        </dl>
+        <p className="muted">
+          Mění se proměnnými backendu <code>AI_MODE</code>, <code>STT_PROVIDER</code>,{' '}
+          <code>TTS_PROVIDER</code>, <code>*_MODEL</code> a <code>TTS_VOICE</code>
+          (docs/DEPLOYMENT.md).
+        </p>
+      </section>
+      <section className="card">
         <h2>Latence</h2>
         {status.latencySample === 0 ? (
           <p className="muted">Zatím žádná dokončená výměna.</p>

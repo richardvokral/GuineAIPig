@@ -69,6 +69,13 @@
     zařízení má stav sítě `standby`: aktivace se připojí, signál hraje během připojování
     a poslech začne až po `welcome`; když spojení nepřijde včas, morče je offline. Nový scénář
     `fixtures/device/standby.json`, `/admin` ukazuje nastavení, simulátor stav „standby“.
+- **Skutečná AI (připraveno, neověřeno naživo):** `AI_MODE=live` s poskytovateli podle
+  proměnných: přepis ElevenLabs `scribe_v3` (výchozí) nebo OpenAI `gpt-transcribe`, odpovědi
+  OpenAI `gpt-6-luna` (Responses API, bez ukládání), hlas ElevenLabs `eleven_flash_v2_5`
+  (výchozí, `TTS_VOICE` povinné) nebo OpenAI `gpt-4o-mini-tts`. Modely jdou změnit
+  (`*_MODEL`). Systémový prompt s pevnými pravidly pro děti a volitelnou osobností
+  (`PERSONA`, `PIG_NAME`), odpověď bez formátování a nejvýš `REPLY_MAX_CHARS` znaků. Bez
+  klíčů backend v režimu live nenastartuje. `/admin` ukazuje použité modely.
 
 **Podmínka dokončení fáze 2 (PRD 6) je splněná v simulátoru (mock):** „Pískej“ online vrátí
 `play_local_sound` a zahraje se lokální zvuk; bez sítě wake-up slovo přehraje lokální zvuk;
@@ -89,7 +96,7 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
 ## Skutečně otestováno
 
 - Automatické testy (lokálně v cloudovém prostředí, 6. 12. 2026): protokol 85, klient 35
-  (včetně 8 scénářů automatu), backend 94, web 44, integrace 7, e2e v Chromiu 11. Nově úsporný
+  (včetně 8 scénářů automatu), backend 113, web 44, integrace 7, e2e v Chromiu 11. Nově úsporný
   režim: backend zavře nečinné spojení (4005) a obnoví dlouhé (4006) až po konci výměny,
   klient se po 4005 připojí až na `connect()`, po 4006 hned; e2e: po 4005 wake-up slovo spojení
   obnoví a výměna proběhne. E2e dříve:
@@ -109,7 +116,10 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
   a originy běží a `/healthz` hlásí `authRequired: true`.
 - Simulátor v headless Chromiu s falešným mikrofonem (e2e výše) a snímky obrazovky simulátoru
   i administrace bez chyb v konzoli. Zvuk v headless prohlížeči nikdo neslyšel. **Se skutečným mikrofonem a reproduktorem zatím nikdo nezkoušel.**
-- Nic na hardwaru. Žádné skutečné AI volání.
+- Poskytovatelé AI jen proti falešnému `fetch` (tvar požadavků podle dokumentace, streamované
+  PCM přes liché hranice bloků, chyby HTTP, zrušení, celá výměna backendem). **Žádné skutečné
+  AI volání zatím neproběhlo;** čeština `gpt-transcribe` a hlas ElevenLabs nikdo neslyšel.
+- Nic na hardwaru.
 
 ## Blokováno
 
@@ -117,14 +127,12 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
 | --- | --- |
 | Zkouška mikrofonu, reproduktoru a AEC | Hardware není objednaný ani doručený |
 | České wake-up slovo na zařízení | Hardware; natrénovaný model |
-| Skutečná AI konverzace (`AI_MODE=live`) | Richard zvolil OpenAI; chybí implementace (další krok) a API klíč s limitem útraty |
+| Skutečná AI konverzace (`AI_MODE=live`) | Implementace hotová; chybí klíče OpenAI a ElevenLabs s limitem útraty a ID hlasu ElevenLabs (Voice Design) |
 | Nasazení (HTTPS preview, podmínka fáze 1) | Richard souhlasil s Vercelem (backend i web). Chybí konfigurace backendu pro Vercel (další krok), pak účet a tajemství |
 
 ## Další krok
 
-1. Skutečné poskytovatele za rozhraními v `apps/backend/src/providers/`, vypnuté ve výchozím
-   stavu a volitelné proměnnými: ElevenLabs (TTS výchozí, STT) a OpenAI (STT, LLM, TTS).
-   Testy s falešným `fetch`, bez klíčů. Živý test až s klíčem a limitem útraty.
+1. Živý test poskytovatelů, až Richard dodá klíče s limitem útraty a ID hlasu.
 2. Backend na Vercelu vedle Railway (`api/ws`, `vercel.json`, pojistky nasazení), návod.
 3. Fáze 3: ESP-IDF projekt pro Atom, C++ jádro (protokol, automat) s hostovými testy nad
    sdílenými scénáři, build v CI s flashovatelnými artefakty (rozpracováno).
@@ -143,3 +151,4 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
 | 6. 12. 2026 | Fáze 2: stavový automat zařízení, lokální zvuky (CC0), simulátor řízený automatem s offline režimem. |
 | 6. 12. 2026 | Fáze 2: nastavitelné limity, `/status` se spotřebou a latencí, administrace, nastavení simulátoru. |
 | 6. 12. 2026 | Úsporný režim spojení (4005/4006, stav `standby` v automatu), protokol 1.3.0. |
+| 6. 12. 2026 | Skuteční poskytovatelé AI (ElevenLabs, OpenAI) za proměnnými, testy bez sítě. |

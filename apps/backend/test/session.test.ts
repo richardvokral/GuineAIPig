@@ -190,6 +190,7 @@ describe('/status', () => {
       authRequired: false,
       dailyExchangeLimit: 1000,
       connection: { idleDisconnectMs: 0, maxConnectionMs: 0 },
+      providers: { stt: 'mock-stt', llm: 'mock-llm', tts: 'mock-tts' },
       today: {
         budgetUsed: 2,
         completed: 1,

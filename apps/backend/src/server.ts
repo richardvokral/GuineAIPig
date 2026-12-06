@@ -108,6 +108,7 @@ export async function startServer({
       limits: { ...config.limits },
       dailyExchangeLimit: config.dailyExchangeLimit,
       connection: { ...config.connection },
+      providers: { stt: providers.stt.name, llm: providers.chat.name, tts: providers.tts.name },
       ...stats.snapshot(dailyBudget.usedToday),
     };
     sendJson(res, 200, body);

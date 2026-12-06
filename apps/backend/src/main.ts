@@ -18,12 +18,22 @@ async function main(): Promise<void> {
   if (config.mode === 'mock') {
     logger.warn('mock_mode', { note: 'MOCK: odpovědi jsou simulované, žádné AI se nevolá' });
   }
+  const providers = createProviders(config);
+  if (config.mode === 'live') {
+    logger.warn('live_mode', {
+      note: 'LIVE: každá výměna volá placená API (limit DAILY_EXCHANGE_LIMIT)',
+      stt: providers.stt.name,
+      llm: providers.chat.name,
+      tts: providers.tts.name,
+      dailyExchangeLimit: config.dailyExchangeLimit,
+    });
+  }
   if (config.tokenSecret === undefined) {
     logger.warn('auth_disabled', {
       note: 'SESSION_TOKEN_SECRET není nastaven (povoleno jen v mocku)',
     });
   }
-  const server = await startServer({ config, providers: createProviders(config), logger });
+  const server = await startServer({ config, providers, logger });
 
   let stopping = false;
   const stop = (signal: string) => {

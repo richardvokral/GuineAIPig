@@ -34,7 +34,8 @@ export default defineRailway(() => {
     // Amsterdam: nejbližší region pro uživatele v Česku (latence hlasu).
     replicas: { 'europe-west4-drams3a': 1 },
     env: {
-      AI_MODE: 'mock',
+      // Skutečnou AI zapíná AI_MODE=live v Railway; výběr poskytovatelů a klíče jen tam.
+      AI_MODE: preserve(),
       DAILY_EXCHANGE_LIMIT: '200',
       MAX_EXCHANGES_PER_MINUTE: '10',
       MAX_UTTERANCE_MS: '15000',
@@ -44,6 +45,16 @@ export default defineRailway(() => {
       MOCK_LATENCY_MS: '300',
       SESSION_TOKEN_SECRET: preserve(),
       ALLOWED_ORIGINS: preserve(),
+      STT_PROVIDER: preserve(),
+      STT_MODEL: preserve(),
+      LLM_MODEL: preserve(),
+      TTS_PROVIDER: preserve(),
+      TTS_MODEL: preserve(),
+      TTS_VOICE: preserve(),
+      PIG_NAME: preserve(),
+      PERSONA: preserve(),
+      OPENAI_API_KEY: preserve(),
+      ELEVENLABS_API_KEY: preserve(),
     },
   });
 

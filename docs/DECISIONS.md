@@ -2,6 +2,23 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 6. 12. 2026 — Skuteční poskytovatelé AI
+
+API ověřené v oficiální dokumentaci 6. 12. 2026 (OpenAI developers.openai.com/api, ElevenLabs
+elevenlabs.io/docs). Volání přes `fetch` bez SDK: méně závislostí a v testech jde `fetch`
+podstrčit.
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Výchozí STT ElevenLabs `scribe_v3` | Čeština je v dokumentaci ve skupině „Excellent (≤5 % WER)“; bere surové PCM 16 kHz (`file_format=pcm_s16le_16`, nižší latence); 0,20 $/h. OpenAI `gpt-transcribe` (0,0045 $/min) češtinu výslovně neuvádí; volitelně `STT_PROVIDER=openai`. |
+| Výchozí LLM OpenAI `gpt-6-luna`, `reasoning.effort: none`, `store: false` | Richardova volba OpenAI. Luna je nejlevnější (0,10 / 0,50 $ za 1M tokenů) a `none` dokumentace doporučuje pro hlas. `gpt-5-mini` končí 11. 12. 2026, náhrada `gpt-6.1-terra` je volitelná přes `LLM_MODEL`. Bez `store: false` OpenAI drží odpovědi 30 dní. |
+| Výchozí TTS ElevenLabs `eleven_flash_v2_5`, `pcm_16000` | Richardova volba ElevenLabs; ~100 ms, čeština, PCM přímo ve formátu protokolu. Free tier: 20 000 znaků měsíčně, bez komerční licence. |
+| `TTS_VOICE` je pro ElevenLabs povinné, výchozí hlas v kódu není | Výchozí (premade) hlasy ElevenLabs končí 31. 12. 2026 a mají je jen účty založené před březnem 2026; Voice Library přes API na Free tieru nejde. Trvalá cesta na Free: vlastní hlas z Voice Design. |
+| OpenAI TTS (`gpt-4o-mini-tts`) jen jako volba, převzorkování 24 → 16 kHz | `/v1/audio/speech` OpenAI vypíná 6. 1. 2027 (náhrada jen přes Realtime API). |
+| Pravidla pro děti pevně v systémovém promptu, osobnost a jméno volitelné (`PERSONA`, `PIG_NAME`) | PRD 3.2: obsahová pravidla jsou požadavek, osobnost je nastavitelná. Odpověď bez formátování a emoji, nejvýš `REPLY_MAX_CHARS` znaků (hlídá i cenu TTS). |
+| Odmítnutí modelu → vlídná náhradní věta; chyba API → `stt_failed` / `llm_failed` / `tts_failed` s HTTP kódem, bez klíče | Dítě dostane odpověď; Richard v simulátoru vidí, co selhalo. |
+| ElevenLabs používá data ke zlepšování modelů; vypnout v účtu: Terms and privacy → Data use | `enable_logging=false` je jen pro enterprise. OpenAI data z API netrénuje. |
+
 ## 6. 12. 2026 — Úsporný režim spojení (kvůli Vercelu)
 
 Richard zvolil pro start Vercel a ElevenLabs; Railway zůstává jako alternativa.

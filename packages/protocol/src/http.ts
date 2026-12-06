@@ -41,6 +41,8 @@ export interface BackendStatus {
   authRequired: boolean;
   limits: Limits;
   dailyExchangeLimit: number;
+  /** Poskytovatelé a modely, např. `elevenlabs:scribe_v3` (v mocku `mock-*`). */
+  providers: { stt: string; llm: string; tts: string };
   /** Úsporný režim (4005) a obnova spojení (4006) v ms; 0 = vypnuto (PROTOCOL.md 6). */
   connection: { idleDisconnectMs: number; maxConnectionMs: number };
   /** Spotřeba za aktuální den (UTC). Jen v paměti, restart ji vynuluje. */

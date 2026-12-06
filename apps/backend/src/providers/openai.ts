@@ -1,0 +1,200 @@
+/**
+ * OpenAI: STT (transcriptions), LLM (Responses API) a TTS (speech). API ověřené
+ * v dokumentaci 6. 12. 2026 (https://developers.openai.com/api/reference).
+ * Pozor: `/v1/audio/speech` (gpt-4o-mini-tts, tts-1) OpenAI vypíná 6. 1. 2027.
+ */
+import {
+  AUDIO_FORMAT,
+  Resampler,
+  encodeWav,
+  floatToPcm16,
+  pcm16ToFloat,
+} from '@guineaipig/protocol';
+import type { AiConfig } from '../config.js';
+import { pcmFromBody, readJson, send, type Fetch } from './http.js';
+import { FALLBACK_REPLY, finalizeReply, systemPrompt, truncateAtSentence } from './persona.js';
+import {
+  ProviderError,
+  type AudioInput,
+  type CallOptions,
+  type ChatModel,
+  type ChatTurn,
+  type SpeechToText,
+  type TextToSpeech,
+} from './types.js';
+
+export const OPENAI_API = 'https://api.openai.com';
+
+/** PCM z `/v1/audio/speech` má 24 kHz. */
+export const OPENAI_TTS_SAMPLE_RATE = 24_000;
+
+export class OpenAiSpeechToText implements SpeechToText {
+  readonly name: string;
+
+  constructor(
+    private readonly apiKey: string,
+    private readonly model: string,
+    private readonly fetchImpl: Fetch = fetch,
+  ) {
+    this.name = `openai:${model}`;
+  }
+
+  async transcribe(
+    audio: AudioInput,
+    options: CallOptions & { language: string },
+  ): Promise<string> {
+    const form = new FormData();
+    // Surové PCM API nebere: obalit do WAV.
+    const wav = encodeWav(audio.pcm, audio.sampleRate);
+    form.append('file', new Blob([wav], { type: 'audio/wav' }), 'utterance.wav');
+    form.append('model', this.model);
+    form.append('response_format', 'json');
+    // gpt-transcribe bere pole `languages` místo `language` (obojí naráz API odmítne).
+    if (this.model.startsWith('gpt-transcribe')) form.append('languages[]', options.language);
+    else form.append('language', options.language);
+    const res = await send(
+      this.fetchImpl,
+      this.name,
+      'stt_failed',
+      `${OPENAI_API}/v1/audio/transcriptions`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${this.apiKey}` },
+        body: form,
+        signal: options.signal,
+      },
+    );
+    const json = await readJson<{ text?: unknown }>(res, this.name, 'stt_failed');
+    return typeof json.text === 'string' ? json.text.trim() : '';
+  }
+}
+
+interface ResponsesOutput {
+  status?: string;
+  incomplete_details?: { reason?: string } | null;
+  error?: { message?: string } | null;
+  output?: Array<{
+    type?: string;
+    content?: Array<{ type?: string; text?: string; refusal?: string }>;
+  }>;
+}
+
+export class OpenAiChatModel implements ChatModel {
+  readonly name: string;
+  private readonly instructions: string;
+
+  constructor(
+    private readonly apiKey: string,
+    private readonly llm: AiConfig['llm'],
+    persona: AiConfig['persona'],
+    private readonly maxChars: number,
+    private readonly fetchImpl: Fetch = fetch,
+  ) {
+    this.name = `openai:${llm.model}`;
+    this.instructions = systemPrompt({ ...persona, maxChars });
+  }
+
+  async reply(
+    input: { history: readonly ChatTurn[]; userText: string },
+    options: CallOptions,
+  ): Promise<string> {
+    const body: Record<string, unknown> = {
+      model: this.llm.model,
+      instructions: this.instructions,
+      input: [
+        ...input.history.map((turn) => ({ role: turn.role, content: turn.text })),
+        { role: 'user', content: input.userText },
+      ],
+      max_output_tokens: this.llm.maxOutputTokens,
+      // Bez ukládání odpovědí u OpenAI (výchozí `store: true` je drží 30 dní).
+      store: false,
+    };
+    if (this.llm.reasoningEffort !== 'omit') body.reasoning = { effort: this.llm.reasoningEffort };
+    const res = await send(this.fetchImpl, this.name, 'llm_failed', `${OPENAI_API}/v1/responses`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: options.signal,
+    });
+    const json = await readJson<ResponsesOutput>(res, this.name, 'llm_failed');
+    return finalizeReply(this.extract(json), this.maxChars) || FALLBACK_REPLY;
+  }
+
+  private extract(json: ResponsesOutput): string {
+    if (json.status === 'failed') {
+      throw new ProviderError('llm_failed', `${this.name}: ${json.error?.message ?? 'failed'}`);
+    }
+    const texts: string[] = [];
+    let refused = false;
+    for (const item of json.output ?? []) {
+      if (item.type !== 'message') continue;
+      for (const part of item.content ?? []) {
+        if (part.type === 'output_text' && typeof part.text === 'string') texts.push(part.text);
+        if (part.type === 'refusal') refused = true;
+      }
+    }
+    if (refused && texts.length === 0) return FALLBACK_REPLY;
+    const text = texts.join('').trim();
+    if (text === '' && json.status === 'incomplete') {
+      // Typicky max_output_tokens spotřebované uvažováním.
+      throw new ProviderError(
+        'llm_failed',
+        `${this.name}: incomplete (${json.incomplete_details?.reason ?? 'unknown'})`,
+      );
+    }
+    return text;
+  }
+}
+
+export interface OpenAiTtsOptions {
+  model: string;
+  voice: string;
+  maxChars: number;
+  speed?: number | undefined;
+}
+
+/** Pokyn pro hlas (jen modely gpt-*-tts; tts-1 ho nebere). */
+export const OPENAI_VOICE_INSTRUCTIONS =
+  'Mluv česky s přirozenou českou výslovností. Hlas je vlídné, veselé a roztomilé morče, ' +
+  'které si povídá s dítětem.';
+
+export class OpenAiTextToSpeech implements TextToSpeech {
+  readonly name: string;
+
+  constructor(
+    private readonly apiKey: string,
+    private readonly options: OpenAiTtsOptions,
+    private readonly fetchImpl: Fetch = fetch,
+  ) {
+    this.name = `openai:${options.model}`;
+  }
+
+  async *synthesize(text: string, options: CallOptions): AsyncIterable<Int16Array> {
+    const { model, voice, maxChars, speed } = this.options;
+    const body: Record<string, unknown> = {
+      model,
+      input: truncateAtSentence(text, maxChars),
+      voice,
+      response_format: 'pcm',
+    };
+    if (!model.startsWith('tts-1')) body.instructions = OPENAI_VOICE_INSTRUCTIONS;
+    if (speed !== undefined) body.speed = speed;
+    const res = await send(
+      this.fetchImpl,
+      this.name,
+      'tts_failed',
+      `${OPENAI_API}/v1/audio/speech`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${this.apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: options.signal,
+      },
+    );
+    const resampler = new Resampler(OPENAI_TTS_SAMPLE_RATE, AUDIO_FORMAT.sampleRate);
+    for await (const pcm of pcmFromBody(res, this.name, 'tts_failed')) {
+      const out = floatToPcm16(resampler.process(pcm16ToFloat(pcm)));
+      if (out.length > 0) yield out;
+    }
+  }
+}

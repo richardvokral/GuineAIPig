@@ -20,7 +20,7 @@ import {
   type ConnectionState,
   type ExchangeEvent,
 } from '../../packages/client/src/index.js';
-import type { Config } from '../../apps/backend/src/config.js';
+import { loadConfig, type Config } from '../../apps/backend/src/config.js';
 import { silentLogger } from '../../apps/backend/src/logger.js';
 import { createMockProviders } from '../../apps/backend/src/providers/mock.js';
 import { startServer, type RunningServer } from '../../apps/backend/src/server.js';
@@ -43,6 +43,7 @@ function config(port = 0, overrides: Partial<Config> = {}): Config {
     historyTtlMs: 60_000,
     historyMaxTurns: 10,
     connection: { idleDisconnectMs: 0, maxConnectionMs: 0 },
+    ai: loadConfig({}).ai,
     ...overrides,
   };
 }

@@ -14,6 +14,13 @@ const optionalInt = (min: number, max: number) =>
     z.coerce.number().int().min(min).max(max).optional(),
   );
 
+/** Text; prázdná proměnná = nenastaveno. */
+const optionalText = (max: number) =>
+  z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().trim().max(max).optional(),
+  );
+
 const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(0).max(65535).default(8787),
   HOST: z.string().default('0.0.0.0'),
@@ -54,6 +61,27 @@ const EnvSchema = z.object({
     .default(DEFAULT_LIMITS.maxExchangesPerMinute),
   IDLE_DISCONNECT_MS: optionalInt(0, 3_600_000),
   MAX_CONNECTION_MS: optionalInt(0, 86_400_000),
+  // Skutečná AI (AI_MODE=live). Klíče jen v proměnných prostředí, nikdy v repozitáři.
+  STT_PROVIDER: z.enum(['elevenlabs', 'openai']).default('elevenlabs'),
+  LLM_PROVIDER: z.enum(['openai']).default('openai'),
+  TTS_PROVIDER: z.enum(['elevenlabs', 'openai']).default('elevenlabs'),
+  STT_MODEL: optionalText(100),
+  LLM_MODEL: optionalText(100),
+  TTS_MODEL: optionalText(100),
+  TTS_VOICE: optionalText(100),
+  TTS_SPEED: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.coerce.number().min(0.7).max(1.2).optional(),
+  ),
+  LLM_REASONING_EFFORT: z
+    .enum(['none', 'minimal', 'low', 'medium', 'high', 'omit'])
+    .default('none'),
+  LLM_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(16).max(4000).default(400),
+  REPLY_MAX_CHARS: z.coerce.number().int().min(50).max(2000).default(400),
+  PIG_NAME: optionalText(40),
+  PERSONA: optionalText(1500),
+  OPENAI_API_KEY: optionalText(500),
+  ELEVENLABS_API_KEY: optionalText(500),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   LOG_TRANSCRIPTS: booleanFromEnv,
   MOCK_LATENCY_MS: z.coerce.number().int().min(0).max(10_000).default(300),
@@ -76,6 +104,35 @@ export const VERCEL_CONNECTION_POLICY: Readonly<ConnectionPolicy> = Object.freez
   maxConnectionMs: 200_000,
 });
 
+export type SttProvider = 'elevenlabs' | 'openai';
+export type TtsProvider = 'elevenlabs' | 'openai';
+
+/** Výchozí modely poskytovatelů (ověřeno v dokumentaci, docs/DECISIONS.md). */
+export const DEFAULT_MODELS = {
+  stt: { elevenlabs: 'scribe_v3', openai: 'gpt-transcribe' },
+  llm: { openai: 'gpt-6-luna' },
+  tts: { elevenlabs: 'eleven_flash_v2_5', openai: 'gpt-4o-mini-tts' },
+} as const;
+
+/** Výchozí hlas OpenAI (doporučený v dokumentaci). ElevenLabs výchozí hlas nemá: TTS_VOICE. */
+export const DEFAULT_OPENAI_VOICE = 'marin';
+
+export interface AiConfig {
+  stt: { provider: SttProvider; model: string };
+  llm: {
+    provider: 'openai';
+    model: string;
+    /** `omit` = parametr se neposílá (modely bez reasoning). */
+    reasoningEffort: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'omit';
+    maxOutputTokens: number;
+  };
+  tts: { provider: TtsProvider; model: string; voice: string | undefined; speed?: number };
+  /** Nejdelší odpověď ve znacích (zobrazí se i přečte stejná). */
+  replyMaxChars: number;
+  persona: { name: string | undefined; personality: string | undefined };
+  keys: { openai: string | undefined; elevenlabs: string | undefined };
+}
+
 export interface Config {
   port: number;
   host: string;
@@ -93,6 +150,7 @@ export interface Config {
   /** Maximální počet zpráv (uživatel + morče) v kontextu. */
   historyMaxTurns: number;
   connection: ConnectionPolicy;
+  ai: AiConfig;
 }
 
 export class ConfigError extends Error {}
@@ -135,11 +193,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (connection.maxConnectionMs > 0 && connection.maxConnectionMs < 60_000) {
     throw new ConfigError('MAX_CONNECTION_MS must be 0 (off) or at least 60000');
   }
-  if (e.AI_MODE === 'live') {
-    throw new ConfigError(
-      'AI_MODE=live is not implemented yet: AI providers are waiting for a decision (docs/STATUS.md)',
-    );
-  }
+  const ai: AiConfig = {
+    stt: { provider: e.STT_PROVIDER, model: e.STT_MODEL ?? DEFAULT_MODELS.stt[e.STT_PROVIDER] },
+    llm: {
+      provider: e.LLM_PROVIDER,
+      model: e.LLM_MODEL ?? DEFAULT_MODELS.llm[e.LLM_PROVIDER],
+      reasoningEffort: e.LLM_REASONING_EFFORT,
+      maxOutputTokens: e.LLM_MAX_OUTPUT_TOKENS,
+    },
+    tts: {
+      provider: e.TTS_PROVIDER,
+      model: e.TTS_MODEL ?? DEFAULT_MODELS.tts[e.TTS_PROVIDER],
+      voice: e.TTS_VOICE ?? (e.TTS_PROVIDER === 'openai' ? DEFAULT_OPENAI_VOICE : undefined),
+      ...(e.TTS_SPEED !== undefined ? { speed: e.TTS_SPEED } : {}),
+    },
+    replyMaxChars: e.REPLY_MAX_CHARS,
+    persona: { name: e.PIG_NAME, personality: e.PERSONA },
+    keys: { openai: e.OPENAI_API_KEY, elevenlabs: e.ELEVENLABS_API_KEY },
+  };
+  if (e.AI_MODE === 'live') checkLiveAi(ai);
   return {
     port: e.PORT,
     host: e.HOST,
@@ -159,5 +231,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     historyTtlMs: 5 * 60_000,
     historyMaxTurns: 10,
     connection,
+    ai,
   };
+}
+
+/** Živý režim: vybraní poskytovatelé musí mít klíč a ElevenLabs hlas. */
+function checkLiveAi(ai: AiConfig): void {
+  const used = new Set([ai.stt.provider, ai.llm.provider, ai.tts.provider]);
+  if (used.has('openai') && !ai.keys.openai) {
+    throw new ConfigError('AI_MODE=live with an OpenAI provider requires OPENAI_API_KEY');
+  }
+  if (used.has('elevenlabs') && !ai.keys.elevenlabs) {
+    throw new ConfigError('AI_MODE=live with an ElevenLabs provider requires ELEVENLABS_API_KEY');
+  }
+  if (ai.tts.provider === 'elevenlabs' && !ai.tts.voice) {
+    throw new ConfigError(
+      'TTS_PROVIDER=elevenlabs requires TTS_VOICE (voice ID; see docs/DEPLOYMENT.md)',
+    );
+  }
 }

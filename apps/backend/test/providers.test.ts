@@ -1,0 +1,477 @@
+/**
+ * Skuteční poskytovatelé s podstrčeným `fetch`: tvar požadavků podle dokumentace a zpracování
+ * odpovědí. Žádná síť, žádné klíče, žádné náklady.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import { AUDIO_FORMAT, CLOSE_CODES } from '@guineaipig/protocol';
+import { ConfigError, loadConfig, type Config } from '../src/config.js';
+import { ElevenLabsSpeechToText, ElevenLabsTextToSpeech } from '../src/providers/elevenlabs.js';
+import type { Fetch } from '../src/providers/http.js';
+import { createProviders } from '../src/providers/index.js';
+import {
+  OPENAI_TTS_SAMPLE_RATE,
+  OpenAiChatModel,
+  OpenAiSpeechToText,
+  OpenAiTextToSpeech,
+} from '../src/providers/openai.js';
+import {
+  DEFAULT_PERSONALITY,
+  FALLBACK_REPLY,
+  finalizeReply,
+  systemPrompt,
+  truncateAtSentence,
+} from '../src/providers/persona.js';
+import { ProviderError, type TextToSpeech } from '../src/providers/types.js';
+import type { RunningServer } from '../src/server.js';
+import { start, TestClient, TEST_SECRET } from './helpers.js';
+
+const KEY = 'test-key-not-real';
+
+interface Call {
+  url: string;
+  init: RequestInit;
+}
+
+/** Falešný fetch: zaznamená volání a vrátí připravenou odpověď. */
+function fakeFetch(respond: (call: Call) => Response | Promise<Response>) {
+  const calls: Call[] = [];
+  const fetchImpl: Fetch = async (input, init) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    const call = { url, init: init ?? {} };
+    calls.push(call);
+    if (init?.signal?.aborted) throw init.signal.reason;
+    return respond(call);
+  };
+  return { calls, fetchImpl };
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+function streamed(chunks: number[][]): Response {
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(Uint8Array.from(chunk));
+        controller.close();
+      },
+    }),
+  );
+}
+
+function pcmBytes(samples: number): number[] {
+  const bytes: number[] = [];
+  for (let i = 0; i < samples; i++) bytes.push(i & 0xff, (i >> 8) & 0xff);
+  return bytes;
+}
+
+async function collect(tts: TextToSpeech, text = 'Ahoj.'): Promise<Int16Array[]> {
+  const out: Int16Array[] = [];
+  for await (const pcm of tts.synthesize(text, { signal: new AbortController().signal })) {
+    out.push(pcm);
+  }
+  return out;
+}
+
+const signal = () => new AbortController().signal;
+const headers = (call: Call) => new Headers(call.init.headers);
+const form = (call: Call) => call.init.body as FormData;
+const body = (call: Call) => JSON.parse(call.init.body as string) as Record<string, unknown>;
+
+describe('ElevenLabs', () => {
+  it('transcribes raw 16 kHz PCM with Scribe', async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ text: ' Ahoj morčátko. ' }));
+    const stt = new ElevenLabsSpeechToText(KEY, 'scribe_v3', fetchImpl);
+    const pcm = new Int16Array(16_000);
+    const text = await stt.transcribe(
+      { pcm, sampleRate: 16_000 },
+      { signal: signal(), language: 'cs' },
+    );
+    expect(text).toBe('Ahoj morčátko.');
+    expect(stt.name).toBe('elevenlabs:scribe_v3');
+    const [call] = calls;
+    expect(call!.url).toBe('https://api.elevenlabs.io/v1/speech-to-text');
+    expect(headers(call!).get('xi-api-key')).toBe(KEY);
+    const f = form(call!);
+    expect(f.get('model_id')).toBe('scribe_v3');
+    expect(f.get('file_format')).toBe('pcm_s16le_16');
+    expect(f.get('language_code')).toBe('cs');
+    expect(f.get('tag_audio_events')).toBe('false');
+    expect((f.get('file') as File).size).toBe(32_000);
+  });
+
+  it('resamples other rates to 16 kHz before sending', async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ text: 'x' }));
+    const stt = new ElevenLabsSpeechToText(KEY, 'scribe_v3', fetchImpl);
+    await stt.transcribe(
+      { pcm: new Int16Array(48_000), sampleRate: 48_000 },
+      { signal: signal(), language: 'cs' },
+    );
+    const size = (form(calls[0]!).get('file') as File).size;
+    expect(Math.abs(size - 32_000)).toBeLessThanOrEqual(4);
+  });
+
+  it('streams PCM from TTS across odd chunk boundaries', async () => {
+    const bytes = pcmBytes(300);
+    const { calls, fetchImpl } = fakeFetch(() =>
+      streamed([bytes.slice(0, 1), bytes.slice(1, 4), bytes.slice(4, 5), bytes.slice(5)]),
+    );
+    const tts = new ElevenLabsTextToSpeech(
+      KEY,
+      { model: 'eleven_flash_v2_5', voice: 'voice/1', maxChars: 400, speed: 1.1 },
+      fetchImpl,
+    );
+    const chunks = await collect(tts, 'Kvík! Ahoj.');
+    const samples = Int16Array.from(chunks.flatMap((c) => Array.from(c)));
+    expect(samples).toEqual(Int16Array.from({ length: 300 }, (_, i) => i));
+    const [call] = calls;
+    expect(call!.url).toBe(
+      'https://api.elevenlabs.io/v1/text-to-speech/voice%2F1/stream?output_format=pcm_16000',
+    );
+    expect(headers(call!).get('xi-api-key')).toBe(KEY);
+    expect(body(call!)).toEqual({
+      text: 'Kvík! Ahoj.',
+      model_id: 'eleven_flash_v2_5',
+      language_code: 'cs',
+      voice_settings: { speed: 1.1 },
+    });
+  });
+
+  it('does not send language_code to multilingual v2 and caps the text', async () => {
+    const { calls, fetchImpl } = fakeFetch(() => streamed([]));
+    const tts = new ElevenLabsTextToSpeech(
+      KEY,
+      { model: 'eleven_multilingual_v2', voice: 'v', maxChars: 50 },
+      fetchImpl,
+    );
+    await collect(tts, 'První věta je tady. Druhá věta je o hodně delší a už se nevejde.');
+    expect(body(calls[0]!)).toEqual({
+      text: 'První věta je tady.',
+      model_id: 'eleven_multilingual_v2',
+    });
+  });
+
+  it('turns HTTP errors into provider errors without leaking the key', async () => {
+    const { fetchImpl } = fakeFetch(() =>
+      json({ detail: { status: 'quota_exceeded', message: 'Not enough credits' } }, 401),
+    );
+    const tts = new ElevenLabsTextToSpeech(
+      KEY,
+      { model: 'eleven_flash_v2_5', voice: 'v', maxChars: 400 },
+      fetchImpl,
+    );
+    const error = await collect(tts).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProviderError);
+    expect(error).toMatchObject({ code: 'tts_failed' });
+    expect((error as Error).message).toBe(
+      'elevenlabs:eleven_flash_v2_5: HTTP 401 (quota_exceeded: Not enough credits)',
+    );
+    expect((error as Error).message).not.toContain(KEY);
+  });
+});
+
+describe('OpenAI', () => {
+  it('sends WAV with `languages` to gpt-transcribe', async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ text: 'Jak se máš?', languages: [] }));
+    const stt = new OpenAiSpeechToText(KEY, 'gpt-transcribe', fetchImpl);
+    const text = await stt.transcribe(
+      { pcm: new Int16Array(1600), sampleRate: 16_000 },
+      { signal: signal(), language: 'cs' },
+    );
+    expect(text).toBe('Jak se máš?');
+    const [call] = calls;
+    expect(call!.url).toBe('https://api.openai.com/v1/audio/transcriptions');
+    expect(headers(call!).get('authorization')).toBe(`Bearer ${KEY}`);
+    const f = form(call!);
+    expect(f.get('model')).toBe('gpt-transcribe');
+    expect(f.getAll('languages[]')).toEqual(['cs']);
+    expect(f.get('language')).toBeNull();
+    const file = f.get('file') as File;
+    expect(file.type).toBe('audio/wav');
+    expect(new TextDecoder().decode((await file.arrayBuffer()).slice(0, 4))).toBe('RIFF');
+    expect(file.size).toBe(44 + 3200);
+  });
+
+  it('sends `language` to older transcription models', async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ text: '' }));
+    const stt = new OpenAiSpeechToText(KEY, 'gpt-4o-mini-transcribe', fetchImpl);
+    expect(
+      await stt.transcribe(
+        { pcm: new Int16Array(10), sampleRate: 16_000 },
+        { signal: signal(), language: 'cs' },
+      ),
+    ).toBe('');
+    expect(form(calls[0]!).get('language')).toBe('cs');
+    expect(form(calls[0]!).getAll('languages[]')).toEqual([]);
+  });
+
+  const llm = (overrides: Partial<Config['ai']['llm']> = {}) => ({
+    provider: 'openai' as const,
+    model: 'gpt-6-luna',
+    reasoningEffort: 'none' as const,
+    maxOutputTokens: 400,
+    ...overrides,
+  });
+
+  it('asks the Responses API with the persona, history and no storage', async () => {
+    const { calls, fetchImpl } = fakeFetch(() =>
+      json({
+        status: 'completed',
+        output: [
+          { type: 'reasoning', content: [] },
+          {
+            type: 'message',
+            content: [
+              { type: 'output_text', text: '**Kvík!** Mám ráda ' },
+              { type: 'output_text', text: 'mrkev 🥕.' },
+            ],
+          },
+        ],
+      }),
+    );
+    const chat = new OpenAiChatModel(
+      KEY,
+      llm(),
+      { name: 'Pepík', personality: undefined },
+      400,
+      fetchImpl,
+    );
+    const reply = await chat.reply(
+      {
+        history: [
+          { role: 'user', text: 'Ahoj' },
+          { role: 'assistant', text: 'Ahoj!' },
+        ],
+        userText: 'Co jíš?',
+      },
+      { signal: signal() },
+    );
+    expect(reply).toBe('Kvík! Mám ráda mrkev.');
+    const [call] = calls;
+    expect(call!.url).toBe('https://api.openai.com/v1/responses');
+    expect(headers(call!).get('authorization')).toBe(`Bearer ${KEY}`);
+    const b = body(call!);
+    expect(b).toMatchObject({
+      model: 'gpt-6-luna',
+      max_output_tokens: 400,
+      store: false,
+      reasoning: { effort: 'none' },
+      input: [
+        { role: 'user', content: 'Ahoj' },
+        { role: 'assistant', content: 'Ahoj!' },
+        { role: 'user', content: 'Co jíš?' },
+      ],
+    });
+    expect(b.instructions).toContain('Jmenuješ se Pepík.');
+    expect(b.instructions).toContain('osobní údaje');
+  });
+
+  it('omits reasoning when asked to', async () => {
+    const { calls, fetchImpl } = fakeFetch(() =>
+      json({
+        status: 'completed',
+        output: [{ type: 'message', content: [{ type: 'output_text', text: 'Ahoj.' }] }],
+      }),
+    );
+    const chat = new OpenAiChatModel(
+      KEY,
+      llm({ reasoningEffort: 'omit' }),
+      { name: undefined, personality: undefined },
+      400,
+      fetchImpl,
+    );
+    await chat.reply({ history: [], userText: 'Ahoj' }, { signal: signal() });
+    expect(body(calls[0]!)).not.toHaveProperty('reasoning');
+  });
+
+  it('answers a refusal with a safe fallback and reports empty incomplete output', async () => {
+    const replies = [
+      json({
+        status: 'completed',
+        output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'no' }] }],
+      }),
+      json({
+        status: 'incomplete',
+        incomplete_details: { reason: 'max_output_tokens' },
+        output: [],
+      }),
+      json({ status: 'failed', error: { message: 'boom' }, output: [] }),
+    ];
+    const { fetchImpl } = fakeFetch(() => replies.shift()!);
+    const chat = new OpenAiChatModel(
+      KEY,
+      llm(),
+      { name: undefined, personality: undefined },
+      400,
+      fetchImpl,
+    );
+    const ask = () => chat.reply({ history: [], userText: 'x' }, { signal: signal() });
+    expect(await ask()).toBe(FALLBACK_REPLY);
+    await expect(ask()).rejects.toThrow('incomplete (max_output_tokens)');
+    await expect(ask()).rejects.toMatchObject({ code: 'llm_failed' });
+  });
+
+  it('resamples 24 kHz speech to 16 kHz and sends voice instructions', async () => {
+    const bytes = pcmBytes(OPENAI_TTS_SAMPLE_RATE / 10);
+    const { calls, fetchImpl } = fakeFetch(() =>
+      streamed([bytes.slice(0, 1001), bytes.slice(1001)]),
+    );
+    const tts = new OpenAiTextToSpeech(
+      KEY,
+      { model: 'gpt-4o-mini-tts', voice: 'marin', maxChars: 400 },
+      fetchImpl,
+    );
+    const total = (await collect(tts)).reduce((n, c) => n + c.length, 0);
+    expect(Math.abs(total - AUDIO_FORMAT.sampleRate / 10)).toBeLessThanOrEqual(2);
+    const b = body(calls[0]!);
+    expect(calls[0]!.url).toBe('https://api.openai.com/v1/audio/speech');
+    expect(b).toMatchObject({ model: 'gpt-4o-mini-tts', voice: 'marin', response_format: 'pcm' });
+    expect(b.instructions).toContain('česky');
+
+    const old = new OpenAiTextToSpeech(
+      KEY,
+      { model: 'tts-1', voice: 'alloy', maxChars: 400 },
+      fetchImpl,
+    );
+    await collect(old);
+    expect(body(calls[1]!)).not.toHaveProperty('instructions');
+  });
+
+  it('reports network errors but lets cancellation through', async () => {
+    const failing: Fetch = () => Promise.reject(new TypeError('fetch failed'));
+    const stt = new OpenAiSpeechToText(KEY, 'gpt-transcribe', failing);
+    const audio = { pcm: new Int16Array(10), sampleRate: 16_000 };
+    await expect(stt.transcribe(audio, { signal: signal(), language: 'cs' })).rejects.toThrow(
+      'openai:gpt-transcribe: network error',
+    );
+    const controller = new AbortController();
+    controller.abort(new Error('cancelled'));
+    const { fetchImpl } = fakeFetch(() => json({ text: 'x' }));
+    const cancelled = new OpenAiSpeechToText(KEY, 'gpt-transcribe', fetchImpl);
+    const error = await cancelled
+      .transcribe(audio, { signal: controller.signal, language: 'cs' })
+      .catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(ProviderError);
+  });
+});
+
+describe('persona', () => {
+  it('keeps the safety rules when the personality is replaced', () => {
+    const prompt = systemPrompt({ personality: 'Jsi líné morče.', maxChars: 300 });
+    expect(prompt).toContain('Jsi líné morče.');
+    expect(prompt).not.toContain(DEFAULT_PERSONALITY);
+    expect(prompt).toContain('osobní údaje');
+    expect(prompt).toContain('Nejvýš 300 znaků.');
+    expect(systemPrompt({ maxChars: 300 })).toContain(DEFAULT_PERSONALITY);
+  });
+
+  it('strips formatting and emoji for speech', () => {
+    expect(finalizeReply('# Ahoj\n- **první** věc 🐹\n- [odkaz](https://x.cz) dál', 400)).toBe(
+      'Ahoj první věc odkaz dál',
+    );
+  });
+
+  it('cuts long replies at a sentence end, or at a word with an ellipsis', () => {
+    expect(truncateAtSentence('Krátká věta. Druhá věta je delší.', 13)).toBe('Krátká věta.');
+    expect(truncateAtSentence('Jedna dlouhá věta bez tečky uprostřed', 20)).toBe(
+      'Jedna dlouhá věta…',
+    );
+    expect(truncateAtSentence('Krátké.', 20)).toBe('Krátké.');
+  });
+});
+
+describe('live configuration', () => {
+  const live = { AI_MODE: 'live', SESSION_TOKEN_SECRET: TEST_SECRET };
+
+  it('defaults to ElevenLabs STT and TTS with an OpenAI LLM', () => {
+    const config = loadConfig({
+      ...live,
+      OPENAI_API_KEY: 'o',
+      ELEVENLABS_API_KEY: 'e',
+      TTS_VOICE: 'voice-id',
+    });
+    const providers = createProviders(config);
+    expect(providers.mode).toBe('live');
+    expect([providers.stt.name, providers.chat.name, providers.tts.name]).toEqual([
+      'elevenlabs:scribe_v3',
+      'openai:gpt-6-luna',
+      'elevenlabs:eleven_flash_v2_5',
+    ]);
+  });
+
+  it('requires the keys and the voice the chosen providers need', () => {
+    expect(() => loadConfig({ ...live, ELEVENLABS_API_KEY: 'e', TTS_VOICE: 'v' })).toThrow(
+      /OPENAI_API_KEY/,
+    );
+    expect(() => loadConfig({ ...live, OPENAI_API_KEY: 'o', TTS_VOICE: 'v' })).toThrow(
+      /ELEVENLABS_API_KEY/,
+    );
+    expect(() => loadConfig({ ...live, OPENAI_API_KEY: 'o', ELEVENLABS_API_KEY: 'e' })).toThrow(
+      /TTS_VOICE/,
+    );
+    expect(() => loadConfig({ AI_MODE: 'live', OPENAI_API_KEY: 'o' })).toThrow(ConfigError);
+  });
+
+  it('can run on OpenAI only, with its default voice and chosen models', () => {
+    const config = loadConfig({
+      ...live,
+      OPENAI_API_KEY: 'o',
+      STT_PROVIDER: 'openai',
+      TTS_PROVIDER: 'openai',
+      LLM_MODEL: 'gpt-6.1-terra',
+      STT_MODEL: '',
+    });
+    expect(config.ai.tts).toEqual({ provider: 'openai', model: 'gpt-4o-mini-tts', voice: 'marin' });
+    const providers = createProviders(config);
+    expect([providers.stt.name, providers.chat.name, providers.tts.name]).toEqual([
+      'openai:gpt-transcribe',
+      'openai:gpt-6.1-terra',
+      'openai:gpt-4o-mini-tts',
+    ]);
+  });
+});
+
+describe('live exchange through the backend (fake APIs)', () => {
+  let server: RunningServer | undefined;
+  let client: TestClient | undefined;
+  afterEach(async () => {
+    client?.close();
+    await server?.close();
+  });
+
+  it('turns speech into a spoken reply', async () => {
+    const config = loadConfig({
+      AI_MODE: 'live',
+      SESSION_TOKEN_SECRET: TEST_SECRET,
+      OPENAI_API_KEY: 'o',
+      ELEVENLABS_API_KEY: 'e',
+      TTS_VOICE: 'v',
+    });
+    const { calls, fetchImpl } = fakeFetch(({ url }) => {
+      if (url.endsWith('/v1/speech-to-text')) return json({ text: 'Co máš rád?' });
+      if (url.endsWith('/v1/responses')) {
+        return json({
+          status: 'completed',
+          output: [{ type: 'message', content: [{ type: 'output_text', text: 'Mrkev!' }] }],
+        });
+      }
+      return streamed([pcmBytes(8000)]);
+    });
+    // Autentizaci tady netestujeme: jen cesta audio → poskytovatelé → audio.
+    const overrides = { ...config, port: 0, host: '127.0.0.1', tokenSecret: undefined };
+    server = await start(overrides, {}, createProviders(config, fetchImpl));
+    client = await TestClient.ready(server.port);
+    client.utterance('live-1', 800);
+    expect(await client.next('transcript')).toMatchObject({ text: 'Co máš rád?' });
+    expect(await client.next('response_start')).toMatchObject({ text: 'Mrkev!' });
+    expect(await client.next('response_end')).toMatchObject({ reason: 'completed' });
+    expect(client.binaryBytes()).toBe(16_000);
+    expect(calls.map((c) => new URL(c.url).pathname)).toEqual([
+      '/v1/speech-to-text',
+      '/v1/responses',
+      '/v1/text-to-speech/v/stream',
+    ]);
+    client.close();
+    expect(await client.waitClose()).not.toBe(CLOSE_CODES.protocolError);
+  });
+});

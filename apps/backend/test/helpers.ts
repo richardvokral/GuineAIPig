@@ -6,7 +6,7 @@ import {
   type Limits,
   type ServerMessage,
 } from '@guineaipig/protocol';
-import type { Config } from '../src/config.js';
+import { loadConfig, type Config } from '../src/config.js';
 import { silentLogger } from '../src/logger.js';
 import { createMockProviders } from '../src/providers/mock.js';
 import type { Providers } from '../src/providers/types.js';
@@ -29,6 +29,7 @@ export function testConfig(overrides: Partial<Config> = {}, limits: Partial<Limi
     historyTtlMs: 60_000,
     historyMaxTurns: 10,
     connection: { idleDisconnectMs: 0, maxConnectionMs: 0 },
+    ai: loadConfig({}).ai,
     ...overrides,
   };
 }
