@@ -1,0 +1,202 @@
+# Protokol v1: klient ↔ backend
+
+Stav: **v1**, platí od 6. 12. 2026. Společný pro webový simulátor i budoucí firmware ESP32.
+Zdrojem pravdy pro validaci jsou schémata v `src/messages.ts`; strojově čitelná podoba je
+v `schema/protocol-v1.schema.json` (generuje `npm run generate:schema`). Testovací data jsou
+v `fixtures/`. Při změně protokolu zvyš verzi, uprav tento dokument, schémata i fixtures.
+
+## 1. Transport
+
+- WebSocket přes TLS: `wss://<backend>/ws`. Lokálně `ws://localhost:8787/ws`.
+- **Textový rámec** = jedna řídicí zpráva v JSON (UTF-8), objekt s polem `type`. Nejvýš 8 KiB.
+- **Binární rámec** = audio, nic jiného. Bez hlavičky, jen vzorky.
+- Neznámá pole v JSON se ignorují (dopředná kompatibilita). Neznámý `type` je chyba.
+
+### Formát audia (oba směry)
+
+| Vlastnost | Hodnota |
+| --- | --- |
+| Kódování | PCM signed 16-bit little-endian (`pcm_s16le`) |
+| Kanály | 1 (mono) |
+| Vzorkování | 16 000 Hz |
+| Velikost rámce | sudý počet bajtů, nejvýš 16 384 B (512 ms); doporučeno 20–100 ms (640–3 200 B) |
+
+Zařízení s kodekem na 24 kHz převádí vzorkování samo. Backend převádí výstup TTS na 16 kHz.
+
+## 2. Životní cyklus spojení
+
+```text
+klient                                   backend
+  │── (otevření WebSocketu) ─────────────▶│
+  │── hello ─────────────────────────────▶│  do 5 s, jinak hello_timeout + zavření 4003
+  │◀──────────────────────────── welcome ──│  nebo error unauthorized / unsupported_protocol + zavření
+  │◀─────── ping / pong (oba směry) ─────▶│  každých 15 s
+  │          … konverzační výměny …        │
+```
+
+- Dokud klient nedostane `welcome`, nesmí posílat nic jiného než `hello`. Jiná zpráva před
+  `hello` je fatální chyba `invalid_message` a zavření 4000.
+- Druhé `hello` ve stejném spojení je nefatální `invalid_message`.
+
+## 3. Zprávy
+
+Pole označená `?` jsou volitelná. `exchangeId` je řetězec 1–64 znaků `[A-Za-z0-9_-]`,
+generuje ho klient a v rámci spojení má být jedinečný.
+
+### 3.1 Klient → backend
+
+| `type` | Pole | Význam |
+| --- | --- | --- |
+| `hello` | `protocol: 1`, `client: { kind: "simulator" \| "device", id, version }`, `token?` | Úvod spojení. `id` 1–64 znaků `[A-Za-z0-9_-]`, `version` 1–32 znaků. `token` viz oddíl 7. |
+| `audio_start` | `exchangeId`, `trigger: "button" \| "wake_word" \| "ptt" \| "file"`, `simulated?: boolean` | Začátek promluvy. Následují binární rámce z mikrofonu. `simulated: true` = událost vyvolaná simulátorem (např. simulované wake-up slovo). |
+| `audio_end` | `exchangeId`, `reason: "released" \| "silence" \| "max_length" \| "file_end"` | Konec promluvy. |
+| `cancel` | `exchangeId`, `reason: "button" \| "user" \| "client_error"` | Zrušení výměny: zastavit zpracování i přehrávání. Idempotentní. |
+| `ping` | `id` (celé číslo ≥ 0), `t` (čas odesílatele v ms) | Udržení spojení. |
+| `pong` | `id`, `t` (zkopírované z `ping`) | Odpověď na `ping` backendu. |
+
+### 3.2 Backend → klient
+
+| `type` | Pole | Význam |
+| --- | --- | --- |
+| `welcome` | `protocol: 1`, `sessionId`, `mode: "mock" \| "live"`, `serverVersion`, `audio: { format, sampleRate, channels }`, `limits` (oddíl 5) | Spojení přijato. `mode: "mock"` = odpovědi jsou simulované, klient to musí zřetelně zobrazit. |
+| `transcript` | `exchangeId`, `text` | Přepis promluvy. |
+| `response_start` | `exchangeId`, `text` | Začátek hlasové odpovědi; `text` je celé znění. Následují binární rámce s audiem. |
+| `play_local_sound` | `exchangeId`, `sound` | Pokyn přehrát lokální zvuk (např. `squeak`). Používá se místo TTS u příkazů („pískej“) od fáze 2. |
+| `response_end` | `exchangeId`, `reason: "completed" \| "cancelled" \| "error"`, `metrics?` | Konec výměny. Viz invariant níže. |
+| `error` | `code`, `message`, `fatal: boolean`, `exchangeId?` | Chyba. Kódy v oddílu 6. `message` je pro log, ne pro dítě. |
+| `ping` | `id`, `t` | Udržení spojení. |
+| `pong` | `id`, `t` | Odpověď na `ping` klienta. |
+
+`metrics` (všechna pole volitelná, celé milisekundy ≥ 0): `sttMs` (trvání STT), `llmMs`
+(trvání LLM), `ttsMs` (od začátku syntézy do prvního audia),
+`firstAudioMs` (od přijetí `audio_end` do odeslání prvního audio rámce), `totalMs`
+(od `audio_end` do `response_end`), `responseAudioMs` (délka odeslaného audia).
+
+## 4. Konverzační výměna
+
+### 4.1 Běžný průběh
+
+```text
+klient                                   backend
+  │── audio_start {exchangeId: "a1"} ────▶│
+  │══ binární rámce (mikrofon) ══════════▶│
+  │── audio_end {exchangeId: "a1"} ──────▶│
+  │◀──────────────── transcript {"a1"} ────│
+  │◀──────────── response_start {"a1"} ────│
+  │◀══════════ binární rámce (odpověď) ════│
+  │◀────────────── response_end {"a1"} ────│  reason: completed
+```
+
+Příkaz od fáze 2: místo `response_start` + audio přijde `play_local_sound`, pak `response_end`.
+
+### 4.2 Pravidla
+
+1. **Invariant:** na každé `audio_start` pošle backend právě jedno `response_end` se stejným
+   `exchangeId` (pokud spojení nespadne). Klient se podle něj vždy vrátí do čekání.
+2. Současně běží nejvýš jedna výměna. Nové `audio_start` během běžící výměny ji zruší
+   (`response_end` s `reason: "cancelled"`) a začne novou.
+3. Binární rámce od klienta patří k právě nahrávané výměně (mezi `audio_start` a `audio_end`).
+   Rámec mimo nahrávání backend zahodí a jednou za výměnu pošle nefatální `unexpected_audio`.
+4. Binární rámce od backendu patří k výměně z posledního `response_start`. Po `cancel` klient
+   zahazuje binární rámce až do dalšího `response_start`. Pořadí zaručuje TCP, hlavička není potřeba.
+5. `audio_end` nebo `cancel` s neznámým nebo už ukončeným `exchangeId`: `audio_end` vrátí
+   nefatální `unknown_exchange`; `cancel` se tiše ignoruje.
+6. Chyba během výměny = `error` s `exchangeId`, potom `response_end` s `reason: "error"`.
+7. Prázdný přepis (nic nerozpoznáno) = chyba `no_speech`.
+8. Po `response_end` s `completed` klient dohraje audio, které už má, a vrátí se do čekání.
+9. `cancel` zastaví klienta okamžitě (nečeká na backend). Backend přeruší STT/LLM/TTS
+   a pošle `response_end` s `cancelled`.
+
+### 4.3 Stavový automat klienta
+
+```text
+          ┌──────────── response_end / chyba / cancel ────────────┐
+          ▼                                                       │
+ čeká ── audio_start ──▶ poslouchá ── audio_end ──▶ zpracovává ── response_start ──▶ mluví
+  ▲                                                                                   │
+  └──────────────────────── response_end + dohrané audio ─────────────────────────────┘
+```
+
+Dostupnost sítě je samostatný stav (`offline`): ztráta spojení ukončí běžící výměnu a klient se
+vrátí do čekání, jakmile se znovu připojí.
+
+## 5. Limity a timeouty
+
+Backend je posílá ve `welcome.limits` a sám je vynucuje. Výchozí hodnoty:
+
+| Pole | Výchozí | Chování při překročení |
+| --- | --- | --- |
+| `helloTimeoutMs` | 5 000 | `hello_timeout`, zavření 4003 |
+| `maxUtteranceMs` | 15 000 | Klient musí sám ukončit nahrávání (`audio_end` s `max_length`). Backend toleruje +500 ms, pak `audio_too_long`. |
+| `minUtteranceMs` | 300 | `audio_too_short` |
+| `audioIdleTimeoutMs` | 5 000 | Během nahrávání žádný rámec ani `audio_end`: `timeout` |
+| `processingTimeoutMs` | 20 000 | Od `audio_end` do `response_start`: `timeout` |
+| `maxResponseMs` | 30 000 | Delší odpověď backend usekne (bez chyby) |
+| `pingIntervalMs` | 15 000 | Interval `ping` v obou směrech |
+| `connectionTimeoutMs` | 45 000 | Backend od klienta nic nepřijal: zavření 4004. Klient bez `pong` do 10 s spojení zavře a připojí se znovu. |
+| `maxExchangesPerMinute` | 10 | `rate_limited` |
+| `maxJsonBytes` | 8 192 | `invalid_message` |
+| `maxBinaryBytes` | 16 384 | `invalid_message`, rámec zahozen |
+
+Denní limit výměn celého backendu (`DAILY_EXCHANGE_LIMIT`) vrací `daily_limit_reached`.
+
+## 6. Chybové kódy
+
+| `code` | Fatální | Kdy |
+| --- | --- | --- |
+| `invalid_message` | jen před `welcome` | Nevalidní JSON, neznámý `type`, chybná pole, příliš velká zpráva |
+| `unsupported_protocol` | ano | `hello.protocol` ≠ 1 |
+| `unauthorized` | ano | Chybějící, neplatný nebo prošlý token |
+| `hello_timeout` | ano | `hello` nepřišlo včas |
+| `unknown_exchange` | ne | `audio_end` k neznámé nebo ukončené výměně |
+| `unexpected_audio` | ne | Binární rámec mimo nahrávání |
+| `audio_too_short` | ne | Promluva kratší než `minUtteranceMs` |
+| `audio_too_long` | ne | Promluva delší než `maxUtteranceMs` + tolerance |
+| `no_speech` | ne | Přepis je prázdný |
+| `timeout` | ne | Překročen `audioIdleTimeoutMs` nebo `processingTimeoutMs` |
+| `rate_limited` | ne | Překročen `maxExchangesPerMinute` |
+| `daily_limit_reached` | ne | Vyčerpán denní limit backendu |
+| `stt_failed` / `llm_failed` / `tts_failed` | ne | Selhal poskytovatel AI |
+| `internal_error` | ne | Jiná chyba backendu |
+
+Po fatální chybě backend zavře spojení.
+
+### Kódy zavření WebSocketu
+
+| Kód | Význam | Má se klient znovu připojit? |
+| --- | --- | --- |
+| 1000 | Běžné ukončení | ne (klient ho vyvolal sám) |
+| 1001 | Backend se vypíná | ano |
+| 1009 | Rámec větší než 64 KiB | ano |
+| 4000 | Chyba protokolu | ano, s prodlevou |
+| 4001 | Neautorizováno | jen s novým tokenem; opakované selhání = stop |
+| 4002 | Nepodporovaná verze protokolu | ne |
+| 4003 | `hello` nepřišlo včas | ano |
+| 4004 | Spojení bez aktivity | ano |
+
+## 7. Autentizace
+
+`hello.token` je krátkodobý podepsaný token:
+
+```text
+gp1.<payload>.<podpis>
+payload = base64url(JSON {"kind": "simulator" | "device", "sub": "...", "iat": <s>, "exp": <s>})
+podpis  = base64url(HMAC-SHA256(SESSION_TOKEN_SECRET, "gp1." + payload))
+```
+
+- Platnost se kontroluje jen při `hello`. Simulátor dostává token s platností 10 minut
+  od webu (`/api/token`), který zná stejné `SESSION_TOKEN_SECRET` jako backend.
+- `token.kind` se musí shodovat s `hello.client.kind`. Maximální platnost tokenu je 24 h.
+- Tokeny zařízení (dlouhodobé, jednotlivé pro každý kus) doplní fáze 4.
+- Bez nastaveného `SESSION_TOKEN_SECRET` backend autentizaci vypne, ale jen v režimu `mock`.
+  V režimu `live` bez tajemství nenastartuje.
+
+## 8. Udržení spojení a reconnect
+
+- Obě strany posílají `ping` každých `pingIntervalMs`; druhá strana hned odpoví `pong`
+  se stejným `id` a `t`. Odesílatel z `t` spočítá RTT.
+- Jakákoli přijatá zpráva prodlužuje životnost spojení.
+- Klient se po ztrátě spojení připojuje znovu s prodlevou
+  `min(30 s, 0,5 s × 2^pokus) × náhoda(0,5–1)`; po `welcome` se počítadlo pokusů nuluje.
+- Před každým novým připojením si simulátor vyžádá nový token.
+- Krátkodobý kontext konverzace drží backend podle `client.id` 5 minut, reconnect ho tedy neztratí.

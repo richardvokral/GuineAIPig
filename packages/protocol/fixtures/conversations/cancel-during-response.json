@@ -1,0 +1,35 @@
+{
+  "description": "Klient zruší výměnu během přehrávání odpovědi tlačítkem.",
+  "steps": [
+    {
+      "from": "client",
+      "message": {
+        "type": "hello",
+        "protocol": 1,
+        "client": { "kind": "device", "id": "atom_01", "version": "fw-0.0.1" }
+      }
+    },
+    { "from": "server", "expectType": "welcome" },
+    {
+      "from": "client",
+      "message": { "type": "audio_start", "exchangeId": "b7", "trigger": "button" }
+    },
+    { "from": "client", "binaryBytes": 3200, "repeat": 10 },
+    {
+      "from": "client",
+      "message": { "type": "audio_end", "exchangeId": "b7", "reason": "released" }
+    },
+    { "from": "server", "expectType": "transcript", "exchangeId": "b7" },
+    { "from": "server", "expectType": "response_start", "exchangeId": "b7" },
+    {
+      "from": "client",
+      "message": { "type": "cancel", "exchangeId": "b7", "reason": "button" }
+    },
+    {
+      "from": "server",
+      "expectType": "response_end",
+      "exchangeId": "b7",
+      "reason": "cancelled"
+    }
+  ]
+}

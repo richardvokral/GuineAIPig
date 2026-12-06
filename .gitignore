@@ -1,0 +1,21 @@
+node_modules/
+dist/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Tajemství a lokální konfigurace
+.env
+.env.*
+!.env.example
+
+# Soukromé nahrávky nikdy do repozitáře
+recordings/
+*.local.wav
+
+.DS_Store
+.vercel/
+playwright-report/
+test-results/

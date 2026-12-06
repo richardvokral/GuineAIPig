@@ -2,6 +2,22 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 6. 12. 2026 — Fáze 0: stack a protokol
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Monorepo na **npm workspaces** (bez pnpm, Turborepa, Nx) | Součást Node.js, nejjednodušší a vratné; Vercel i Railway ho umí. |
+| **Node.js 22 LTS**, verze všech balíčků přesně připnuté (`save-exact`, `package-lock.json`) | AGENTS.md: připnuté verze. |
+| **TypeScript 6.0.3**, ne 7.x | typescript-eslint 8.74 podporuje TypeScript < 6.1. |
+| **ESLint 10** + typescript-eslint (type-aware), Prettier, **Vitest 5** | ESLint 9 už není podporovaný. eslint-plugin-react ESLint 10 nepodporuje, proto ho nepoužíváme (pro web jen `@next/eslint-plugin-next` a `react-hooks`). |
+| Validace zpráv přes **zod 4**; z něj generované JSON Schema (`packages/protocol/schema/`) | Jeden zdroj pravdy pro TS; firmware v C++ dostane strojově čitelnou specifikaci a fixtures místo sdíleného kódu. |
+| Audio rámce bez hlavičky, PCM s16le mono 16 kHz v obou směrech | Nejjednodušší pro ESP32. Příslušnost rámců k výměně plyne z pořadí na jednom TCP spojení. |
+| Invariant: na každé `audio_start` právě jedno `response_end` | Klient (i firmware) se vždy spolehlivě vrátí do čekání. |
+| Token `gp1` = HMAC-SHA256 přes Web Crypto, sdílené `SESSION_TOKEN_SECRET` mezi webem a backendem | Krátkodobé přístupové údaje pro prohlížeč bez databáze (PRD 5). Tokeny zařízení až ve fázi 4. |
+| Bez tajemství jen mock; `AI_MODE=live` bez `SESSION_TOKEN_SECRET` nenastartuje | PRD 5: žádný veřejný anonymní placený AI endpoint. |
+| Backend bez frameworku: `node:http` + `ws` | Dva endpointy (`/healthz`, `/ws`), framework by nic nepřinesl. |
+| Kontext konverzace, rate limit a denní limit jen v paměti procesu (denní limit podle data v UTC) | PRD: žádná databáze jen kvůli konverzaci. Restart backendu je vynuluje; pro jednu hračku stačí. |
+
 ## 6. 12. 2026 — Kontrola zadání proti dokumentaci
 
 ### Rozhodnutí

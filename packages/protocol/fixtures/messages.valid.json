@@ -1,0 +1,168 @@
+[
+  {
+    "name": "hello from simulator with token",
+    "direction": "client",
+    "message": {
+      "type": "hello",
+      "protocol": 1,
+      "client": { "kind": "simulator", "id": "sim-4f2a", "version": "0.1.0" },
+      "token": "gp1.e30.AAAA"
+    }
+  },
+  {
+    "name": "hello from device without token",
+    "direction": "client",
+    "message": {
+      "type": "hello",
+      "protocol": 1,
+      "client": { "kind": "device", "id": "atom_01", "version": "fw-0.0.1" }
+    }
+  },
+  {
+    "name": "hello with unknown extra field (ignored)",
+    "direction": "client",
+    "message": {
+      "type": "hello",
+      "protocol": 1,
+      "client": { "kind": "device", "id": "atom_01", "version": "fw-0.0.1" },
+      "future": true
+    }
+  },
+  {
+    "name": "audio_start from button",
+    "direction": "client",
+    "message": { "type": "audio_start", "exchangeId": "a1", "trigger": "button" }
+  },
+  {
+    "name": "audio_start from simulated wake word",
+    "direction": "client",
+    "message": {
+      "type": "audio_start",
+      "exchangeId": "ex_0002",
+      "trigger": "wake_word",
+      "simulated": true
+    }
+  },
+  {
+    "name": "audio_end released",
+    "direction": "client",
+    "message": { "type": "audio_end", "exchangeId": "a1", "reason": "released" }
+  },
+  {
+    "name": "audio_end max_length",
+    "direction": "client",
+    "message": { "type": "audio_end", "exchangeId": "a1", "reason": "max_length" }
+  },
+  {
+    "name": "cancel by button",
+    "direction": "client",
+    "message": { "type": "cancel", "exchangeId": "a1", "reason": "button" }
+  },
+  {
+    "name": "client ping",
+    "direction": "client",
+    "message": { "type": "ping", "id": 7, "t": 1765020000000 }
+  },
+  {
+    "name": "client pong",
+    "direction": "client",
+    "message": { "type": "pong", "id": 3, "t": 120034.5 }
+  },
+  {
+    "name": "welcome in mock mode",
+    "direction": "server",
+    "message": {
+      "type": "welcome",
+      "protocol": 1,
+      "sessionId": "s_8c1d",
+      "mode": "mock",
+      "serverVersion": "0.1.0",
+      "audio": { "format": "pcm_s16le", "sampleRate": 16000, "channels": 1 },
+      "limits": {
+        "helloTimeoutMs": 5000,
+        "maxUtteranceMs": 15000,
+        "minUtteranceMs": 300,
+        "audioIdleTimeoutMs": 5000,
+        "processingTimeoutMs": 20000,
+        "maxResponseMs": 30000,
+        "pingIntervalMs": 15000,
+        "connectionTimeoutMs": 45000,
+        "maxExchangesPerMinute": 10,
+        "maxJsonBytes": 8192,
+        "maxBinaryBytes": 16384
+      }
+    }
+  },
+  {
+    "name": "transcript in Czech",
+    "direction": "server",
+    "message": { "type": "transcript", "exchangeId": "a1", "text": "Ahoj morčátko, jak se máš?" }
+  },
+  {
+    "name": "empty transcript",
+    "direction": "server",
+    "message": { "type": "transcript", "exchangeId": "a1", "text": "" }
+  },
+  {
+    "name": "response_start",
+    "direction": "server",
+    "message": {
+      "type": "response_start",
+      "exchangeId": "a1",
+      "text": "Kvík kvík! Mám se skvěle, právě jsem snědla mrkev."
+    }
+  },
+  {
+    "name": "play_local_sound",
+    "direction": "server",
+    "message": { "type": "play_local_sound", "exchangeId": "a1", "sound": "squeak" }
+  },
+  {
+    "name": "response_end completed with metrics",
+    "direction": "server",
+    "message": {
+      "type": "response_end",
+      "exchangeId": "a1",
+      "reason": "completed",
+      "metrics": {
+        "sttMs": 420,
+        "llmMs": 610,
+        "ttsMs": 380,
+        "firstAudioMs": 1450,
+        "totalMs": 3900,
+        "responseAudioMs": 2400
+      }
+    }
+  },
+  {
+    "name": "response_end cancelled without metrics",
+    "direction": "server",
+    "message": { "type": "response_end", "exchangeId": "a1", "reason": "cancelled" }
+  },
+  {
+    "name": "non-fatal error for exchange",
+    "direction": "server",
+    "message": {
+      "type": "error",
+      "code": "audio_too_short",
+      "message": "Utterance shorter than 300 ms",
+      "fatal": false,
+      "exchangeId": "a1"
+    }
+  },
+  {
+    "name": "fatal unauthorized",
+    "direction": "server",
+    "message": {
+      "type": "error",
+      "code": "unauthorized",
+      "message": "Invalid token",
+      "fatal": true
+    }
+  },
+  {
+    "name": "server ping",
+    "direction": "server",
+    "message": { "type": "ping", "id": 0, "t": 0 }
+  }
+]

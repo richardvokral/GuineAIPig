@@ -1,0 +1,32 @@
+{
+  "description": "Běžná výměna: hello, welcome, promluva 1 s, přepis, odpověď 0,5 s audia.",
+  "steps": [
+    {
+      "from": "client",
+      "message": {
+        "type": "hello",
+        "protocol": 1,
+        "client": { "kind": "simulator", "id": "sim-1", "version": "0.1.0" }
+      }
+    },
+    { "from": "server", "expectType": "welcome" },
+    {
+      "from": "client",
+      "message": { "type": "audio_start", "exchangeId": "a1", "trigger": "ptt" }
+    },
+    { "from": "client", "binaryBytes": 3200, "repeat": 10 },
+    {
+      "from": "client",
+      "message": { "type": "audio_end", "exchangeId": "a1", "reason": "released" }
+    },
+    { "from": "server", "expectType": "transcript", "exchangeId": "a1" },
+    { "from": "server", "expectType": "response_start", "exchangeId": "a1" },
+    { "from": "server", "expectBinary": true },
+    {
+      "from": "server",
+      "expectType": "response_end",
+      "exchangeId": "a1",
+      "reason": "completed"
+    }
+  ]
+}

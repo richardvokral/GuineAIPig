@@ -1,0 +1,30 @@
+{
+  "name": "@guineaipig/protocol",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Protokol v1 mezi klientem (simulátor, zařízení) a backendem: typy, validace, fixtures",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "fixtures",
+    "schema",
+    "PROTOCOL.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "generate:schema": "node scripts/generate-schema.mjs"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

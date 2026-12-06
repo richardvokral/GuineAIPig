@@ -1,0 +1,87 @@
+[
+  { "name": "not JSON", "direction": "client", "raw": "hello" },
+  { "name": "JSON array", "direction": "client", "raw": "[1,2,3]" },
+  { "name": "JSON null", "direction": "client", "raw": "null" },
+  { "name": "missing type", "direction": "client", "raw": "{\"exchangeId\":\"a1\"}" },
+  { "name": "unknown type", "direction": "client", "raw": "{\"type\":\"dance\"}" },
+  {
+    "name": "server-only type sent by client",
+    "direction": "client",
+    "raw": "{\"type\":\"welcome\",\"protocol\":1}"
+  },
+  {
+    "name": "hello without client",
+    "direction": "client",
+    "raw": "{\"type\":\"hello\",\"protocol\":1}"
+  },
+  {
+    "name": "hello with bad client kind",
+    "direction": "client",
+    "raw": "{\"type\":\"hello\",\"protocol\":1,\"client\":{\"kind\":\"toaster\",\"id\":\"x\",\"version\":\"1\"}}"
+  },
+  {
+    "name": "hello with id containing space",
+    "direction": "client",
+    "raw": "{\"type\":\"hello\",\"protocol\":1,\"client\":{\"kind\":\"device\",\"id\":\"a b\",\"version\":\"1\"}}"
+  },
+  {
+    "name": "hello with protocol as string",
+    "direction": "client",
+    "raw": "{\"type\":\"hello\",\"protocol\":\"1\",\"client\":{\"kind\":\"device\",\"id\":\"a\",\"version\":\"1\"}}"
+  },
+  {
+    "name": "audio_start with empty exchangeId",
+    "direction": "client",
+    "raw": "{\"type\":\"audio_start\",\"exchangeId\":\"\",\"trigger\":\"button\"}"
+  },
+  {
+    "name": "audio_start with exchangeId too long",
+    "direction": "client",
+    "raw": "{\"type\":\"audio_start\",\"exchangeId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"trigger\":\"button\"}"
+  },
+  {
+    "name": "audio_start with unknown trigger",
+    "direction": "client",
+    "raw": "{\"type\":\"audio_start\",\"exchangeId\":\"a1\",\"trigger\":\"telepathy\"}"
+  },
+  {
+    "name": "audio_end without reason",
+    "direction": "client",
+    "raw": "{\"type\":\"audio_end\",\"exchangeId\":\"a1\"}"
+  },
+  {
+    "name": "cancel with exchangeId as number",
+    "direction": "client",
+    "raw": "{\"type\":\"cancel\",\"exchangeId\":1,\"reason\":\"button\"}"
+  },
+  {
+    "name": "ping with negative id",
+    "direction": "client",
+    "raw": "{\"type\":\"ping\",\"id\":-1,\"t\":0}"
+  },
+  {
+    "name": "ping with fractional id",
+    "direction": "client",
+    "raw": "{\"type\":\"ping\",\"id\":1.5,\"t\":0}"
+  },
+  {
+    "name": "welcome with wrong sample rate",
+    "direction": "server",
+    "raw": "{\"type\":\"welcome\",\"protocol\":1,\"sessionId\":\"s\",\"mode\":\"mock\",\"serverVersion\":\"1\",\"audio\":{\"format\":\"pcm_s16le\",\"sampleRate\":24000,\"channels\":1},\"limits\":{}}"
+  },
+  {
+    "name": "error with unknown code",
+    "direction": "server",
+    "raw": "{\"type\":\"error\",\"code\":\"oops\",\"message\":\"x\",\"fatal\":false}"
+  },
+  {
+    "name": "response_end with unknown reason",
+    "direction": "server",
+    "raw": "{\"type\":\"response_end\",\"exchangeId\":\"a1\",\"reason\":\"maybe\"}"
+  },
+  {
+    "name": "play_local_sound with uppercase id",
+    "direction": "server",
+    "raw": "{\"type\":\"play_local_sound\",\"exchangeId\":\"a1\",\"sound\":\"Squeak\"}"
+  }
+]
