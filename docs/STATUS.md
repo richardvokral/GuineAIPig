@@ -1,7 +1,7 @@
 # Stav projektu
 
 **Poslední aktualizace:** 6. 12. 2026  
-**Aktuální fáze:** 3 — Firmware v cloudu (rozpracováno). Fáze 2 hotová v simulátoru (mock). Fáze 1 hotová v kódu kromě skutečné AI a nasazení; objednávka hardwaru čeká na Richarda.
+**Aktuální fáze:** 3 — Firmware v cloudu **hotová** (CI build a artefakty, firmware neběžel na desce). Fáze 2 hotová v simulátoru (mock). Fáze 1 hotová v kódu; nasazení a živý test AI čekají na Richarda (účty, klíče). Fáze 4+ potřebují desku.
 
 ## Hotovo
 
@@ -96,6 +96,10 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
   (bootloader, tabulka oddílů, aplikace, sloučený obraz od 0x0, `flash_args`). Návod
   `firmware/README.md`. **Firmware nikdy neběžel na desce.**
 
+**Podmínka dokončení fáze 3 (PRD 6) je splněná:** GitHub Actions (běh 47663292510, commit
+d4e8847) firmware zkompiloval pro ESP32-S3 a uložil artefakt `guineapig-firmware-esp32s3`;
+hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
+
 ## Jen mock / simulace
 
 - **Celý backend běží jen v režimu `mock`.** Simulátor to ukazuje žlutým pruhem „MOCK režim“.
@@ -139,7 +143,8 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
   Vercelu nic neběželo (přepisy cest a Fluid compute neověřené).
 - Firmware: hostové testy lokálně 50/50 (1520 asercí); build ESP-IDF v6.1.1 v Dockeru
   (`espressif/idf:v6.1.1`) pro esp32s3 bez varování překladače, aplikace 1,2 MB (62 % oddílu
-  volných), `idf.py merge-bin` vytvořil sloučený obraz. Build v CI viz historie níže.
+  volných), `idf.py merge-bin` vytvořil sloučený obraz. CI (běh 47663292510): hostové testy
+  i build firmwaru prošly, artefakt 1,6 MB uložený na 30 dní.
 - Nic na hardwaru. Firmware nikdo nenahrál do desky; ovladač kodeku ES8311 chybí, piny
   a tlačítko jsou převzaté z dokumentace, neověřené.
 
