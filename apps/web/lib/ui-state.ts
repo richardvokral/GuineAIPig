@@ -1,4 +1,5 @@
-import type { ConnectionState, ExchangeState } from '@guineaipig/client';
+import type { ConnectionState, DeviceState } from '@guineaipig/client';
+import type { LocalSoundName } from '@guineaipig/protocol';
 
 /** Stavy morčete podle PRD 3.1. */
 export type PigState =
@@ -15,9 +16,10 @@ export const PIG_STATE_LABELS: Record<PigState, string> = {
 };
 
 export interface UiInputs {
+  device: Pick<DeviceState, 'power' | 'network' | 'activity'>;
   connection: ConnectionState;
-  exchange: ExchangeState;
-  playing: boolean;
+  /** Lokální zvuk, který právě hraje. */
+  sound: LocalSoundName | undefined;
   /** Čas poslední chyby výměny (ms), pokud nějaká byla. */
   lastErrorAt: number | undefined;
   now: number;
@@ -26,21 +28,28 @@ export interface UiInputs {
 /** Jak dlouho po chybě morče ukazuje stav „Chyba“. */
 export const ERROR_DISPLAY_MS = 2500;
 
+/** Stav morčete pro UI, odvozený ze stavu automatu zařízení (DEVICE.md oddíl 1). */
 export function derivePigState(i: UiInputs): PigState {
-  switch (i.connection) {
-    case 'disconnected':
-      return 'off';
-    case 'connecting':
-    case 'reconnecting':
-      return 'offline';
-    case 'failed':
-      return 'error';
-    case 'connected':
+  const { power, network, activity } = i.device;
+  if (power === 'off') return 'off';
+  const recentError = i.lastErrorAt !== undefined && i.now - i.lastErrorAt < ERROR_DISPLAY_MS;
+  switch (activity) {
+    case 'activating':
+    case 'listening':
+      return 'listening';
+    case 'processing':
+      return 'processing';
+    case 'responding':
+      return 'speaking';
+    case 'reacting':
+      // Signál chyby / offline ukazuje stav, reakce bez sítě (písknutí) je „mluví“.
+      if (i.sound === 'error') return 'error';
+      if (i.sound === 'offline') return 'offline';
+      return 'speaking';
+    case 'idle':
       break;
   }
-  if (i.exchange === 'listening') return 'listening';
-  if (i.exchange === 'processing') return 'processing';
-  if (i.exchange === 'responding' || i.playing) return 'speaking';
-  if (i.lastErrorAt !== undefined && i.now - i.lastErrorAt < ERROR_DISPLAY_MS) return 'error';
+  if (recentError) return 'error';
+  if (network === 'offline') return i.connection === 'failed' ? 'error' : 'offline';
   return 'idle';
 }

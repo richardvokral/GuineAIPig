@@ -621,3 +621,8 @@ main {
     transition: none !important;
   }
 }
+
+.btn-off {
+  border-color: var(--err);
+  color: var(--err);
+}

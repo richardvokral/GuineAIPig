@@ -46,21 +46,39 @@
     `packages/client/src/device.ts`): stavy čeká / aktivace / poslech / zpracování / odpověď /
     lokální reakce, dostupnost sítě, hlídací časovače, chování bez sítě (wake-up slovo → náhodné
     písknutí, tlačítko → signál offline). 7 sdílených scénářů v `fixtures/device/` pro budoucí
-    hostové testy firmwaru. Simulátor ho zatím nepoužívá (další krok).
+    hostové testy firmwaru. Funkce `watchdogMs` dává doby hlídacích časovačů.
+  - Lokální zvuky `assets/sounds/` (squeak, squeak_long, purr, listening, error, offline, setup):
+    syntetické WAV 16 kHz mono z generátoru `generate.mjs`, licence CC0, `manifest.json`.
+    Web je při buildu kopíruje do `public/sounds`.
+  - Simulátor řízený automatem: řadič jen hlásí události (UI, klient, mikrofon, přehrávač,
+    časovače) a provádí akce. Zvuky se načtou při zapnutí a hrají i bez sítě. Nové ovládání:
+    „Vypnout síť“ (SIMULACE morčete bez Wi-Fi), „Příkaz Pískej!“ (jen MOCK, tón 1,4 s, který mock
+    STT přepíše jako „Pískej!“), stav automatu v kartě „Zařízení a spojení“. Hlídací časovače
+    a pojistka přehrávání (když prohlížeč zvuk nedohraje, morče se nezasekne).
+
+**Podmínka dokončení fáze 2 (PRD 6) je splněná v simulátoru:** „Pískej“ online vrátí
+`play_local_sound` a zahraje se lokální zvuk; bez sítě wake-up slovo přehraje lokální zvuk;
+výpadek serveru klienta nezablokuje. Simulované události jsou označené. Zbývá „základní nastavení
+a limity“ (viz Další krok).
 
 ## Jen mock / simulace
 
 - **Celý backend běží jen v režimu `mock`.** Simulátor to ukazuje žlutým pruhem „MOCK režim“.
   Přepis je jedna z pěti předem daných vět podle délky nahrávky, odpověď je šablona se slovy
   „Tohle je zkušební odpověď“, zvuk je syntetické pískání.
-- V simulátoru jsou wake-up slovo, tlačítko zařízení, výpadek spojení a lokální zvuky jen
-  simulace (označené „SIMULACE“). Lokální zvuky jsou syntetizované v kódu.
+- V simulátoru jsou wake-up slovo, tlačítko zařízení, vypnutí sítě a výpadek spojení jen
+  simulace (označené „SIMULACE“, v protokolu `simulated: true`). Wake-up slovo zatím nikdo
+  nerozpoznává, je to tlačítko. Tlačítko „Příkaz Pískej!“ funguje jen s mock STT.
+- Lokální zvuky jsou syntetické (napodobují morče, nejsou to nahrávky).
   `welcome.mode = "mock"` to oznamuje klientům. `AI_MODE=live` backend zatím odmítne spustit.
 
 ## Skutečně otestováno
 
-- Automatické testy (lokálně v cloudovém prostředí, 6. 12. 2026): protokol 82, klient 19, backend 54,
-  web 25, integrace 6, e2e v Chromiu 4. Backend nově 82 (příkazy, přehrání fixtures). Backend testy pokrývají
+- Automatické testy (lokálně v cloudovém prostředí, 6. 12. 2026): protokol 83, klient 29
+  (včetně 7 scénářů automatu), backend 82, web 39, integrace 6, e2e v Chromiu 8. E2e nově:
+  wake-up slovo online (výměna označená SIMULACE), příkaz „Pískej!“ → lokální zvuk, vypnutá síť
+  → wake-up slovo přehraje lokální zvuk, výpadek serveru (každé WebSocket spojení hned spadne)
+  → morče reaguje lokálně a nezasekne se. Backend testy pokrývají
   (běžná výměna, neplatné zprávy, zprávy před `hello`, `hello` timeout, nepodporovaná verze,
   autentizace, krátká/dlouhá promluva, timeout audia i zpracování, zrušení během zpracování
   i odpovědi, souběžná výměna, chyby STT/LLM/TTS, rate limit, denní limit, ping, idle timeout,
@@ -71,9 +89,8 @@
   očekávanou službu. `railway config plan` neběžel (potřebuje účet). Build na Vercelu neběžel.
 - Start backendu s `RAILWAY_ENVIRONMENT_ID` lokálně: bez tajemství odmítne start, s tajemstvím
   a originy běží a `/healthz` hlásí `authRequired: true`.
-- Simulátor ručně v headless Chromiu s falešným mikrofonem: připojení, testovací tón, push-to-talk,
-  stav „Mluví“, výpadek a reconnect, bez chyb v konzoli. **Se skutečným mikrofonem a reproduktorem
-  zatím nikdo nezkoušel.**
+- Simulátor v headless Chromiu s falešným mikrofonem (e2e výše). Zvuk v headless prohlížeči
+  nikdo neslyšel. **Se skutečným mikrofonem a reproduktorem zatím nikdo nezkoušel.**
 - Nic na hardwaru. Žádné skutečné AI volání.
 
 ## Blokováno
@@ -82,18 +99,18 @@
 | --- | --- |
 | Zkouška mikrofonu, reproduktoru a AEC | Hardware není objednaný ani doručený |
 | České wake-up slovo na zařízení | Hardware; natrénovaný model |
-| Skutečná AI konverzace (`AI_MODE=live`) | Výběr poskytovatele STT / LLM / TTS a API klíče (rozhodnutí Richarda) |
-| Nasazení na Railway a Vercel (HTTPS preview, podmínka fáze 1) | Souhlas Richarda; účty; tajemství nastavená v Railway a Vercelu (`docs/DEPLOYMENT.md`) |
+| Skutečná AI konverzace (`AI_MODE=live`) | Richard zvolil OpenAI; chybí implementace (další krok) a API klíč s limitem útraty |
+| Nasazení (HTTPS preview, podmínka fáze 1) | Richard chce zkusit Vercel. Backend na Vercelu = změna stacku (WebSocket ve Functions, limit 300 s na spojení na Hobby): čeká na souhlas s návrhem; pak účet a tajemství |
 
 ## Další krok
 
-Fáze 1 podle PRD, oddíl 6:
-
-1. Richard: rozhodnout o nasazení a podle `docs/DEPLOYMENT.md` nasadit backend (Railway) a web
-   (Vercel) v režimu mock; ověřit simulátor se skutečným mikrofonem na HTTPS.
-2. Richard: vybrat poskytovatele STT / LLM / TTS. Pak implementovat skutečné poskytovatele za
-   rozhraními v `apps/backend/src/providers/` (vypnuté ve výchozím stavu, pravidla obsahu pro děti
-   v systémovém promptu) a povolit `AI_MODE=live`.
+1. Fáze 2, zbytek: základní nastavení a limity. Simulátor: hlasitost a citlivost detekce ticha
+   (uložené v prohlížeči). Backend: `/status` s denní spotřebou výměn za admin tokenem, `/admin`
+   ukáže limity a spotřebu.
+2. Skutečné poskytovatele za rozhraními v `apps/backend/src/providers/`, vypnuté ve výchozím
+   stavu: OpenAI pro STT a LLM (Richardova volba), TTS podle rozhodnutí (OpenAI, nebo ElevenLabs).
+   Testy s falešným `fetch`, bez klíčů. Živý test až s klíčem a limitem útraty.
+3. Richard: souhlas s nasazením backendu na Vercel (návrh v konverzaci), nebo zůstat u Railway.
 
 Úkol pro Richarda: objednat M5Stack Atom VoiceS3R (C126-ECHO).
 
@@ -106,3 +123,4 @@ Fáze 1 podle PRD, oddíl 6:
 | 6. 12. 2026 | Fáze 1: klient protokolu, webový simulátor, administrace, integrační a e2e testy (mock). |
 | 6. 12. 2026 | Fáze 1: konfigurace nasazení Railway a Vercel, `docs/DEPLOYMENT.md` (nenasazeno). |
 | 6. 12. 2026 | Fáze 2: příkazy z přepisu („pískej“ → lokální zvuk), seznam lokálních zvuků v protokolu. |
+| 6. 12. 2026 | Fáze 2: stavový automat zařízení, lokální zvuky (CC0), simulátor řízený automatem s offline režimem. |

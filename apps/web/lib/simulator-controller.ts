@@ -1,27 +1,44 @@
 import {
   GuineaPigClient,
+  INITIAL_DEVICE_STATE,
+  deviceStep,
+  watchdogMs,
+  type ActivationTrigger,
   type ConnectionState,
+  type DeviceAction,
+  type DeviceEvent,
+  type DeviceState,
   type ExchangeEvent,
-  type ExchangeState,
+  type WatchdogStage,
 } from '@guineaipig/client';
-import type {
-  AudioEndReason,
-  AudioTrigger,
-  ClientMessage,
-  Metrics,
-  ServerMessage,
-  ServerMode,
+import {
+  DEFAULT_LIMITS,
+  type AudioEndReason,
+  type AudioTrigger,
+  type ClientMessage,
+  type LocalSoundName,
+  type Metrics,
+  type ServerMessage,
+  type ServerMode,
 } from '@guineaipig/protocol';
-import { MicCapture } from './audio/capture';
+import { MicCapture, type CaptureChunk } from './audio/capture';
 import { decodeAudioFile, testTone } from './audio/decode-file';
-import { localSound, type LocalSound } from './audio/local-sounds';
 import { PcmPlayer } from './audio/player';
+import { SoundBank } from './audio/sound-bank';
 import type { TokenResponse } from './web-config';
 import { SilenceDetector } from './vad';
 
-export const SIMULATOR_VERSION = '0.1.0';
+export const SIMULATOR_VERSION = '0.2.0';
 const MAX_LOG = 300;
 const MAX_EXCHANGES = 30;
+/** Délka testovacího tónu, kterou mock STT přepíše jako „Pískej!“ (MOCK_TRANSCRIPTS). */
+const MOCK_SQUEAK_TONE_MS = 1400;
+/**
+ * Pojistka přehrávání: když AudioContext zvuk nedohraje (např. uspaná karta), automat po
+ * očekávané délce + této rezervě stejně dostane `playback_done` a nezasekne se.
+ */
+const PLAYBACK_GUARD_SLACK_MS = 1500;
+const PLAYBACK_START_DELAY_MS = 100;
 
 export interface ExchangeRecord {
   id: string;
@@ -50,11 +67,16 @@ export interface LogEntry {
 }
 
 export interface SimulatorSnapshot {
+  /** Stav automatu zařízení (packages/protocol/DEVICE.md). */
+  device: DeviceState;
+  /** SIMULACE: síť (Wi-Fi) zařízení zapnutá. Vypnutá = morče bez spojení s backendem. */
+  networkEnabled: boolean;
+  /** Lokální zvuk, který právě hraje (signál, reakce nebo příkaz). */
+  sound?: LocalSoundName;
+  soundsLoaded: number;
   connection: ConnectionState;
   connectionDetail?: string;
   retryAt?: number;
-  exchange: ExchangeState;
-  playing: boolean;
   micActive: boolean;
   micLevel: number;
   mode?: ServerMode;
@@ -68,6 +90,17 @@ export interface SimulatorSnapshot {
   exchanges: ExchangeRecord[];
   log: LogEntry[];
 }
+
+export const INITIAL_SNAPSHOT: SimulatorSnapshot = Object.freeze({
+  device: INITIAL_DEVICE_STATE,
+  networkEnabled: true,
+  soundsLoaded: 0,
+  connection: 'disconnected',
+  micActive: false,
+  micLevel: 0,
+  exchanges: [],
+  log: [],
+});
 
 type Listener = () => void;
 
@@ -97,33 +130,43 @@ function describe(message: ServerMessage | ClientMessage): string {
   return JSON.stringify(message);
 }
 
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
- * Řadič virtuálního morčete: spojuje klienta protokolu, mikrofon, přehrávač a stav pro UI.
- * Nezávislý na Reactu; UI ho odebírá přes subscribe/getSnapshot.
+ * Řadič virtuálního morčete. Chování určuje sdílený stavový automat zařízení (`deviceStep`);
+ * řadič jen hlásí události (UI, klient protokolu, mikrofon, přehrávač, časovače) a provádí
+ * akce, které automat vrátí. Nezávislý na Reactu; UI ho odebírá přes subscribe/getSnapshot.
  */
 export class SimulatorController {
-  private snapshot: SimulatorSnapshot = {
-    connection: 'disconnected',
-    exchange: 'idle',
-    playing: false,
-    micActive: false,
-    micLevel: 0,
-    exchanges: [],
-    log: [],
-  };
+  private snapshot: SimulatorSnapshot = INITIAL_SNAPSHOT;
   private readonly listeners = new Set<Listener>();
   private client: GuineaPigClient | undefined;
   private readonly capture = new MicCapture();
   private readonly player = new PcmPlayer();
-  private readonly cuePlayer = new PcmPlayer();
+  private readonly sounds = new SoundBank();
   private logSeq = 0;
   private lastLevelUpdate = 0;
-  private detector: SilenceDetector | undefined;
-  /** Zvyšuje se při každém vypnutí, aby se nedokončilo připojení zahájené před ním. */
+
+  private device: DeviceState = INITIAL_DEVICE_STATE;
+  private readonly queue: DeviceEvent[] = [];
+  private dispatching = false;
+  /** Výměna, kterou začalo toto zařízení; zprávy k jiným výměnám automat nedostane. */
+  private exchangeId: string | undefined;
+  private watchdog: ReturnType<typeof setTimeout> | undefined;
+  private playbackGuard: ReturnType<typeof setTimeout> | undefined;
+  private playbackEndsAt = 0;
+  /** Zvyšuje se při každém zastavení přehrávání (zneplatní odložené `playback_done`). */
+  private playbackSeq = 0;
+  /** Zvyšuje se při každém zastavení mikrofonu (zneplatní rozběhnuté spuštění). */
+  private captureSeq = 0;
+  /** Zvyšuje se při opuštění stránky, aby se nedokončilo připojení zahájené před ním. */
   private generation = 0;
+  private configuring = false;
 
   constructor() {
-    this.player.onIdle(() => this.update({ playing: false }));
+    this.player.onIdle(() => this.onPlaybackFinished());
   }
 
   // ---------- odběr stavu ----------
@@ -159,31 +202,330 @@ export class SimulatorController {
     return this.snapshot.exchanges.find((e) => e.id === id);
   }
 
-  private syncExchangeState(): void {
-    if (!this.client) return;
-    this.update({ exchange: this.client.exchange.state });
+  // ---------- ovládání z UI (události automatu) ----------
+
+  /** Zapnutí morčete. Volat z uživatelské akce (odemkne zvuk). */
+  async powerOn(): Promise<void> {
+    await this.player.unlock().catch(() => undefined);
+    this.loadSounds();
+    this.dispatch({ type: 'power_on' });
   }
 
-  // ---------- spojení ----------
+  powerOff(): void {
+    this.dispatch({ type: 'power_off' });
+  }
 
-  async connect(): Promise<void> {
-    await this.player.unlock().catch(() => undefined);
-    await this.cuePlayer.unlock().catch(() => undefined);
+  /** SIMULACE: zapne / vypne síť zařízení (backend je pak nedostupný). */
+  setNetworkEnabled(enabled: boolean): void {
+    if (enabled === this.snapshot.networkEnabled) return;
+    this.update({ networkEnabled: enabled });
+    this.log('sys', enabled ? 'SIMULACE: síť zapnutá' : 'SIMULACE: síť vypnutá (bez Wi-Fi)');
+    if (!enabled) this.client?.disconnect();
+    else if (this.device.power === 'on') void this.connectClient();
+  }
+
+  /** SIMULACE: spojení spadne a klient se sám připojí znovu. */
+  simulateConnectionLoss(): void {
+    this.log('sys', 'SIMULACE: výpadek spojení');
+    this.client?.simulateConnectionLoss();
+  }
+
+  /** SIMULACE: rozpoznané wake-up slovo (detektor zatím není, fáze 4). */
+  simulateWakeWord(): void {
+    this.log('sys', 'SIMULACE: wake-up slovo');
+    this.dispatch({ type: 'wake_word', simulated: true });
+  }
+
+  /** SIMULACE: krátký stisk tlačítka na zařízení. */
+  deviceButton(): void {
+    this.log('sys', 'SIMULACE: tlačítko zařízení');
+    this.dispatch({ type: 'button' });
+  }
+
+  pttDown(): void {
+    this.dispatch({ type: 'ptt_down' });
+  }
+
+  pttUp(): void {
+    this.dispatch({ type: 'ptt_up' });
+  }
+
+  /** Tlačítko Mluvit: první klik začne, druhý ukončí promluvu. */
+  togglePushToTalk(): void {
+    const { trigger, activity } = this.device;
+    if (trigger === 'ptt' && (activity === 'activating' || activity === 'listening')) this.pttUp();
+    else this.pttDown();
+  }
+
+  /** Tlačítko Stop: zastaví poslech, zpracování i přehrávání. */
+  stop(): void {
+    this.dispatch({ type: 'stop' });
+  }
+
+  async sendFile(file: Blob): Promise<void> {
+    let pcm: Int16Array;
+    try {
+      pcm = await decodeAudioFile(file);
+    } catch (error) {
+      this.log('sys', `Soubor nejde přehrát: ${errorText(error)}`);
+      return;
+    }
+    this.sendPcm(pcm);
+  }
+
+  sendTestTone(): void {
+    this.sendPcm(testTone());
+  }
+
+  /** Jen MOCK: tón, který mock STT přepíše jako „Pískej!“, takže backend vrátí příkaz. */
+  sendMockSqueakCommand(): void {
+    this.log('sys', 'MOCK: promluva „Pískej!“ (testovací tón 1,4 s)');
+    this.sendPcm(testTone(MOCK_SQUEAK_TONE_MS));
+  }
+
+  /** Promluva ze souboru: celé audio se pošle najednou (událost `file_sent`). */
+  private sendPcm(pcm: Int16Array): void {
+    const client = this.client;
+    if (!client?.isReady || this.device.activity !== 'idle' || this.device.network !== 'online') {
+      return;
+    }
+    const exchangeId = client.startUtterance('file');
+    if (!exchangeId) return;
+    this.exchangeId = exchangeId;
+    if (client.sendAudio(pcm)) client.endUtterance('file_end');
+    this.patchExchange(exchangeId, { sentBytes: pcm.length * 2 });
+    this.dispatch({ type: 'file_sent' });
+  }
+
+  /** Odpojí se a uvolní mikrofon (opuštění stránky). Řadič lze znovu zapnout. */
+  shutdown(): void {
+    this.generation++;
+    this.dispatch({ type: 'power_off' });
+    clearTimeout(this.watchdog);
+    this.clearPlaybackGuard();
+    void this.capture.dispose();
+  }
+
+  // ---------- automat ----------
+
+  /** Předá událost automatu a provede vrácené akce. Události z akcí se zařadí do fronty. */
+  private dispatch(event: DeviceEvent): void {
+    this.queue.push(event);
+    if (this.dispatching) return;
+    this.dispatching = true;
+    try {
+      for (let next = this.queue.shift(); next; next = this.queue.shift()) {
+        const before = this.device;
+        const { state, actions } = deviceStep(before, next);
+        this.device = state;
+        if (state !== before) this.update({ device: state });
+        if (state.activity !== before.activity || state.network !== before.network) {
+          this.log(
+            'sys',
+            `Zařízení: ${before.activity}/${before.network} → ${state.activity}/${state.network} (${next.type})`,
+          );
+        }
+        for (const action of actions) this.run(action);
+      }
+    } finally {
+      this.dispatching = false;
+    }
+  }
+
+  private run(action: DeviceAction): void {
+    switch (action.type) {
+      case 'connect':
+        if (this.snapshot.networkEnabled) void this.connectClient();
+        return;
+      case 'disconnect':
+        this.client?.disconnect();
+        return;
+      case 'play_sound':
+        this.playSound(action.sound);
+        return;
+      case 'play_random_sound':
+        this.playSound(this.sounds.pickOfflineReaction());
+        return;
+      case 'stop_playback':
+        this.stopPlayback();
+        return;
+      case 'start_capture':
+        void this.startCapture();
+        return;
+      case 'stop_capture':
+        this.stopCapture();
+        return;
+      case 'send_audio_start':
+        this.sendAudioStart(action.trigger, action.simulated);
+        return;
+      case 'send_audio_end':
+        this.client?.endUtterance(action.reason);
+        return;
+      case 'send_cancel':
+        this.client?.cancel(action.reason);
+        return;
+      case 'arm_watchdog':
+        this.armWatchdog(action.stage);
+        return;
+      case 'clear_watchdog':
+        clearTimeout(this.watchdog);
+        this.watchdog = undefined;
+        return;
+    }
+  }
+
+  private armWatchdog(stage: WatchdogStage): void {
+    clearTimeout(this.watchdog);
+    const ms = watchdogMs(stage, this.client?.limits ?? DEFAULT_LIMITS);
+    this.watchdog = setTimeout(() => {
+      this.watchdog = undefined;
+      this.log('sys', `Hlídací časovač (${stage}) vypršel po ${ms} ms`);
+      this.dispatch({ type: 'watchdog' });
+    }, ms);
+  }
+
+  private sendAudioStart(trigger: ActivationTrigger, simulated: boolean): void {
+    const exchangeId = this.client?.startUtterance(trigger, simulated);
+    this.exchangeId = exchangeId;
+    if (!exchangeId) {
+      this.log('sys', 'Výměnu nejde začít: backend není připojený');
+      this.dispatch({ type: 'response_end', reason: 'error' });
+    }
+  }
+
+  // ---------- zvuk ----------
+
+  private loadSounds(): void {
+    if (this.snapshot.soundsLoaded > 0) return;
+    this.sounds.load().then(
+      () => this.update({ soundsLoaded: this.sounds.loaded }),
+      (error: unknown) => this.log('sys', `Lokální zvuky se nenačetly: ${errorText(error)}`),
+    );
+  }
+
+  private playSound(sound: LocalSoundName): void {
+    const offline = this.device.network === 'offline' ? ' (bez sítě)' : '';
+    this.log('sys', `Lokální zvuk „${sound}“${offline}`);
+    this.update({ sound, ...(sound === 'error' ? { lastErrorAt: Date.now() } : {}) });
+    this.enqueue(this.sounds.get(sound));
+  }
+
+  private enqueue(pcm: Int16Array): void {
+    const durationMs = this.player.enqueue(pcm);
+    const now = performance.now();
+    if (durationMs === 0) {
+      // Není co hrát (zvuky nenačtené): automat nesmí čekat na konec, který nepřijde.
+      if (!this.player.playing) {
+        const seq = this.playbackSeq;
+        setTimeout(() => {
+          if (seq === this.playbackSeq && !this.player.playing) this.onPlaybackFinished();
+        }, 0);
+      }
+      return;
+    }
+    this.playbackEndsAt = Math.max(this.playbackEndsAt, now + PLAYBACK_START_DELAY_MS) + durationMs;
+    clearTimeout(this.playbackGuard);
+    this.playbackGuard = setTimeout(
+      () => {
+        this.playbackGuard = undefined;
+        if (!this.device.playing) return;
+        this.log('sys', 'Přehrávání nedohrálo včas, pokračuji bez něj');
+        this.player.stop();
+        this.onPlaybackFinished();
+      },
+      this.playbackEndsAt - now + PLAYBACK_GUARD_SLACK_MS,
+    );
+  }
+
+  private onPlaybackFinished(): void {
+    this.clearPlaybackGuard();
+    this.update({ sound: undefined });
+    this.dispatch({ type: 'playback_done' });
+  }
+
+  private stopPlayback(): void {
+    this.playbackSeq++;
+    this.player.stop();
+    this.clearPlaybackGuard();
+    if (this.snapshot.sound) this.update({ sound: undefined });
+  }
+
+  private clearPlaybackGuard(): void {
+    clearTimeout(this.playbackGuard);
+    this.playbackGuard = undefined;
+    this.playbackEndsAt = 0;
+  }
+
+  // ---------- mikrofon ----------
+
+  private async startCapture(): Promise<void> {
+    const seq = ++this.captureSeq;
+    const detector = new SilenceDetector();
+    this.update({ micActive: true });
+    try {
+      await this.capture.start((chunk) => this.onChunk(seq, detector, chunk));
+    } catch (error) {
+      if (seq !== this.captureSeq) return;
+      this.log('sys', `Mikrofon nedostupný: ${errorText(error)}`);
+      this.stopCapture();
+      this.dispatch({ type: 'capture_failed' });
+      return;
+    }
+    // Mikrofon se mezitím vypnul (konec promluvy, Stop): uvolnit ho hned.
+    if (seq !== this.captureSeq && this.capture.active) this.capture.stop();
+  }
+
+  private onChunk(seq: number, detector: SilenceDetector, chunk: CaptureChunk): void {
+    if (seq !== this.captureSeq || this.device.activity !== 'listening') return;
+    const client = this.client;
+    const exchangeId = this.exchangeId;
+    if (!client || !exchangeId || client.exchange.exchangeId !== exchangeId) return;
+    const sent = client.sendAudio(chunk.pcm);
+    const record = this.record(exchangeId);
+    if (record) {
+      this.patchExchange(exchangeId, { sentBytes: record.sentBytes + chunk.pcm.length * 2 });
+    }
+    const now = performance.now();
+    if (now - this.lastLevelUpdate > 100) {
+      this.lastLevelUpdate = now;
+      this.update({ micLevel: chunk.rms });
+    }
+    // Při dosažení maxUtteranceMs klient promluvu ukončil sám (audio_ended max_length).
+    if (sent && detector.push(chunk.rms, chunk.durationMs)) this.dispatch({ type: 'silence' });
+  }
+
+  private stopCapture(): void {
+    this.captureSeq++;
+    if (this.capture.active) this.capture.stop();
+    if (this.snapshot.micActive) this.update({ micActive: false, micLevel: 0 });
+  }
+
+  // ---------- backend ----------
+
+  private wantsConnection(): boolean {
+    return this.device.power === 'on' && this.snapshot.networkEnabled;
+  }
+
+  private async connectClient(): Promise<void> {
     if (this.client) {
       this.client.connect();
       return;
     }
+    if (this.configuring) return; // konfigurace už běží, klienta vytvoří ona
+    this.configuring = true;
     const generation = this.generation;
     let config: TokenResponse;
     try {
       config = await fetchTokenResponse();
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorText(error);
       this.update({ setupError: message, connection: 'failed' });
       this.log('sys', `Konfigurace selhala: ${message}`);
       return;
+    } finally {
+      this.configuring = false;
     }
-    if (generation !== this.generation) return;
+    if (generation !== this.generation || !this.wantsConnection()) return;
     this.update({ wsUrl: config.wsUrl, authRequired: config.authRequired, setupError: undefined });
     const client = new GuineaPigClient({
       url: config.wsUrl,
@@ -197,22 +539,8 @@ export class SimulatorController {
     client.connect();
   }
 
-  disconnect(): void {
-    this.stopCapture();
-    this.player.stop();
-    this.client?.disconnect();
-  }
-
-  simulateConnectionLoss(): void {
-    this.log('sys', 'SIMULACE: výpadek spojení');
-    this.stopCapture();
-    this.player.stop();
-    this.client?.simulateConnectionLoss();
-  }
-
   private wire(client: GuineaPigClient): void {
     client.on('connection', ({ state, detail, retryInMs }) => {
-      const wasConnected = this.snapshot.connection === 'connected';
       this.update({
         connection: state,
         connectionDetail: detail,
@@ -223,11 +551,7 @@ export class SimulatorController {
         'sys',
         `Spojení: ${state}${detail ? ` (${detail})` : ''}${retryInMs !== undefined ? `, další pokus za ${retryInMs} ms` : ''}`,
       );
-      if (state !== 'connected') {
-        this.stopCapture();
-        this.syncExchangeState();
-      }
-      if (wasConnected && (state === 'reconnecting' || state === 'failed')) this.cue('offline');
+      this.dispatch({ type: state === 'connected' ? 'network_up' : 'network_down' });
     });
     client.on('welcome', (welcome) => {
       this.update({
@@ -243,15 +567,18 @@ export class SimulatorController {
     });
     client.on('audio', ({ exchangeId, pcm }) => {
       const record = this.record(exchangeId);
-      if (record)
+      if (record) {
         this.patchExchange(exchangeId, { receivedBytes: record.receivedBytes + pcm.length * 2 });
-      this.player.enqueue(pcm);
-      if (!this.snapshot.playing) this.update({ playing: true });
+      }
+      if (exchangeId !== this.exchangeId) return;
+      this.dispatch({ type: 'response_audio' });
+      if (this.device.activity === 'responding') this.enqueue(pcm);
     });
     client.on('exchange', (event) => this.onExchange(event));
   }
 
   private onExchange(event: ExchangeEvent): void {
+    const own = event.exchangeId !== undefined && event.exchangeId === this.exchangeId;
     switch (event.type) {
       case 'started':
         this.update({
@@ -267,27 +594,26 @@ export class SimulatorController {
             },
           ],
         });
-        break;
+        return;
       case 'audio_ended':
-        this.stopCapture();
         this.patchExchange(event.exchangeId, {
           durationMs: event.durationMs,
           endReason: event.reason,
         });
         this.log('sys', `→ audio ${event.durationMs} ms (${event.reason})`);
-        break;
+        if (own && event.reason === 'max_length') this.dispatch({ type: 'max_length' });
+        return;
       case 'transcript':
         this.patchExchange(event.exchangeId, { transcript: event.text });
-        break;
+        return;
       case 'response_start':
         this.patchExchange(event.exchangeId, { response: event.text });
-        break;
+        return;
       case 'local_sound':
         this.patchExchange(event.exchangeId, { localSound: event.sound });
-        this.cue(event.sound);
-        break;
+        if (own) this.dispatch({ type: 'local_sound', sound: event.sound });
+        return;
       case 'ended': {
-        this.stopCapture();
         const record = this.record(event.exchangeId);
         this.patchExchange(event.exchangeId, {
           result: record?.result === 'error' ? 'error' : event.reason,
@@ -299,8 +625,11 @@ export class SimulatorController {
         if (record && record.receivedBytes > 0) {
           this.log('sys', `← audio ${Math.round(record.receivedBytes / 32)} ms`);
         }
-        if (event.reason === 'cancelled' || event.reason === 'connection_lost') this.player.stop();
-        break;
+        // Ztrátu spojení automat zná z `network_down`.
+        if (own && event.reason !== 'connection_lost') {
+          this.dispatch({ type: 'response_end', reason: event.reason });
+        }
+        return;
       }
       case 'error':
         if (event.exchangeId && this.record(event.exchangeId)) {
@@ -310,145 +639,7 @@ export class SimulatorController {
             errorMessage: event.error.message,
           });
         }
-        this.update({ lastErrorAt: Date.now() });
-        this.cue('error');
-        break;
+        return;
     }
-    this.syncExchangeState();
-  }
-
-  // ---------- mluvení ----------
-
-  /** Začne promluvu z mikrofonu. `autoEnd` = konec po tichu (simulace zařízení). */
-  async startTalking(
-    trigger: AudioTrigger,
-    options: { simulated?: boolean; autoEnd?: boolean } = {},
-  ) {
-    const client = this.client;
-    if (!client?.isReady) return;
-    this.player.stop();
-    await this.player.unlock().catch(() => undefined);
-    const exchangeId = client.startUtterance(trigger, options.simulated ?? false);
-    if (!exchangeId) return;
-    this.syncExchangeState();
-    this.detector = options.autoEnd ? new SilenceDetector() : undefined;
-    try {
-      this.update({ micActive: true });
-      await this.capture.start((chunk) => {
-        if (client.exchange.exchangeId !== exchangeId) return;
-        if (!client.sendAudio(chunk.pcm)) {
-          this.syncExchangeState();
-          return;
-        }
-        const record = this.record(exchangeId);
-        if (record)
-          this.patchExchange(exchangeId, { sentBytes: record.sentBytes + chunk.pcm.length * 2 });
-        const now = performance.now();
-        if (now - this.lastLevelUpdate > 100) {
-          this.lastLevelUpdate = now;
-          this.update({ micLevel: chunk.rms });
-        }
-        if (this.detector?.push(chunk.rms, chunk.durationMs)) {
-          client.endUtterance('silence');
-          this.syncExchangeState();
-        }
-      });
-    } catch (error) {
-      this.stopCapture();
-      const message = error instanceof Error ? error.message : String(error);
-      this.log('sys', `Mikrofon nedostupný: ${message}`);
-      client.cancel('client_error');
-      this.update({ lastErrorAt: Date.now() });
-      this.syncExchangeState();
-    }
-  }
-
-  stopTalking(reason: AudioEndReason = 'released'): void {
-    this.stopCapture();
-    this.client?.endUtterance(reason);
-    this.syncExchangeState();
-  }
-
-  /** Hlavní tlačítko simulátoru: první klik začne, druhý ukončí promluvu. */
-  async togglePushToTalk(): Promise<void> {
-    if (this.snapshot.exchange === 'listening') this.stopTalking('released');
-    else await this.startTalking('ptt');
-  }
-
-  /** SIMULACE tlačítka na zařízení: začne / ukončí promluvu, během odpovědi ji zastaví. */
-  async deviceButton(): Promise<void> {
-    const state = this.snapshot.exchange;
-    if (state === 'listening') this.stopTalking('released');
-    else if (state === 'processing' || state === 'responding' || this.snapshot.playing)
-      this.stop('button');
-    else await this.startTalking('button', { autoEnd: true });
-  }
-
-  /** SIMULACE wake-up slova: nahrávání skončí po ~1 s ticha. */
-  async simulateWakeWord(): Promise<void> {
-    this.log('sys', 'SIMULACE: rozpoznáno wake-up slovo');
-    await this.startTalking('wake_word', { simulated: true, autoEnd: true });
-  }
-
-  /** Zastaví přehrávání i zpracování (tlačítko stop). */
-  stop(reason: 'button' | 'user' = 'user'): void {
-    this.stopCapture();
-    this.player.stop();
-    this.client?.cancel(reason);
-    this.update({ playing: false });
-    this.syncExchangeState();
-  }
-
-  async sendFile(file: Blob): Promise<void> {
-    let pcm: Int16Array;
-    try {
-      pcm = await decodeAudioFile(file);
-    } catch (error) {
-      this.log(
-        'sys',
-        `Soubor nejde přehrát: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      return;
-    }
-    this.sendPcm(pcm);
-  }
-
-  sendTestTone(): void {
-    this.sendPcm(testTone());
-  }
-
-  private sendPcm(pcm: Int16Array): void {
-    const client = this.client;
-    if (!client?.isReady) return;
-    this.player.stop();
-    const exchangeId = client.startUtterance('file');
-    if (!exchangeId) return;
-    if (client.sendAudio(pcm)) client.endUtterance('file_end');
-    this.patchExchange(exchangeId, { sentBytes: pcm.length * 2 });
-    this.syncExchangeState();
-  }
-
-  // ---------- lokální zvuky ----------
-
-  playLocalSound(sound: LocalSound): void {
-    this.log('sys', `SIMULACE: lokální zvuk „${sound}“`);
-    this.cue(sound);
-  }
-
-  private cue(sound: string): void {
-    this.cuePlayer.enqueue(localSound(sound));
-  }
-
-  private stopCapture(): void {
-    if (this.capture.active) this.capture.stop();
-    this.detector = undefined;
-    if (this.snapshot.micActive) this.update({ micActive: false, micLevel: 0 });
-  }
-
-  /** Odpojí se a uvolní mikrofon (opuštění stránky). Řadič lze znovu zapnout. */
-  shutdown(): void {
-    this.generation++;
-    this.disconnect();
-    void this.capture.dispose();
   }
 }

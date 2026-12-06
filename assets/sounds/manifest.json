@@ -1,0 +1,53 @@
+{
+  "format": {
+    "encoding": "pcm_s16le",
+    "sampleRate": 16000,
+    "channels": 1
+  },
+  "license": "CC0-1.0",
+  "generator": "assets/sounds/generate.mjs",
+  "sounds": [
+    {
+      "name": "squeak",
+      "file": "squeak.wav",
+      "durationMs": 450,
+      "description": "Dvě krátká stoupající písknutí „kvík kvík“ (příkaz „pískej“, reakce bez sítě)."
+    },
+    {
+      "name": "squeak_long",
+      "file": "squeak_long.wav",
+      "durationMs": 940,
+      "description": "Dlouhé hvízdavé „vííík“ (reakce bez sítě)."
+    },
+    {
+      "name": "purr",
+      "file": "purr.wav",
+      "durationMs": 900,
+      "description": "Spokojené vrnění (příkaz „vrň“, reakce bez sítě)."
+    },
+    {
+      "name": "listening",
+      "file": "listening.wav",
+      "durationMs": 130,
+      "description": "Krátký stoupající signál: morče poslouchá, mikrofon je zapnutý."
+    },
+    {
+      "name": "error",
+      "file": "error.wav",
+      "durationMs": 460,
+      "description": "Dva klesající tóny: výměna selhala."
+    },
+    {
+      "name": "offline",
+      "file": "offline.wav",
+      "durationMs": 390,
+      "description": "Dvakrát tichý klesající tón: bez spojení s backendem."
+    },
+    {
+      "name": "setup",
+      "file": "setup.wav",
+      "durationMs": 440,
+      "description": "Tři stoupající tóny: režim nastavení Wi-Fi."
+    }
+  ]
+}

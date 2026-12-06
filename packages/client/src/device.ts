@@ -10,6 +10,7 @@ import {
   isLocalSoundName,
   type AudioEndReason,
   type CancelReason,
+  type Limits,
   type LocalSoundName,
   type ResponseEndReason,
 } from '@guineaipig/protocol';
@@ -85,6 +86,21 @@ export const INITIAL_DEVICE_STATE: Readonly<DeviceState> = Object.freeze({
   playing: false,
   serverDone: false,
 });
+
+/** Doba hlídacího časovače pro fázi (DEVICE.md oddíl 4). Limity jsou z `welcome.limits`. */
+export function watchdogMs(
+  stage: WatchdogStage,
+  limits: Pick<Limits, 'maxUtteranceMs' | 'processingTimeoutMs' | 'maxResponseMs'>,
+): number {
+  switch (stage) {
+    case 'listening':
+      return limits.maxUtteranceMs + 1_000;
+    case 'processing':
+      return limits.processingTimeoutMs + 5_000;
+    case 'responding':
+      return limits.maxResponseMs + limits.processingTimeoutMs;
+  }
+}
 
 const EXCHANGE_RESET = {
   trigger: undefined,

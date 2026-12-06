@@ -8,7 +8,9 @@
     "node": "22.x"
   },
   "scripts": {
+    "predev": "node scripts/copy-sounds.mjs",
     "dev": "next dev --port 3000",
+    "prebuild": "node scripts/copy-sounds.mjs",
     "build": "next build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",

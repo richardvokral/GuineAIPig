@@ -19,3 +19,6 @@ recordings/
 .vercel/
 playwright-report/
 test-results/
+
+# Kopie assets/sounds pro simulátor (scripts/copy-sounds.mjs)
+apps/web/public/sounds/

@@ -11,6 +11,10 @@ Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případn
 | Stavový automat zařízení jako čistá funkce + JSON scénáře | Stejné chování v simulátoru i firmwaru (PRD fáze 3: hostové testy); sdílí se specifikace a data, ne kód. |
 | Hlídací časovač na klientu (poslech, zpracování, odpověď) | Výpadek backendu bez zavření spojení nesmí klienta zablokovat (PRD fáze 2). |
 | Bez sítě: wake-up slovo → náhodný zvuk, tlačítko → signál `offline` | PRD 3.3; tlačítko slouží i k diagnostice. |
+| Lokální zvuky jako syntetické WAV 16 kHz mono z deterministického generátoru (`assets/sounds/generate.mjs`), licence CC0 | Žádné cizí licence ani nahrávky lidí; stejné soubory půjdou do flash zařízení. Skutečné morčecí nahrávky je mohou nahradit se záznamem licence. |
+| Simulátor řízený automatem `deviceStep`; řadič jen hlásí události a provádí akce | Simulátor ověřuje stejné chování, jaké bude mít firmware; žádná druhá logika v UI. |
+| Zvuky se v simulátoru načtou při zapnutí a pak hrají bez sítě | Odpovídá flash v zařízení; offline reakce nepotřebuje backend ani web. |
+| Pojistka přehrávání: když prohlížeč zvuk nedohraje, `playback_done` po očekávané délce + 1,5 s | Uspaná karta nebo zablokovaný AudioContext nesmí morče zaseknout. |
 
 ## 6. 12. 2026 — Fáze 1: nasazení
 

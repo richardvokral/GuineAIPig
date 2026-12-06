@@ -35,8 +35,9 @@ Aktivity:
 | `reacting` | mluví / chyba | Lokální zvuk mimo výměnu: reakce bez sítě, signál chyby nebo offline. |
 
 Uživatelské rozhraní simulátoru odvozuje stav morčete takto: vypnuto (`power: off`),
-poslouchá (`activating`, `listening`), zpracovává, mluví (`responding`, `reacting`), offline
-(`idle` bez sítě), čeká (`idle` se sítí). Chybu ukazuje krátce po chybě výměny.
+poslouchá (`activating`, `listening`), zpracovává (`processing`), mluví (`responding`),
+v `reacting` podle zvuku chyba (`error`), offline (`offline`), jinak mluví; offline (`idle` bez
+sítě), čeká (`idle` se sítí). Chybu ukazuje ještě krátce po zvuku `error`.
 
 ## 2. Události (vstupy)
 

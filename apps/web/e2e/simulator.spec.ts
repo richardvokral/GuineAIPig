@@ -1,8 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 
-async function connect(page: Page) {
+/** Reakce bez sítě: jeden z OFFLINE_REACTION_SOUNDS. */
+const OFFLINE_REACTION = /Lokální zvuk „(squeak|squeak_long|purr)“ \(bez sítě\)/;
+
+async function powerOn(page: Page) {
   await page.goto('/simulator');
   await page.getByTestId('connect').click();
+}
+
+async function connect(page: Page) {
+  await powerOn(page);
   await expect(page.getByTestId('connection')).toHaveText('connected');
   await expect(page.getByTestId('pig-state')).toHaveText('Čeká');
   await expect(page.getByText('MOCK režim')).toBeVisible();
@@ -16,6 +23,7 @@ test('test tone runs a full mock exchange', async ({ page }) => {
   await expect(exchange).toContainText('Ty:');
   await expect(exchange).toContainText('zkušební odpověď');
   await expect(exchange).toContainText(/celkem \d+ ms/);
+  await expect(page.getByTestId('pig-state')).toHaveText('Čeká');
 });
 
 test('push-to-talk with the fake microphone, then stop the answer', async ({ page }) => {
@@ -32,11 +40,76 @@ test('push-to-talk with the fake microphone, then stop the answer', async ({ pag
   await expect(page.locator('.exchange').first()).toHaveClass(/result-(cancelled|completed)/);
 });
 
+test('simulated wake word starts a marked exchange, the device button ends it', async ({
+  page,
+}) => {
+  await connect(page);
+  await page.getByTestId('wake-word').click();
+  await expect(page.getByTestId('pig-state')).toHaveText('Poslouchá');
+  await expect(page.getByText('Mikrofon je aktivní')).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.getByTestId('device-button').click();
+  const exchange = page.locator('.exchange').first();
+  await expect(exchange).toContainText('wake-up slovo');
+  await expect(exchange).toContainText('SIMULACE');
+  await expect(exchange).toHaveClass(/result-completed/);
+  await expect(page.getByTestId('log')).toContainText('"simulated":true');
+});
+
+test('the "pískej" command answers with a local sound', async ({ page }) => {
+  await connect(page);
+  await page.getByTestId('squeak-command').click();
+  const exchange = page.locator('.exchange').first();
+  await expect(exchange).toHaveClass(/result-completed/);
+  await expect(exchange).toContainText('Pískej!');
+  await expect(exchange).toContainText('lokální zvuk „squeak“');
+  await expect(page.getByTestId('log')).toContainText('"type":"play_local_sound"');
+  await expect(page.getByTestId('log')).toContainText('Lokální zvuk „squeak“');
+  await expect(page.getByTestId('pig-state')).toHaveText('Čeká');
+});
+
+test('without network the wake word plays a local sound', async ({ page }) => {
+  await connect(page);
+  await page.getByTestId('network-toggle').click();
+  await expect(page.getByTestId('connection')).toHaveText('disconnected');
+  await expect(page.getByTestId('pig-state')).toHaveText('Offline');
+  await expect(page.getByTestId('log')).toContainText('Lokální zvuk „offline“ (bez sítě)');
+  // Mimo „idle“ (během signálu offline) se wake-up slovo ignoruje (DEVICE.md 6).
+  await expect(page.getByTestId('device-state')).toHaveText('idle, offline');
+
+  await page.getByTestId('wake-word').click();
+  await expect(page.getByTestId('log')).toContainText(OFFLINE_REACTION);
+  await expect(page.getByTestId('pig-state')).toHaveText('Offline');
+  await expect(page.getByTestId('device-state')).toHaveText('idle, offline');
+
+  await page.getByTestId('network-toggle').click();
+  await expect(page.getByTestId('connection')).toHaveText('connected');
+  await expect(page.getByTestId('pig-state')).toHaveText('Čeká');
+});
+
+test('a backend outage does not block the guinea pig', async ({ page }) => {
+  // SIMULACE výpadku serveru: každé WebSocket spojení hned spadne, klient se pořád připojuje.
+  await page.routeWebSocket(/\/ws$/, (ws) => ws.close({ code: 1011, reason: 'simulated outage' }));
+  await powerOn(page);
+  await expect(page.getByTestId('connection')).toHaveText(/connecting|reconnecting/);
+  await expect(page.getByTestId('pig-state')).toHaveText('Offline');
+
+  await page.getByTestId('wake-word').click();
+  await expect(page.getByTestId('log')).toContainText(OFFLINE_REACTION);
+  // Tlačítko během reakce by ji jen zastavilo; počkat, až dohraje.
+  await expect(page.getByTestId('device-state')).toHaveText('idle, offline');
+  await page.getByTestId('device-button').click();
+  await expect(page.getByTestId('log')).toContainText('Lokální zvuk „offline“ (bez sítě)');
+  await expect(page.getByTestId('device-state')).toHaveText('idle, offline');
+  await expect(page.locator('.exchange')).toHaveCount(0);
+});
+
 test('simulated connection loss reconnects automatically', async ({ page }) => {
   await connect(page);
   await page.getByTestId('simulate-loss').click();
-  await expect(page.getByTestId('connection')).toHaveText('connected', { timeout: 10_000 });
   await expect(page.getByTestId('log')).toContainText('SIMULACE: výpadek spojení');
+  await expect(page.getByTestId('connection')).toHaveText('connected', { timeout: 10_000 });
+  await expect(page.getByTestId('pig-state')).toHaveText('Čeká');
 });
 
 test('admin page shows the backend online in mock mode', async ({ page }) => {

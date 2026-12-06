@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { LOCAL_SOUNDS } from '@guineaipig/protocol';
 import { GuineaPig } from '@/components/GuineaPig';
 import {
+  INITIAL_SNAPSHOT,
   SimulatorController,
   type ExchangeRecord,
-  type SimulatorSnapshot,
 } from '@/lib/simulator-controller';
 import { derivePigState, PIG_STATE_LABELS } from '@/lib/ui-state';
 
@@ -21,16 +22,6 @@ const RESULT_LABELS: Record<NonNullable<ExchangeRecord['result']>, string> = {
   cancelled: 'zrušeno',
   error: 'chyba',
   connection_lost: 'spojení ztraceno',
-};
-
-const EMPTY: SimulatorSnapshot = {
-  connection: 'disconnected',
-  exchange: 'idle',
-  playing: false,
-  micActive: false,
-  micLevel: 0,
-  exchanges: [],
-  log: [],
 };
 
 function useController(): SimulatorController {
@@ -55,21 +46,29 @@ function ms(value: number | undefined): string {
 
 export function Simulator() {
   const controller = useController();
-  const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, () => EMPTY);
+  const snapshot = useSyncExternalStore(
+    controller.subscribe,
+    controller.getSnapshot,
+    () => INITIAL_SNAPSHOT,
+  );
   const now = useNow(250);
   const fileInput = useRef<HTMLInputElement>(null);
   const logEnd = useRef<HTMLDivElement>(null);
 
+  const { device } = snapshot;
   const pigState = derivePigState({
+    device,
     connection: snapshot.connection,
-    exchange: snapshot.exchange,
-    playing: snapshot.playing,
+    sound: snapshot.sound,
     lastErrorAt: snapshot.lastErrorAt,
     now,
   });
-  const ready = snapshot.connection === 'connected';
-  const listening = snapshot.exchange === 'listening';
-  const busy = snapshot.exchange !== 'idle' || snapshot.playing;
+  const on = device.power === 'on';
+  const online = on && device.network === 'online';
+  const idle = device.activity === 'idle';
+  const talking =
+    device.trigger === 'ptt' &&
+    (device.activity === 'activating' || device.activity === 'listening');
 
   // Mezerník = push-to-talk (drž a mluv).
   useEffect(() => {
@@ -78,12 +77,12 @@ export function Simulator() {
     const down = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat || isTyping(e)) return;
       e.preventDefault();
-      if (controller.getSnapshot().exchange !== 'listening') void controller.startTalking('ptt');
+      controller.pttDown();
     };
     const up = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || isTyping(e)) return;
       e.preventDefault();
-      if (controller.getSnapshot().exchange === 'listening') controller.stopTalking('released');
+      controller.pttUp();
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
@@ -124,39 +123,37 @@ export function Simulator() {
 
         <div className="controls">
           <button
-            className={`btn btn-talk ${listening ? 'active' : ''}`}
-            disabled={!ready}
-            onClick={() => void controller.togglePushToTalk()}
+            className={`btn btn-talk ${talking ? 'active' : ''}`}
+            disabled={!on || (!idle && !talking)}
+            onClick={() => controller.togglePushToTalk()}
             data-testid="ptt"
           >
-            {listening ? '■ Domluvil jsem' : '🎤 Mluvit'}
+            {talking ? '■ Domluvil jsem' : '🎤 Mluvit'}
           </button>
           <button
             className="btn btn-stop"
-            disabled={!ready || !busy}
-            onClick={() => controller.stop('user')}
+            disabled={!on || idle}
+            onClick={() => controller.stop()}
             data-testid="stop"
           >
             Stop
           </button>
         </div>
-        <p className="hint">Klikni pro začátek a konec promluvy, nebo drž mezerník.</p>
+        <p className="hint">
+          Klikni pro začátek a konec promluvy, nebo drž mezerník. Bez sítě morče jen pískne.
+        </p>
       </section>
 
       <section className="card">
-        <h2>Spojení</h2>
+        <h2>Zařízení a spojení</h2>
         <div className="row">
-          {snapshot.connection === 'disconnected' || snapshot.connection === 'failed' ? (
-            <button className="btn" onClick={() => void controller.connect()} data-testid="connect">
-              Zapnout
+          {on ? (
+            <button className="btn" onClick={() => controller.powerOff()} data-testid="disconnect">
+              Vypnout
             </button>
           ) : (
-            <button
-              className="btn"
-              onClick={() => controller.disconnect()}
-              data-testid="disconnect"
-            >
-              Vypnout
+            <button className="btn" onClick={() => void controller.powerOn()} data-testid="connect">
+              Zapnout
             </button>
           )}
           <span className={`pill pill-${snapshot.connection}`} data-testid="connection">
@@ -170,6 +167,18 @@ export function Simulator() {
           )}
         </div>
         <dl className="facts">
+          <dt>Automat</dt>
+          <dd data-testid="device-state">
+            {device.power === 'off' ? 'vypnuto' : `${device.activity}, ${device.network}`}
+          </dd>
+          <dt>Síť</dt>
+          <dd>
+            {snapshot.networkEnabled ? 'zapnutá' : 'vypnutá'} <span className="tag">SIMULACE</span>
+          </dd>
+          <dt>Lokální zvuky</dt>
+          <dd>
+            {snapshot.soundsLoaded}/{LOCAL_SOUNDS.length} načteno
+          </dd>
           <dt>Backend</dt>
           <dd>{snapshot.wsUrl ?? '–'}</dd>
           <dt>Autentizace</dt>
@@ -203,32 +212,47 @@ export function Simulator() {
 
       <section className="card">
         <h2>Simulace</h2>
-        <p className="muted">Tyto akce napodobují zařízení. Nejsou důkazem funkčnosti na Atomu.</p>
+        <p className="muted">
+          Tyto akce napodobují zařízení. Nejsou důkazem funkčnosti na Atomu. Vypnutá síť znamená
+          morče bez Wi-Fi: lokální zvuky hrají dál, backend je nedostupný.
+        </p>
         <div className="grid-buttons">
           <button
             className="btn"
-            disabled={!ready}
-            onClick={() => void controller.simulateWakeWord()}
+            disabled={!on}
+            onClick={() => controller.simulateWakeWord()}
+            data-testid="wake-word"
           >
             Wake-up slovo <span className="tag">SIMULACE</span>
           </button>
-          <button className="btn" disabled={!ready} onClick={() => void controller.deviceButton()}>
+          <button
+            className="btn"
+            disabled={!on}
+            onClick={() => controller.deviceButton()}
+            data-testid="device-button"
+          >
             Tlačítko zařízení <span className="tag">SIMULACE</span>
           </button>
           <button
+            className={`btn ${snapshot.networkEnabled ? '' : 'btn-off'}`}
+            onClick={() => controller.setNetworkEnabled(!snapshot.networkEnabled)}
+            aria-pressed={!snapshot.networkEnabled}
+            data-testid="network-toggle"
+          >
+            {snapshot.networkEnabled ? 'Vypnout síť' : 'Zapnout síť'}{' '}
+            <span className="tag">SIMULACE</span>
+          </button>
+          <button
             className="btn"
-            disabled={!ready}
+            disabled={!online}
             onClick={() => controller.simulateConnectionLoss()}
             data-testid="simulate-loss"
           >
             Výpadek spojení <span className="tag">SIMULACE</span>
           </button>
-          <button className="btn" onClick={() => controller.playLocalSound('squeak')}>
-            Lokální zvuk „squeak“ <span className="tag">SIMULACE</span>
-          </button>
           <button
             className="btn"
-            disabled={!ready || busy}
+            disabled={!online || !idle}
             onClick={() => controller.sendTestTone()}
             data-testid="test-tone"
           >
@@ -236,11 +260,21 @@ export function Simulator() {
           </button>
           <button
             className="btn"
-            disabled={!ready || busy}
+            disabled={!online || !idle}
             onClick={() => fileInput.current?.click()}
           >
             Poslat zvukový soubor (WAV)
           </button>
+          {snapshot.mode === 'mock' && (
+            <button
+              className="btn"
+              disabled={!online || !idle}
+              onClick={() => controller.sendMockSqueakCommand()}
+              data-testid="squeak-command"
+            >
+              Příkaz „Pískej!“ <span className="tag tag-mock">MOCK</span>
+            </button>
+          )}
           <input
             ref={fileInput}
             type="file"

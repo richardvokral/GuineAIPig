@@ -7,29 +7,36 @@ import { SilenceDetector } from '../lib/vad';
 import { backendHttpBase, issueSimulatorToken } from '../lib/web-config';
 
 const base: UiInputs = {
+  device: { power: 'on', network: 'online', activity: 'idle' },
   connection: 'connected',
-  exchange: 'idle',
-  playing: false,
+  sound: undefined,
   lastErrorAt: undefined,
   now: 10_000,
 };
 
+type Patch = Partial<Omit<UiInputs, 'device'>> & { device?: Partial<UiInputs['device']> };
+
 describe('derivePigState', () => {
-  it.each([
-    [{ connection: 'disconnected' }, 'off'],
-    [{ connection: 'connecting' }, 'offline'],
-    [{ connection: 'reconnecting', exchange: 'listening' }, 'offline'],
-    [{ connection: 'failed' }, 'error'],
+  it.each<[Patch, string]>([
+    [{ device: { power: 'off', network: 'offline' }, connection: 'disconnected' }, 'off'],
+    [{ device: { network: 'offline' }, connection: 'connecting' }, 'offline'],
+    [{ device: { network: 'offline' }, connection: 'reconnecting' }, 'offline'],
+    [{ device: { network: 'offline' }, connection: 'failed' }, 'error'],
     [{}, 'idle'],
-    [{ exchange: 'listening' }, 'listening'],
-    [{ exchange: 'processing' }, 'processing'],
-    [{ exchange: 'responding' }, 'speaking'],
-    [{ playing: true }, 'speaking'],
+    [{ device: { activity: 'activating' } }, 'listening'],
+    [{ device: { activity: 'listening' } }, 'listening'],
+    [{ device: { activity: 'processing' } }, 'processing'],
+    [{ device: { activity: 'responding' } }, 'speaking'],
+    [{ device: { activity: 'reacting', network: 'offline' }, sound: 'squeak' }, 'speaking'],
+    [{ device: { activity: 'reacting', network: 'offline' }, sound: 'offline' }, 'offline'],
+    [{ device: { activity: 'reacting' }, sound: 'error' }, 'error'],
     [{ lastErrorAt: 10_000 - ERROR_DISPLAY_MS + 1 }, 'error'],
     [{ lastErrorAt: 10_000 - ERROR_DISPLAY_MS }, 'idle'],
-    [{ exchange: 'listening', lastErrorAt: 9_999 }, 'listening'],
-  ] as const)('%j → %s', (patch, expected) => {
-    expect(derivePigState({ ...base, ...patch })).toBe(expected);
+    [{ device: { activity: 'listening' }, lastErrorAt: 9_999 }, 'listening'],
+  ])('%j → %s', (patch, expected) => {
+    expect(derivePigState({ ...base, ...patch, device: { ...base.device, ...patch.device } })).toBe(
+      expected,
+    );
   });
 });
 
