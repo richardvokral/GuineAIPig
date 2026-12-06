@@ -29,3 +29,8 @@ firmware/managed_components/
 firmware/sdkconfig
 firmware/sdkconfig.old
 firmware/host_tests/build/
+
+# Wake-up slovo: Python prostředí a pracovní data mimo repozitář
+__pycache__/
+*.pyc
+wakeword/.venv/

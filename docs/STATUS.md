@@ -1,7 +1,7 @@
 # Stav projektu
 
 **Poslední aktualizace:** 6. 12. 2026  
-**Aktuální fáze:** 3 — Firmware v cloudu **hotová** (CI build a artefakty, firmware neběžel na desce). Fáze 2 hotová v simulátoru. **Fáze 1 hotová:** nasazeno na Vercelu, simulátor se skutečným mikrofonem a skutečnou AI (`AI_MODE=live`) funguje (ověřil Richard). Fáze 4+ potřebují desku; wake-up model zatím není natrénovaný.
+**Aktuální fáze:** 3 — Firmware v cloudu **hotová** (CI build a artefakty, firmware neběžel na desce). Fáze 2 hotová v simulátoru. **Fáze 1 hotová:** nasazeno na Vercelu, simulátor se skutečným mikrofonem a skutečnou AI (`AI_MODE=live`) funguje (ověřil Richard). Fáze 4+ potřebují desku. **Wake-up slovo „Ahoj morče“:** první model microWakeWord natrénovaný jen na syntetických hlasech, změřený a připravený k testu na PC; skutečnými hlasy ani na desce neověřený.
 
 ## Hotovo
 
@@ -105,6 +105,15 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
   (bootloader, tabulka oddílů, aplikace, sloučený obraz od 0x0, `flash_args`). Návod
   `firmware/README.md`. **Firmware nikdy neběžel na desce.**
 
+- **Wake-up slovo „Ahoj morče“ (`wakeword/`, předstih fáze 5, jen PC):** model microWakeWord
+  (`models/ahoj_morce.tflite`, 62 kB, manifest ve formátu ESPHome v2: práh 0,97, okno 7,
+  aréna 45 000 B odhadem). Natrénovaný v cloudu na CPU (45 min) jen ze syntetických vzorků:
+  3 české hlasy Piper a 10 hlasů OpenAI (834 placených požadavků TTS), negativa: 34 podobných
+  vět, česká řeč FLEURS a hotová data microWakeWord (CC BY-NC 4.0, proto jen nekomerčně).
+  `listen.py` poslouchá mikrofon PC a hlásí detekce (Windows, macOS, Linux),
+  `evaluate.py` měří chybovost, `check_model.py` kontroluje model v CI (nový job `wakeword`).
+  Skripty pro vzorky, data a trénink jsou v repozitáři, data a vzorky ne.
+
 **Podmínka dokončení fáze 3 (PRD 6) je splněná:** GitHub Actions (běh 47663292510, commit
 d4e8847) firmware zkompiloval pro ESP32-S3 a uložil artefakt `guineapig-firmware-esp32s3`;
 hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
@@ -115,8 +124,8 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
   Přepis je jedna z pěti předem daných vět podle délky nahrávky, odpověď je šablona se slovy
   „Tohle je zkušební odpověď“, zvuk je syntetické pískání. Nasazení na Vercelu běží `live`.
 - V simulátoru jsou wake-up slovo, tlačítko zařízení, vypnutí sítě a výpadek spojení jen
-  simulace (označené „SIMULACE“, v protokolu `simulated: true`). Wake-up slovo zatím nikdo
-  nerozpoznává, je to tlačítko. Tlačítko „Příkaz Pískej!“ funguje jen s mock STT.
+  simulace (označené „SIMULACE“, v protokolu `simulated: true`). Wake-up slovo je v simulátoru
+  dál tlačítko; model „Ahoj morče“ zatím běží jen na PC (`wakeword/listen.py`). Tlačítko „Příkaz Pískej!“ funguje jen s mock STT.
 - Lokální zvuky jsou syntetické (napodobují morče, nejsou to nahrávky).
   `welcome.mode` oznamuje klientům, jestli běží `mock` nebo `live`.
 
@@ -140,6 +149,14 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
   autentizace, krátká/dlouhá promluva, timeout audia i zpracování, zrušení během zpracování
   i odpovědi, souběžná výměna, chyby STT/LLM/TTS, rate limit, denní limit, ping, idle timeout,
   vypnutí serveru, kontext přes reconnect, Origin).
+- **Wake-up model (6. 12. 2026, jen syntetické hlasy, ne zařízení):** `evaluate.py`
+  přes pymicro-wakeword na datech mimo trénink: z 72 „Ahoj morče“ od 3 vyhrazených hlasů
+  OpenAI se nespustilo 1 (1,4 %), s hlukem 5 dB 2 (2,8 %); z 102 podobných vět spustily
+  3 (2× „Malé morče spí“, 1× „Ahoj, můžeš mi pomoct?“); 0 falešných spuštění za 2,45 h
+  české řeči. Vestavěný přísnější test microWakeWord (silný hluk, ozvěna, 7,75 h): práh 0,90
+  → 9,7 % nespuštěno, 0,26 falešného spuštění za hodinu. `listen.py` ověřený jen na
+  simulovaném mikrofonu (syntetické nahrávky místo zvukové karty); **se skutečným mikrofonem
+  a hlasem zatím nikdo nezkoušel.** Na Atomu nic.
 - Ruční smoke test backendu přes WebSocket z Node.js (mock).
 - CI na GitHubu: běhy pro fázi 0 (58850a4) i fázi 1 (be55839) prošly, včetně jobu e2e v Chromiu.
 - Konfigurace Railway: `.railway/railway.ts` prochází typovou kontrolou a lokálně se vyhodnotí na
@@ -169,15 +186,16 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 | Co | Čím |
 | --- | --- |
 | Zkouška mikrofonu, reproduktoru a AEC | Hardware není objednaný ani doručený |
-| České wake-up slovo na zařízení | Hardware; natrénovaný model |
+| České wake-up slovo na zařízení | Hardware; ověření modelu skutečnými hlasy |
 
 ## Další krok
 
 1. **Do 31. 12. 2026** vytvořit vlastní hlas ve Voice Design a dát ho do `TTS_VOICE`;
    výchozí hlas Jessica pak přestane fungovat.
-2. Wake-up slovo (PRD 3.3, fáze 5): model microWakeWord pro „Hej morče“ ještě neexistuje.
-   Návrh postupu (trénink, vyhodnocení na PC, zkouška s mikrofonem bez desky) čeká na
-   Richardův souhlas.
+2. **Richard:** vyzkoušet „Ahoj morče“ na PC (`wakeword/README.md`: `pip install -r
+   requirements.txt`, `python listen.py --show`), ideálně i s dětmi, a napsat, jak často se
+   spustí a nespustí. Podle toho: doladit práh, případně vlastní nahrávky (jen lokálně)
+   a nový trénink. Simulátor v prohlížeči s modelem zatím ne (Richard neschválil).
 3. Fáze 4 (s deskou): nahrát artefakt z CI, inicializace kodeku ES8311, ověřit piny,
    tlačítko, mikrofon, reproduktor, Wi-Fi a spojení s backendem; provisioning Wi-Fi.
    Bez desky už další fáze nejde posunout dál (kromě živého testu AI a nasazení).
@@ -202,3 +220,4 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 | 6. 12. 2026 | Dočasný výchozí hlas ElevenLabs (Jessica), `TTS_VOICE` do konce roku nepovinné. |
 | 6. 12. 2026 | Konverzace: další otázka po odpovědi, bez řeči krátké kviknutí; protokol 1.4.0. |
 | 6. 12. 2026 | Richard nasadil backend i web na Vercel s `AI_MODE=live`; fáze 1 ověřená se skutečným mikrofonem. |
+| 6. 12. 2026 | Wake-up slovo „Ahoj morče“: první model microWakeWord ze syntetických hlasů, měření, test na PC (`wakeword/`). |

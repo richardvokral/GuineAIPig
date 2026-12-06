@@ -2,6 +2,25 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 6. 12. 2026 — Wake-up slovo „Ahoj morče“: první model (jen syntetická data)
+
+Richard schválil trénink v cloudu s měřením, skript pro test na PC a placené vzorky OpenAI TTS
+(odhad pod 1 USD). Vlastní nahrávky hlasů až později. Postup a čísla: `wakeword/README.md`.
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Fráze „Ahoj morče“ místo pracovního „Hej morče“ (PRD 3.3 upraveno) | Richardova volba. Čtyři slabiky jsou na detekci lepší než samotné „Morče“. |
+| microWakeWord (OHF-Voice/micro-wake-word, commit 4665173, Apache-2.0), architektura mixednet a parametry z jeho notebooku, model v kvantovaném TFLite se stavem | Stejný formát jako modely ESPHome pro ESP32-S3; kód se nepřebírá, jen se spouští mimo repozitář. |
+| Vzorky: 3 české hlasy Piper (lokálně) a 10 hlasů OpenAI `gpt-4o-mini-tts` s pokyny ke stylu; hlasy `ballad`, `cedar`, `marin` jen na test | Piper má jen dva české mluvčí, rozmanitost dodají hlasy OpenAI. Vyhrazené hlasy dávají poctivý odhad falešných odmítnutí. |
+| 34 podobných vět jako negativa („Ahoj“, „Ahoj mami“, „Ahoj moře“, „Morče“, „Hořčice“ …) a česká řeč FLEURS | Model se nemá spouštět na pozdrav ani na slovo „morče“ v hovoru. |
+| Práh 0,97 a okno 7 inferencí (210 ms) podle `evaluate.py` během pymicro-wakeword na vyhrazených datech: nejméně falešných odmítnutí při nejvýš 0,5 falešného spuštění za hodinu české řeči, ze stejně dobrých prahů (0,94–0,99) prostřední | Stejný běh jako na PC. Okno aspoň 3, aby nespouštěla jedna špička; prostřední práh nechává rezervu pro skutečné hlasy, které dají jiné pravděpodobnosti. |
+| Test na PC: `listen.py` přes pymicro-wakeword 2.5.0 (Apache-2.0) a sounddevice 0.5.6 (MIT) | Richard vyzkouší model svým hlasem bez desky; stejné příznaky (microfrontend) i model jako na zařízení. |
+| Model jen pro **nekomerční** použití | Negativní spektrogramy `kahrendt/microwakeword` jsou CC BY-NC 4.0 (ověřeno na Hugging Face). |
+| Ověřené licence dat: FLEURS CC BY 4.0, AudioSet (`agkphysics/AudioSet`) CC BY 4.0, FMA xsmall (`mchl914/fma_xsmall`) MIT, Piper hlasy `jirka` CC0 a `kasandra` CC BY 4.0, Piper GPL-3.0 (jen nástroj); MIT impulzní odezvy (`davidscripka`) licenci neuvádějí | Do repozitáře jdou jen skripty, model a manifest; data a vzorky zůstávají mimo. |
+| Připnuté `datasets==3.6.0` | Verze 4+ dekóduje audio přes torchcodec (PyTorch); microWakeWord verzi nepřipíná. |
+| `tensor_arena_size` 45 000 B (odhad, ověřit na desce) | Oficiální modely ESPHome mají arénu 2,1–2,3× větší než součet proměnných tenzorů; náš model má 17 963 B (Okay Nabu 16 075 B, aréna 37 000 B), tedy asi 41 kB plus rezerva. Skutečnou potřebu ukáže až TFLM na ESP32-S3. |
+| Zatím ne: nahrávky skutečných hlasů, simulátor v prohlížeči s modelem, model ve firmwaru | Richard: vlastní nahrávky později. Nahrávky dětí nikdy do veřejného repozitáře. |
+
 ## 6. 12. 2026 — Konverzace: další otázka po odpovědi (protokol 1.4.0)
 
 Richardovo přání po prvním vyzkoušení se skutečným mikrofonem: po odpovědi má morče chvíli

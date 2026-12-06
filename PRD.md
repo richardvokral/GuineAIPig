@@ -79,7 +79,7 @@ XiaoZhi provozuje desku na 24 kHz pro vstup i výstup. Před psaním firmwaru pi
 
 ### 3.3 Lokální hlasové funkce
 
-- **Jediný lokální model je wake-up slovo.** Pracovně „Hej morče“; samotné „Morče“ je na spolehlivou detekci krátké. Finální volba podle měření.
+- **Jediný lokální model je wake-up slovo.** „Ahoj morče“ (Richardova volba 6. 12. 2026, dřív pracovně „Hej morče“); samotné „Morče“ je na spolehlivou detekci krátké. Finální volba podle měření.
 - Po wake-up slovu zařízení nahrává promluvu a posílá ji na backend.
 - **Konec promluvy:** ticho delší než zhruba 1 s, plus tvrdý limit délky nahrávky. Později lze detekci přesunout na server při streamování.
 - **Bez sítě:** po wake-up slovu přehrát náhodný morčecí zvuk z flash. Žádný příkazový model.

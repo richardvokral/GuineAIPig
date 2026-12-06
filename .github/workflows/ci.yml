@@ -61,6 +61,21 @@ jobs:
           path: apps/web/playwright-report/
           retention-days: 7
 
+  wakeword:
+    name: Wake word model check (PC runtime, synthetic fixtures)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install pinned runtime
+        run: |
+          python3 -m venv .venv-wakeword
+          .venv-wakeword/bin/pip install -r wakeword/requirements.txt
+      - name: Syntax check of all scripts
+        run: .venv-wakeword/bin/python -m py_compile wakeword/*.py
+      - name: Check model and manifest
+        run: .venv-wakeword/bin/python wakeword/check_model.py
+
   firmware-host-tests:
     name: Firmware host tests (core, fixtures)
     runs-on: ubuntu-24.04

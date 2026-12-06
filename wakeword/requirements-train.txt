@@ -1,0 +1,20 @@
+# Trénink (generate_samples.py, prepare_features.py, train.py). Python 3.12, Linux.
+# microWakeWord (Apache-2.0) se nebere z PyPI: naklonovat pevný commit a přidat do PYTHONPATH
+# (balíček z pip vynechá podadresáře audio/ a layers/), viz README.md:
+#   git clone https://github.com/OHF-Voice/micro-wake-word
+#   git -C micro-wake-word checkout 4665173cd35f1cff9a61e06fc427f124766c488e
+#   export PYTHONPATH=$PWD/micro-wake-word
+-r requirements.txt
+ai-edge-litert==2.4.1
+audio-metadata==0.12.0
+audiomentations==0.43.1
+datasets==3.6.0  # 4+ potřebuje k dekódování audia torchcodec (PyTorch)
+mmap-ninja==0.9.0
+piper-tts==1.9.0
+pyarrow==26.0.1
+pyyaml==6.0.4
+scipy==1.18.1
+soundfile==0.14.0
+tensorboard==2.22.0
+tensorflow==2.22.0
+webrtcvad-wheels==2.0.14.post1

@@ -1,0 +1,8 @@
+# Test modelu na PC (listen.py, evaluate.py, check_model.py).
+# Python 3.12–3.14; Windows x64, macOS 15+, Linux s glibc 2.35+ (Ubuntu 22.04+).
+cffi==2.1.1
+numpy==2.5.5
+pycparser==3.12
+pymicro-features==2.0.2
+pymicro-wakeword==2.5.0
+sounddevice==0.5.6
