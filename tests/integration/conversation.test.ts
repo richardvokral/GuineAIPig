@@ -42,12 +42,13 @@ function config(port = 0, overrides: Partial<Config> = {}): Config {
     mockLatencyMs: 10,
     historyTtlMs: 60_000,
     historyMaxTurns: 10,
+    connection: { idleDisconnectMs: 0, maxConnectionMs: 0 },
     ...overrides,
   };
 }
 
-async function start(port = 0): Promise<RunningServer> {
-  const c = config(port);
+async function start(port = 0, overrides: Partial<Config> = {}): Promise<RunningServer> {
+  const c = config(port, overrides);
   return startServer({
     config: c,
     providers: createMockProviders(c.mockLatencyMs),
@@ -240,5 +241,27 @@ describe('mock conversation end to end', () => {
     client.connect();
     await waitFor(client, 'connection', (e) => e.state === 'failed', 10_000);
     expect(client.isReady).toBe(false);
+  });
+
+  it('connects on demand after standby and renews the connection between exchanges', async () => {
+    const server = await start(0, { connection: { idleDisconnectMs: 300, maxConnectionMs: 0 } });
+    servers.push(server);
+    const client = newClient(server.port);
+    await connected(client);
+    await waitFor(client, 'connection', (e) => e.state === 'standby');
+    expect(client.isReady).toBe(false);
+    await connected(client);
+    const { events } = await converse(client, loadWav('tone-1500ms-16k.wav'));
+    expect(events.at(-1)).toMatchObject({ reason: 'completed' });
+
+    const renewing = await start(0, { connection: { idleDisconnectMs: 0, maxConnectionMs: 300 } });
+    servers.push(renewing);
+    const other = newClient(renewing.port, 'renewing');
+    const states: Array<[ConnectionState, string | undefined]> = [];
+    other.on('connection', (e) => states.push([e.state, e.detail]));
+    await connected(other);
+    await waitFor(other, 'connection', (e) => e.state === 'connecting' && e.detail === 'renew');
+    await waitFor(other, 'connection', (e) => e.state === 'connected');
+    expect(states.map(([s]) => s)).not.toContain('reconnecting');
   });
 });

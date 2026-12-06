@@ -1,0 +1,165 @@
+{
+  "description": "Úsporný režim: spojení jen na vyžádání. Backend zavře nečinné spojení (4005) nebo ho obnoví (4006); aktivace se připojí, signál hraje během připojování a poslech začne až po navázání spojení.",
+  "initial": { "power": "off" },
+  "steps": [
+    {
+      "event": { "type": "power_on" },
+      "actions": [{ "type": "connect" }],
+      "state": { "power": "on", "network": "offline", "activity": "idle" }
+    },
+    { "event": { "type": "network_standby" }, "actions": [], "state": { "network": "standby" } },
+    { "event": { "type": "network_up" }, "actions": [], "state": { "network": "online" } },
+    {
+      "event": { "type": "network_standby" },
+      "actions": [],
+      "state": { "network": "standby", "activity": "idle" }
+    },
+    { "event": { "type": "network_standby" }, "actions": [], "state": { "network": "standby" } },
+    {
+      "event": { "type": "wake_word" },
+      "actions": [
+        { "type": "connect" },
+        { "type": "play_sound", "sound": "listening" },
+        { "type": "arm_watchdog", "stage": "connecting" }
+      ],
+      "state": { "activity": "activating", "trigger": "wake_word", "playing": true }
+    },
+    {
+      "event": { "type": "playback_done" },
+      "actions": [],
+      "state": { "activity": "activating", "playing": false }
+    },
+    {
+      "event": { "type": "network_up" },
+      "actions": [
+        { "type": "start_capture" },
+        { "type": "send_audio_start", "trigger": "wake_word", "simulated": false },
+        { "type": "arm_watchdog", "stage": "listening" }
+      ],
+      "state": { "activity": "listening", "network": "online" }
+    },
+    {
+      "event": { "type": "silence" },
+      "actions": [
+        { "type": "stop_capture" },
+        { "type": "send_audio_end", "reason": "silence" },
+        { "type": "arm_watchdog", "stage": "processing" }
+      ],
+      "state": { "activity": "processing" }
+    },
+    {
+      "event": { "type": "response_audio" },
+      "actions": [{ "type": "arm_watchdog", "stage": "responding" }],
+      "state": { "activity": "responding", "playing": true }
+    },
+    {
+      "event": { "type": "response_end", "reason": "completed" },
+      "actions": [],
+      "state": { "activity": "responding", "serverDone": true }
+    },
+    {
+      "event": { "type": "network_standby" },
+      "actions": [],
+      "state": { "activity": "responding", "network": "standby", "playing": true }
+    },
+    {
+      "event": { "type": "playback_done" },
+      "actions": [{ "type": "clear_watchdog" }],
+      "state": { "activity": "idle", "trigger": null }
+    },
+    { "event": { "type": "network_up" }, "actions": [], "state": { "network": "online" } },
+    {
+      "event": { "type": "button" },
+      "actions": [{ "type": "play_sound", "sound": "listening" }],
+      "state": { "activity": "activating", "trigger": "button" }
+    },
+    {
+      "event": { "type": "network_standby" },
+      "actions": [{ "type": "connect" }, { "type": "arm_watchdog", "stage": "connecting" }],
+      "state": { "activity": "activating", "network": "standby", "playing": true }
+    },
+    {
+      "event": { "type": "network_up" },
+      "actions": [],
+      "state": { "activity": "activating", "network": "online" }
+    },
+    {
+      "event": { "type": "playback_done" },
+      "actions": [
+        { "type": "start_capture" },
+        { "type": "send_audio_start", "trigger": "button", "simulated": false },
+        { "type": "arm_watchdog", "stage": "listening" }
+      ],
+      "state": { "activity": "listening" }
+    },
+    {
+      "event": { "type": "network_standby" },
+      "actions": [
+        { "type": "stop_capture" },
+        { "type": "clear_watchdog" },
+        { "type": "play_sound", "sound": "offline" }
+      ],
+      "state": { "activity": "reacting", "network": "standby", "trigger": null }
+    },
+    {
+      "event": { "type": "playback_done" },
+      "actions": [],
+      "state": { "activity": "idle", "playing": false }
+    },
+    {
+      "event": { "type": "ptt_down" },
+      "actions": [
+        { "type": "connect" },
+        { "type": "play_sound", "sound": "listening" },
+        { "type": "arm_watchdog", "stage": "connecting" }
+      ],
+      "state": { "activity": "activating", "trigger": "ptt" }
+    },
+    {
+      "event": { "type": "network_down" },
+      "actions": [
+        { "type": "clear_watchdog" },
+        { "type": "stop_playback" },
+        { "type": "play_sound", "sound": "offline" }
+      ],
+      "state": { "activity": "reacting", "network": "offline", "trigger": null }
+    },
+    {
+      "event": { "type": "playback_done" },
+      "actions": [],
+      "state": { "activity": "idle", "playing": false }
+    },
+    { "event": { "type": "network_up" }, "actions": [], "state": { "network": "online" } },
+    { "event": { "type": "network_standby" }, "actions": [], "state": { "network": "standby" } },
+    {
+      "event": { "type": "network_down" },
+      "actions": [],
+      "state": { "network": "offline", "activity": "idle" }
+    },
+    { "event": { "type": "network_standby" }, "actions": [], "state": { "network": "standby" } },
+    {
+      "event": { "type": "button" },
+      "actions": [
+        { "type": "connect" },
+        { "type": "play_sound", "sound": "listening" },
+        { "type": "arm_watchdog", "stage": "connecting" }
+      ],
+      "state": { "activity": "activating", "trigger": "button" }
+    },
+    {
+      "event": { "type": "playback_done" },
+      "actions": [],
+      "state": { "activity": "activating", "playing": false }
+    },
+    {
+      "event": { "type": "watchdog" },
+      "actions": [{ "type": "clear_watchdog" }, { "type": "play_sound", "sound": "offline" }],
+      "state": { "activity": "reacting", "network": "offline", "playing": true }
+    },
+    {
+      "event": { "type": "playback_done" },
+      "actions": [],
+      "state": { "activity": "idle", "playing": false }
+    }
+  ]
+}

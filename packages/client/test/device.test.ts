@@ -5,8 +5,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { DEFAULT_LIMITS } from '@guineaipig/protocol';
 import { describe, expect, it } from 'vitest';
+import { RENEW_DETAIL } from '../src/client.js';
 import {
   deviceStep,
+  networkEvent,
   watchdogMs,
   INITIAL_DEVICE_STATE,
   type DeviceAction,
@@ -56,6 +58,7 @@ describe('device state machine scenarios', () => {
       'power_on',
       'power_off',
       'network_up',
+      'network_standby',
       'network_down',
       'wake_word',
       'button',
@@ -100,7 +103,7 @@ describe('device state machine scenarios', () => {
       'reacting',
     ];
     for (const activity of activities) {
-      for (const network of ['online', 'offline'] as const) {
+      for (const network of ['online', 'standby', 'offline'] as const) {
         const state: DeviceState = {
           ...INITIAL_DEVICE_STATE,
           power: 'on',
@@ -116,8 +119,23 @@ describe('device state machine scenarios', () => {
   });
 });
 
+describe('networkEvent', () => {
+  it('maps client connection states as in DEVICE.md section 2', () => {
+    expect(networkEvent('connecting', 'connected')).toBe('network_up');
+    expect(networkEvent('connected', 'standby', 'idle')).toBe('network_standby');
+    expect(networkEvent('disconnected', 'connecting')).toBe('network_standby');
+    expect(networkEvent('standby', 'connecting')).toBe('network_standby');
+    expect(networkEvent('connected', 'connecting', RENEW_DETAIL)).toBe('network_standby');
+    expect(networkEvent('reconnecting', 'connecting')).toBe('network_down');
+    expect(networkEvent('connected', 'reconnecting')).toBe('network_down');
+    expect(networkEvent('connecting', 'failed')).toBe('network_down');
+    expect(networkEvent('connected', 'disconnected')).toBe('network_down');
+  });
+});
+
 describe('watchdogMs', () => {
   it('follows DEVICE.md section 4', () => {
+    expect(watchdogMs('connecting', DEFAULT_LIMITS)).toBe(DEFAULT_LIMITS.helloTimeoutMs + 5_000);
     expect(watchdogMs('listening', DEFAULT_LIMITS)).toBe(DEFAULT_LIMITS.maxUtteranceMs + 1_000);
     expect(watchdogMs('processing', DEFAULT_LIMITS)).toBe(
       DEFAULT_LIMITS.processingTimeoutMs + 5_000,

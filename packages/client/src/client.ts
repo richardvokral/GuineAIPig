@@ -31,7 +31,11 @@ export type ConnectionState =
   | 'connecting'
   | 'connected'
   | 'reconnecting' // výpadek, čeká na další pokus
+  | 'standby' // backend zavřel nečinné spojení (4005); připojit až při aktivaci
   | 'failed'; // trvalá chyba (neautorizováno, nepodporovaný protokol)
+
+/** `detail` stavu `connecting` při obnově spojení po zavření 4006. */
+export const RENEW_DETAIL = 'renew';
 
 /** Stav výměny z pohledu protokolu. Přehrávání řeší přehrávač zvlášť. */
 export type ExchangeState = 'idle' | 'listening' | 'processing' | 'responding';
@@ -108,6 +112,8 @@ export class GuineaPigClient {
   private ws: WebSocketLike | undefined;
   private connectionState: ConnectionState = 'disconnected';
   private wanted = false;
+  /** Pořadí pokusů o spojení: starší `open()` po čekání na token skončí. */
+  private openSeq = 0;
   private attempt = 0;
   private unauthorizedCount = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -195,7 +201,8 @@ export class GuineaPigClient {
     this.attempt = 0;
     this.unauthorizedCount = 0;
     clearTimeout(this.reconnectTimer);
-    if (this.ws) return;
+    // Už se připojuje (třeba aktivace během prvního připojení): nic dalšího neotvírat.
+    if (this.ws || this.connectionState === 'connecting') return;
     void this.open();
   }
 
@@ -220,8 +227,9 @@ export class GuineaPigClient {
     this.handleClosed(1006, 'simulated connection loss');
   }
 
-  private async open(): Promise<void> {
-    this.setConnection('connecting');
+  private async open(detail?: string): Promise<void> {
+    const seq = ++this.openSeq;
+    this.setConnection('connecting', detail);
     let token: string | undefined;
     try {
       token = await this.options.getToken?.();
@@ -229,7 +237,7 @@ export class GuineaPigClient {
       this.scheduleReconnect(`token: ${error instanceof Error ? error.message : String(error)}`);
       return;
     }
-    if (!this.wanted) return;
+    if (!this.wanted || seq !== this.openSeq) return;
 
     let ws: WebSocketLike;
     try {
@@ -268,6 +276,18 @@ export class GuineaPigClient {
     this.teardown('connection_lost');
     if (!this.wanted) {
       this.setConnection('disconnected');
+      return;
+    }
+    if (code === CLOSE_CODES.standby) {
+      // Úsporný režim: znovu až při další aktivaci (connect()).
+      this.wanted = false;
+      this.setConnection('standby', reason || 'idle');
+      return;
+    }
+    if (code === CLOSE_CODES.renew) {
+      // Obnova spojení mezi výměnami: hned znovu, bez backoffu.
+      this.attempt = 0;
+      void this.open(RENEW_DETAIL);
       return;
     }
     if (code === CLOSE_CODES.unauthorized) {

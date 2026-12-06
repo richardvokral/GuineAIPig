@@ -14,16 +14,21 @@ import {
   type LocalSoundName,
   type ResponseEndReason,
 } from '@guineaipig/protocol';
+import { RENEW_DETAIL, type ConnectionState } from './client.js';
 
 export type DeviceActivity =
   'idle' | 'activating' | 'listening' | 'processing' | 'responding' | 'reacting';
 
 export type ActivationTrigger = 'button' | 'wake_word' | 'ptt';
-export type WatchdogStage = 'listening' | 'processing' | 'responding';
+export type WatchdogStage = 'connecting' | 'listening' | 'processing' | 'responding';
 
 export interface DeviceState {
   power: 'off' | 'on';
-  network: 'offline' | 'online';
+  /**
+   * `online` = spojení s backendem je navázané (po `welcome`); `standby` = spojení není, ale
+   * backend je dostupný na vyžádání (úsporný režim, připojování); `offline` = backend nedostupný.
+   */
+  network: 'offline' | 'standby' | 'online';
   activity: DeviceActivity;
   /** Čím začala běžící výměna. */
   trigger: ActivationTrigger | undefined;
@@ -41,6 +46,7 @@ export type DeviceEvent =
   | { type: 'power_on' }
   | { type: 'power_off' }
   | { type: 'network_up' }
+  | { type: 'network_standby' }
   | { type: 'network_down' }
   | { type: 'wake_word'; simulated?: boolean }
   | { type: 'button' }
@@ -90,9 +96,14 @@ export const INITIAL_DEVICE_STATE: Readonly<DeviceState> = Object.freeze({
 /** Doba hlídacího časovače pro fázi (DEVICE.md oddíl 4). Limity jsou z `welcome.limits`. */
 export function watchdogMs(
   stage: WatchdogStage,
-  limits: Pick<Limits, 'maxUtteranceMs' | 'processingTimeoutMs' | 'maxResponseMs'>,
+  limits: Pick<
+    Limits,
+    'helloTimeoutMs' | 'maxUtteranceMs' | 'processingTimeoutMs' | 'maxResponseMs'
+  >,
 ): number {
   switch (stage) {
+    case 'connecting':
+      return limits.helloTimeoutMs + 5_000;
     case 'listening':
       return limits.maxUtteranceMs + 1_000;
     case 'processing':
@@ -113,9 +124,7 @@ const EXCHANGE_RESET = {
 function teardown(s: DeviceState): DeviceAction[] {
   const actions: DeviceAction[] = [];
   if (s.activity === 'listening') actions.push({ type: 'stop_capture' });
-  if (s.activity === 'listening' || s.activity === 'processing' || s.activity === 'responding') {
-    actions.push({ type: 'clear_watchdog' });
-  }
+  if (s.activity !== 'idle' && s.activity !== 'reacting') actions.push({ type: 'clear_watchdog' });
   if (s.playing) actions.push({ type: 'stop_playback' });
   return actions;
 }
@@ -144,18 +153,60 @@ function activate(
       ? react(s, [], { type: 'play_random_sound', from: 'offline_reaction' })
       : react(s, [], { type: 'play_sound', sound: 'offline' });
   }
-  return {
-    state: {
-      ...s,
-      activity: 'activating',
-      trigger,
-      simulated,
-      autoEnd,
-      playing: true,
-      serverDone: false,
-    },
-    actions: [{ type: 'play_sound', sound: 'listening' }],
+  const state: DeviceState = {
+    ...s,
+    activity: 'activating',
+    trigger,
+    simulated,
+    autoEnd,
+    playing: true,
+    serverDone: false,
   };
+  if (s.network === 'standby') {
+    // Úsporný režim: připojit se, zatím hrát signál; poslech začne až po `network_up`.
+    return {
+      state,
+      actions: [
+        { type: 'connect' },
+        { type: 'play_sound', sound: 'listening' },
+        { type: 'arm_watchdog', stage: 'connecting' },
+      ],
+    };
+  }
+  return { state, actions: [{ type: 'play_sound', sound: 'listening' }] };
+}
+
+/** Signál dohrál a spojení je navázané: zapnout mikrofon a začít výměnu. */
+function beginListening(s: DeviceState): DeviceStep {
+  return {
+    state: { ...s, activity: 'listening', playing: false },
+    actions: [
+      { type: 'start_capture' },
+      { type: 'send_audio_start', trigger: s.trigger ?? 'button', simulated: s.simulated },
+      { type: 'arm_watchdog', stage: 'listening' },
+    ],
+  };
+}
+
+/** Převod stavu klienta protokolu na síťovou událost automatu (DEVICE.md oddíl 2). */
+export function networkEvent(
+  previous: ConnectionState,
+  next: ConnectionState,
+  detail?: string,
+): 'network_up' | 'network_standby' | 'network_down' {
+  switch (next) {
+    case 'connected':
+      return 'network_up';
+    case 'standby':
+      return 'network_standby';
+    case 'connecting':
+      // Připojení po zapnutí, z úsporného režimu nebo obnova spojení není výpadek.
+      return previous === 'disconnected' || previous === 'standby' || detail === RENEW_DETAIL
+        ? 'network_standby'
+        : 'network_down';
+    default:
+      return 'network_down';
+  }
 }
 
 function endUtterance(s: DeviceState, reason: AudioEndReason): DeviceStep {
@@ -198,12 +249,42 @@ export function deviceStep(s: DeviceState, event: DeviceEvent): DeviceStep {
         actions: [...teardown(s), { type: 'disconnect' }],
       };
 
-    case 'network_up':
-      return { state: { ...s, network: 'online' }, actions: [] };
+    case 'network_up': {
+      const online = { ...s, network: 'online' as const };
+      // Aktivace v úsporném režimu čekala jen na spojení.
+      if (s.activity === 'activating' && !s.playing) return beginListening(online);
+      return { state: online, actions: [] };
+    }
+
+    case 'network_standby': {
+      if (s.network === 'standby') return none;
+      const standby = { ...s, network: 'standby' as const };
+      switch (s.activity) {
+        case 'activating':
+          // Spojení se obnovuje (4006) nebo zavřelo (4005) během signálu: připojit a počkat.
+          return {
+            state: standby,
+            actions: [{ type: 'connect' }, { type: 'arm_watchdog', stage: 'connecting' }],
+          };
+        case 'listening':
+        case 'processing':
+          return react(standby, teardown(s), { type: 'play_sound', sound: 'offline' });
+        case 'responding':
+          // Backend už výměnu dokončil, jen se dohrává: nic se neztratilo.
+          if (s.serverDone) return { state: standby, actions: [] };
+          return react(standby, teardown(s), { type: 'play_sound', sound: 'offline' });
+        default:
+          return { state: standby, actions: [] };
+      }
+    }
 
     case 'network_down': {
       if (s.network === 'offline') return none;
       const offline = { ...s, network: 'offline' as const };
+      // Z úsporného režimu je výpadek slyšet jen tehdy, když morče čekalo na spojení.
+      if (s.network === 'standby' && s.activity !== 'activating') {
+        return { state: offline, actions: [] };
+      }
       return react(offline, teardown(s), { type: 'play_sound', sound: 'offline' });
     }
 
@@ -274,14 +355,8 @@ export function deviceStep(s: DeviceState, event: DeviceEvent): DeviceStep {
       const quiet = { ...s, playing: false };
       switch (s.activity) {
         case 'activating':
-          return {
-            state: { ...quiet, activity: 'listening' },
-            actions: [
-              { type: 'start_capture' },
-              { type: 'send_audio_start', trigger: s.trigger ?? 'button', simulated: s.simulated },
-              { type: 'arm_watchdog', stage: 'listening' },
-            ],
-          };
+          // Bez navázaného spojení se čeká na `network_up` (hlídá časovač `connecting`).
+          return s.network === 'online' ? beginListening(s) : { state: quiet, actions: [] };
         case 'reacting':
           return idle(s, []);
         case 'responding':
@@ -332,6 +407,12 @@ export function deviceStep(s: DeviceState, event: DeviceEvent): DeviceStep {
 
     case 'watchdog':
       switch (s.activity) {
+        case 'activating':
+          // Spojení nepřišlo včas: morče je offline.
+          return react({ ...s, network: 'offline' }, teardown(s), {
+            type: 'play_sound',
+            sound: 'offline',
+          });
         case 'listening':
           return endUtterance(s, 'max_length');
         case 'processing':

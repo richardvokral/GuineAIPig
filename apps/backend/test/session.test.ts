@@ -189,6 +189,7 @@ describe('/status', () => {
       mode: 'mock',
       authRequired: false,
       dailyExchangeLimit: 1000,
+      connection: { idleDisconnectMs: 0, maxConnectionMs: 0 },
       today: {
         budgetUsed: 2,
         completed: 1,
@@ -606,6 +607,45 @@ describe('keep-alive and context', () => {
     await setup({}, { pingIntervalMs: 30, connectionTimeoutMs: 80 });
     const client = await ready();
     expect(await client.waitClose()).toBe(CLOSE_CODES.idleTimeout);
+  });
+
+  it('goes to standby (4005) after a quiet period without exchanges', async () => {
+    await setup({ connection: { idleDisconnectMs: 100, maxConnectionMs: 0 } });
+    const client = await ready();
+    expect(await client.waitClose()).toBe(CLOSE_CODES.standby);
+  });
+
+  it('waits for the running exchange before standby or renewal', async () => {
+    const slowChat: Providers['chat'] = {
+      name: 'slow',
+      async reply(_input, { signal }) {
+        await sleep(300, signal);
+        return 'pomalá odpověď';
+      },
+    };
+    await setup(
+      { connection: { idleDisconnectMs: 100, maxConnectionMs: 150 } },
+      {},
+      {
+        chat: slowChat,
+      },
+    );
+    const client = await ready();
+    client.utterance('long', 500);
+    expect(await client.next('response_end')).toMatchObject({ reason: 'completed' });
+    // Termín obnovy (150 ms) prošel během výměny: spojení se obnoví hned po jejím konci.
+    expect(await client.waitClose()).toBe(CLOSE_CODES.renew);
+  });
+
+  it('counts the quiet period from the end of the last exchange', async () => {
+    await setup({ connection: { idleDisconnectMs: 250, maxConnectionMs: 0 } });
+    const client = await ready();
+    await delay(150);
+    client.utterance('keep', 500);
+    expect(await client.next('response_end')).toMatchObject({ reason: 'completed' });
+    const endedAt = Date.now();
+    expect(await client.waitClose()).toBe(CLOSE_CODES.standby);
+    expect(Date.now() - endedAt).toBeGreaterThanOrEqual(200);
   });
 
   it('closes sessions with 1001 when the server shuts down', async () => {

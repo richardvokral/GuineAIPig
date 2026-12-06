@@ -169,6 +169,9 @@ export function Simulator() {
           {retryIn !== undefined && snapshot.connection === 'reconnecting' && (
             <span className="muted">další pokus za {retryIn} s</span>
           )}
+          {snapshot.connection === 'standby' && (
+            <span className="muted">úsporný režim, připojí se při aktivaci</span>
+          )}
         </div>
         <dl className="facts">
           <dt>Automat</dt>

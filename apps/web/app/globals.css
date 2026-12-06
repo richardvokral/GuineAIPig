@@ -244,6 +244,11 @@ main {
   color: var(--warn);
 }
 
+.pill-standby {
+  background: #e8eef8;
+  color: #3d5a80;
+}
+
 .pill-failed {
   background: #fbe1de;
   color: var(--err);

@@ -104,6 +104,37 @@ test('a backend outage does not block the guinea pig', async ({ page }) => {
   await expect(page.locator('.exchange')).toHaveCount(0);
 });
 
+test('standby: the backend closes an idle connection, activation reconnects', async ({ page }) => {
+  // SIMULACE úsporného režimu: první spojení po `welcome` zavře „backend“ kódem 4005.
+  let first = true;
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer();
+    if (!first) return;
+    first = false;
+    server.onMessage((message) => {
+      ws.send(message);
+      if (typeof message === 'string' && message.includes('"type":"welcome"')) {
+        setTimeout(() => {
+          void ws.close({ code: 4005, reason: 'idle' });
+          void server.close();
+        }, 300);
+      }
+    });
+  });
+  await connect(page);
+  await expect(page.getByTestId('connection')).toHaveText('standby');
+  await expect(page.getByTestId('device-state')).toHaveText('idle, standby');
+  await expect(page.getByTestId('pig-state')).toHaveText('Čeká');
+  await expect(page.getByTestId('log')).not.toContainText('Lokální zvuk „offline“');
+
+  await page.getByTestId('wake-word').click();
+  await expect(page.getByTestId('connection')).toHaveText('connected');
+  await expect(page.getByText('Mikrofon je aktivní')).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.getByTestId('device-button').click();
+  await expect(page.locator('.exchange').first()).toHaveClass(/result-completed/);
+});
+
 test('simulated connection loss reconnects automatically', async ({ page }) => {
   await connect(page);
   await page.getByTestId('simulate-loss').click();

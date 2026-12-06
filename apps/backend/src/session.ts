@@ -22,6 +22,7 @@ import {
   type ServerMessage,
 } from '@guineaipig/protocol';
 import { detectCommand } from './commands.js';
+import type { ConnectionPolicy } from './config.js';
 import type { ConversationStore } from './history.js';
 import type { UsageStats } from './stats.js';
 import type { DailyBudget, RateLimiter } from './limits.js';
@@ -47,6 +48,8 @@ export interface SessionDeps {
   logTranscripts: boolean;
   /** Přehled spotřeby pro `/status`; bez něj se nic nepočítá. */
   stats?: UsageStats;
+  /** Úsporný režim a obnova spojení; bez něj vypnuto. */
+  connection?: ConnectionPolicy;
   now?: () => number;
 }
 
@@ -81,6 +84,9 @@ export class Session {
   private pingSeq = 0;
   private helloTimer: ReturnType<typeof setTimeout> | undefined;
   private pingTimer: ReturnType<typeof setInterval> | undefined;
+  private policyTimer: ReturnType<typeof setTimeout> | undefined;
+  private readyAt = 0;
+  private lastExchangeEndAt = 0;
   private readonly now: () => number;
 
   constructor(
@@ -119,6 +125,7 @@ export class Session {
     this.phase = 'closed';
     clearTimeout(this.helloTimer);
     clearInterval(this.pingTimer);
+    clearTimeout(this.policyTimer);
     if (this.exchange) {
       const ex = this.exchange;
       ex.ended = true;
@@ -228,6 +235,8 @@ export class Session {
       limits: { ...this.deps.limits },
     });
     this.pingTimer = setInterval(() => this.keepAlive(), this.deps.limits.pingIntervalMs);
+    this.readyAt = this.lastExchangeEndAt = this.now();
+    this.schedulePolicy();
     this.deps.stats?.clientConnected(hello.client.id, hello.client.kind, hello.client.version);
     this.log('info', 'session_ready', { clientVersion: hello.client.version });
   }
@@ -240,6 +249,36 @@ export class Session {
       return;
     }
     this.send({ type: 'ping', id: this.pingSeq++, t: this.now() });
+  }
+
+  /** Naplánuje kontrolu úsporného režimu / obnovy spojení na nejbližší termín. */
+  private schedulePolicy(): void {
+    clearTimeout(this.policyTimer);
+    const { idleDisconnectMs = 0, maxConnectionMs = 0 } = this.deps.connection ?? {};
+    const deadlines: number[] = [];
+    if (idleDisconnectMs > 0) deadlines.push(this.lastExchangeEndAt + idleDisconnectMs);
+    if (maxConnectionMs > 0) deadlines.push(this.readyAt + maxConnectionMs);
+    if (deadlines.length === 0) return;
+    const wait = Math.max(0, Math.min(...deadlines) - this.now());
+    this.policyTimer = setTimeout(() => this.checkPolicy(), wait);
+  }
+
+  /** Zavírá jen mezi výměnami; konec výměny kontrolu naplánuje znovu. */
+  private checkPolicy(): void {
+    if (this.phase !== 'ready' || this.exchange) return;
+    const { idleDisconnectMs = 0, maxConnectionMs = 0 } = this.deps.connection ?? {};
+    const now = this.now();
+    if (idleDisconnectMs > 0 && now - this.lastExchangeEndAt >= idleDisconnectMs) {
+      this.log('info', 'idle_standby');
+      this.closeWith(CLOSE_CODES.standby, 'idle');
+      return;
+    }
+    if (maxConnectionMs > 0 && now - this.readyAt >= maxConnectionMs) {
+      this.log('info', 'connection_renew');
+      this.closeWith(CLOSE_CODES.renew, 'renew');
+      return;
+    }
+    this.schedulePolicy();
   }
 
   // ---------- výměna ----------
@@ -494,12 +533,14 @@ export class Session {
     clearTimeout(ex.timer);
     ex.abort.abort(new Error(`exchange ${reason}`));
     if (this.exchange === ex) this.exchange = undefined;
+    this.lastExchangeEndAt = this.now();
     this.send(
       metrics
         ? { type: 'response_end', exchangeId: ex.id, reason, metrics }
         : { type: 'response_end', exchangeId: ex.id, reason },
     );
     this.recordOutcome(ex, reason, metrics, errorCode);
+    if (!this.exchange) this.schedulePolicy();
   }
 
   private recordOutcome(

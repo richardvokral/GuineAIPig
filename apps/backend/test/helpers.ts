@@ -28,6 +28,7 @@ export function testConfig(overrides: Partial<Config> = {}, limits: Partial<Limi
     mockLatencyMs: 5,
     historyTtlMs: 60_000,
     historyMaxTurns: 10,
+    connection: { idleDisconnectMs: 0, maxConnectionMs: 0 },
     ...overrides,
   };
 }

@@ -7,6 +7,13 @@ const booleanFromEnv = z
   .optional()
   .transform((v) => v === 'true' || v === '1');
 
+/** Celé číslo v mezích; prázdná proměnná = nenastaveno (výchozí hodnota podle prostředí). */
+const optionalInt = (min: number, max: number) =>
+  z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.coerce.number().int().min(min).max(max).optional(),
+  );
+
 const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(0).max(65535).default(8787),
   HOST: z.string().default('0.0.0.0'),
@@ -45,9 +52,28 @@ const EnvSchema = z.object({
     .int()
     .positive()
     .default(DEFAULT_LIMITS.maxExchangesPerMinute),
+  IDLE_DISCONNECT_MS: optionalInt(0, 3_600_000),
+  MAX_CONNECTION_MS: optionalInt(0, 86_400_000),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   LOG_TRANSCRIPTS: booleanFromEnv,
   MOCK_LATENCY_MS: z.coerce.number().int().min(0).max(10_000).default(300),
+});
+
+/** Úsporný režim a obnova spojení (PROTOCOL.md 6, kódy 4005 a 4006). 0 = vypnuto. */
+export interface ConnectionPolicy {
+  /** Zavřít spojení, když tak dlouho neběží výměna (4005). */
+  idleDisconnectMs: number;
+  /** Obnovit spojení, když je otevřené tak dlouho (4006, mezi výměnami). */
+  maxConnectionMs: number;
+}
+
+/**
+ * Výchozí hodnoty na Vercelu: funkce smí běžet nejvýš 300 s a platí se za dobu otevřeného
+ * spojení (docs/DECISIONS.md). Jinde (Railway, lokálně) je obojí vypnuté.
+ */
+export const VERCEL_CONNECTION_POLICY: Readonly<ConnectionPolicy> = Object.freeze({
+  idleDisconnectMs: 120_000,
+  maxConnectionMs: 200_000,
 });
 
 export interface Config {
@@ -66,6 +92,7 @@ export interface Config {
   historyTtlMs: number;
   /** Maximální počet zpráv (uživatel + morče) v kontextu. */
   historyMaxTurns: number;
+  connection: ConnectionPolicy;
 }
 
 export class ConfigError extends Error {}
@@ -95,6 +122,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       throw new ConfigError('Deployed backend (RAILWAY_ENVIRONMENT_ID) requires ALLOWED_ORIGINS');
     }
   }
+  const onVercel = Boolean(env.VERCEL);
+  const connection: ConnectionPolicy = {
+    idleDisconnectMs:
+      e.IDLE_DISCONNECT_MS ?? (onVercel ? VERCEL_CONNECTION_POLICY.idleDisconnectMs : 0),
+    maxConnectionMs:
+      e.MAX_CONNECTION_MS ?? (onVercel ? VERCEL_CONNECTION_POLICY.maxConnectionMs : 0),
+  };
+  if (connection.idleDisconnectMs > 0 && connection.idleDisconnectMs < 10_000) {
+    throw new ConfigError('IDLE_DISCONNECT_MS must be 0 (off) or at least 10000');
+  }
+  if (connection.maxConnectionMs > 0 && connection.maxConnectionMs < 60_000) {
+    throw new ConfigError('MAX_CONNECTION_MS must be 0 (off) or at least 60000');
+  }
   if (e.AI_MODE === 'live') {
     throw new ConfigError(
       'AI_MODE=live is not implemented yet: AI providers are waiting for a decision (docs/STATUS.md)',
@@ -118,5 +158,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     mockLatencyMs: e.MOCK_LATENCY_MS,
     historyTtlMs: 5 * 60_000,
     historyMaxTurns: 10,
+    connection,
   };
 }

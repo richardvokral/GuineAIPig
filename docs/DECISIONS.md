@@ -2,6 +2,18 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 6. 12. 2026 — Úsporný režim spojení (kvůli Vercelu)
+
+Richard zvolil pro start Vercel a ElevenLabs; Railway zůstává jako alternativa.
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Spojení na vyžádání: backend zavře nečinné spojení kódem 4005, klient se připojí až při další aktivaci | Na Vercelu (Fluid compute) se platí za celou dobu otevřeného spojení (Provisioned Memory, Hobby 360 GB-h/měsíc). Jedna karta otevřená celý den by limit Hobby týmu vyčerpala a Vercel by pozastavil všechna jeho nasazení. |
+| Obnova spojení kódem 4006 mezi výměnami, klient se hned připojí znovu | Funkce na Vercelu Hobby smí běžet nejvýš 300 s; obnova po 200 s nechá rezervu na rozběhnutou výměnu. |
+| Výchozí `IDLE_DISCONNECT_MS=120000`, `MAX_CONNECTION_MS=200000` jen při `VERCEL`, jinde vypnuto | Railway a lokální běh limit délky spojení nemají; budoucí zařízení tam může držet spojení stále. |
+| Nový stav sítě `standby` v automatu zařízení; připojování po zapnutí, ze standby a obnova nejsou výpadek | Aktivace ve standby hraje signál `listening` během připojování a poslech začne až po `welcome`; signál offline zazní jen při skutečném selhání. Hlídač `connecting` (`helloTimeoutMs` + 5 s). |
+| Protokol 1.3.0 (na drátě dál verze 1) | Nové kódy zavření jsou zpětně slučitelné: starší klient se po 4005/4006 jen znovu připojí s backoffem. |
+
 ## 6. 12. 2026 — Fáze 2: příkazy a stavový automat
 
 | Rozhodnutí | Důvod |

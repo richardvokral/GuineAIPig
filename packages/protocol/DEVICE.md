@@ -15,7 +15,7 @@ Platí pro webový simulátor i budoucí firmware (PRD 4, fáze 2 a 3). Protokol
 | Pole | Hodnoty | Význam |
 | --- | --- | --- |
 | `power` | `off`, `on` | Zařízení vypnuté / zapnuté. Vypnuté ignoruje vše kromě `power_on`. |
-| `network` | `offline`, `online` | Má platné spojení s backendem (po `welcome`). |
+| `network` | `offline`, `standby`, `online` | `online`: spojení navázané (po `welcome`). `standby`: spojení teď není, ale backend je dostupný na vyžádání (úsporný režim, připojování). `offline`: backend nedostupný. |
 | `activity` | viz níže | Co morče právě dělá. |
 | `trigger` | `button`, `wake_word`, `ptt` | Čím začala běžící výměna. |
 | `simulated` | bool | Aktivace byla simulovaná (wake-up slovo v simulátoru). |
@@ -28,7 +28,7 @@ Aktivity:
 | `activity` | Morče | Poznámka |
 | --- | --- | --- |
 | `idle` | čeká | Jediný stav, kde se reaguje na wake-up slovo. |
-| `activating` | poslouchá | Hraje signál `listening`; mikrofon se zapne až po něm. |
+| `activating` | poslouchá | Hraje signál `listening`; mikrofon se zapne, až signál dohraje a spojení je navázané. |
 | `listening` | poslouchá | Mikrofon je zapnutý a audio jde na backend. |
 | `processing` | zpracovává | Čeká na odpověď backendu. |
 | `responding` | mluví | Hraje odpověď nebo lokální zvuk z příkazu. |
@@ -36,15 +36,16 @@ Aktivity:
 
 Uživatelské rozhraní simulátoru odvozuje stav morčete takto: vypnuto (`power: off`),
 poslouchá (`activating`, `listening`), zpracovává (`processing`), mluví (`responding`),
-v `reacting` podle zvuku chyba (`error`), offline (`offline`), jinak mluví; offline (`idle` bez
-sítě), čeká (`idle` se sítí). Chybu ukazuje ještě krátce po zvuku `error`.
+v `reacting` podle zvuku chyba (`error`), offline (`offline`), jinak mluví; offline (`idle`
+s `network: offline`), čeká (`idle` online nebo ve `standby`). Chybu ukazuje ještě krátce po
+zvuku `error`.
 
 ## 2. Události (vstupy)
 
 | Událost | Kdo ji hlásí |
 | --- | --- |
 | `power_on`, `power_off` | Zapnutí / vypnutí. |
-| `network_up`, `network_down` | Klient protokolu: `welcome` přijato / spojení ztraceno. |
+| `network_up`, `network_standby`, `network_down` | Klient protokolu, podle tabulky níže. |
 | `wake_word` (`simulated?`) | Detektor wake-up slova (v simulátoru tlačítko SIMULACE). |
 | `button` | Krátký stisk tlačítka na zařízení. |
 | `ptt_down`, `ptt_up` | Jen simulátor: push-to-talk (mezerník, tlačítko Mluvit). |
@@ -59,11 +60,24 @@ sítě), čeká (`idle` se sítí). Chybu ukazuje ještě krátce po zvuku `erro
 | `response_end` (`reason`) | Backend poslal `response_end`. |
 | `watchdog` | Vypršel hlídací časovač (oddíl 4). |
 
+Síťové události ze stavu klienta protokolu (`packages/client`, funkce `networkEvent`):
+
+| Nový stav klienta | Předchozí stav / detail | Událost |
+| --- | --- | --- |
+| `connected` (po `welcome`) | | `network_up` |
+| `standby` (backend zavřel s 4005) | | `network_standby` |
+| `connecting` | `disconnected`, `standby` nebo detail `renew` (po 4006) | `network_standby` |
+| `connecting` | jiný (pokus po výpadku) | `network_down` |
+| `reconnecting`, `failed`, `disconnected` | | `network_down` |
+
+Připojování po zapnutí, z úsporného režimu a obnova spojení tedy nejsou výpadek; výpadek je až
+neúspěšný pokus (`reconnecting`) nebo odmítnutí (`failed`).
+
 ## 3. Akce (výstupy)
 
 | Akce | Co má prostředí udělat |
 | --- | --- |
-| `connect`, `disconnect` | Připojit se k backendu (s reconnectem) / odpojit se. |
+| `connect`, `disconnect` | Připojit se k backendu (s reconnectem; když se už připojuje, nic) / odpojit se. |
 | `play_sound` (`sound`) | Přehrát lokální zvuk (`PROTOCOL.md` 4.4). |
 | `play_random_sound` (`from: offline_reaction`) | Přehrát náhodný zvuk z `squeak`, `squeak_long`, `purr`. |
 | `stop_playback` | Okamžitě umlčet reproduktor a zahodit frontu. |
@@ -80,11 +94,12 @@ Klient nesmí zůstat viset, když backend přestane odpovídat a spojení přit
 
 | `stage` | Doba | Po vypršení |
 | --- | --- | --- |
+| `connecting` | `helloTimeoutMs` + 5 s | Morče je offline: ukončení¹, zvuk `offline`. |
 | `listening` | `maxUtteranceMs` + 1 s | Jako `max_length`. |
 | `processing` | `processingTimeoutMs` + 5 s | `cancel` (`client_error`), zvuk `error`. |
 | `responding` | `maxResponseMs` + `processingTimeoutMs` | `cancel` (`client_error`), zvuk `error`. |
 
-Limity jsou z `welcome.limits`.
+Limity jsou z `welcome.limits` (před prvním `welcome` výchozí hodnoty z `DEFAULT_LIMITS`).
 
 ## 5. Přechody
 
@@ -94,14 +109,26 @@ Nevyjmenovaná kombinace stavu a události nic nemění a nemá akce.
 | --- | --- | --- | --- | --- |
 | (vypnuto) | `power_on` | | `idle`, offline | `connect` |
 | jakákoli | `power_off` | | vypnuto | ukončení¹, `disconnect` |
-| jakákoli | `network_up` | | beze změny, online | |
+| jakákoli kromě `activating` | `network_up` | | beze změny, online | |
+| `activating` | `network_up` | signál dohrál | `listening`, online | `start_capture`, `send_audio_start`, `arm_watchdog listening` |
+| `activating` | `network_up` | hraje | beze změny, online | |
+| `idle`, `reacting` | `network_standby` | nebyla `standby` | beze změny, standby | |
+| `activating` | `network_standby` | nebyla `standby` | beze změny, standby | `connect`, `arm_watchdog connecting` |
+| `listening`, `processing` | `network_standby` | nebyla `standby` | `reacting`, standby | ukončení¹, `play_sound offline` |
+| `responding` | `network_standby` | `serverDone` | beze změny, standby | |
+| `responding` | `network_standby` | ne `serverDone` | `reacting`, standby | ukončení¹, `play_sound offline` |
 | jakákoli | `network_down` | byla online | `reacting`, offline | ukončení¹, `play_sound offline` |
+| `activating` | `network_down` | byla standby | `reacting`, offline | ukončení¹, `play_sound offline` |
+| jiná | `network_down` | byla standby | beze změny, offline | |
 | `idle` | `wake_word` | online | `activating` | `play_sound listening` |
+| `idle` | `wake_word`, `button`, `ptt_down` | standby | `activating` | `connect`, `play_sound listening`, `arm_watchdog connecting` |
 | `idle` | `wake_word` | offline | `reacting` | `play_random_sound offline_reaction` |
 | `idle` | `button`, `ptt_down` | online | `activating` | `play_sound listening` |
 | `idle` | `button`, `ptt_down` | offline | `reacting` | `play_sound offline` |
-| `activating` | `playback_done` | | `listening` | `start_capture`, `send_audio_start`, `arm_watchdog listening` |
-| `activating` | `button`, `stop`, `ptt_up`² | | `idle` | `stop_playback` |
+| `activating` | `playback_done` | online | `listening` | `start_capture`, `send_audio_start`, `arm_watchdog listening` |
+| `activating` | `playback_done` | standby | beze změny | (čeká na `network_up`) |
+| `activating` | `watchdog` | | `reacting`, offline | ukončení¹, `play_sound offline` |
+| `activating` | `button`, `stop`, `ptt_up`² | | `idle` | ukončení¹ |
 | `reacting` | `button`, `stop` | | `idle` | `stop_playback` |
 | `listening` | `silence` | `autoEnd` | `processing` | `stop_capture`, `send_audio_end silence`, `arm_watchdog processing` |
 | `listening` | `button`, `ptt_up`² | | `processing` | totéž s `released` |
@@ -120,8 +147,8 @@ Nevyjmenovaná kombinace stavu a události nic nemění a nemá akce.
 | `listening`, `processing`, `responding` | `stop` | | `idle` | `send_cancel user`, ukončení¹ |
 | `processing`, `responding` | `watchdog` | | `reacting` | `send_cancel client_error`, ukončení¹, `play_sound error` |
 
-¹ Ukončení = podle stavu `stop_capture` (při poslechu), `clear_watchdog` (při poslechu,
-zpracování a odpovědi) a `stop_playback` (když hraje), v tomto pořadí.
+¹ Ukončení = podle stavu `stop_capture` (při poslechu), `clear_watchdog` (při aktivaci,
+poslechu, zpracování a odpovědi) a `stop_playback` (když hraje), v tomto pořadí.
 ² `ptt_up` jen když výměnu začal `ptt_down`.
 
 ## 6. Zásady
@@ -131,5 +158,9 @@ zpracování a odpovědi) a `stop_playback` (když hraje), v tomto pořadí.
 - **Wake-up slovo se ignoruje mimo `idle`.** Dokud nefunguje AEC, morče nesmí spustit samo sebe
   vlastním zvukem a přerušení řečí není (fáze 5).
 - **Tlačítko vždy funguje:** začne poslech, ukončí promluvu, nebo zastaví odpověď.
+- **Spojení na vyžádání:** backend smí nečinné spojení zavřít (4005, `PROTOCOL.md` 6) a klient
+  se připojí až při další aktivaci. Signál `listening` hraje během připojování, takže čekání
+  na spojení je schované v něm. Když se spojení nenaváže do `helloTimeoutMs` + 5 s, morče je
+  offline. Obnova spojení (4006) přijde jen mezi výměnami a klient se připojí hned.
 - Zprávy backendu k výměně, která už skončila (např. `response_end cancelled` po místním
   zrušení), se ignorují.

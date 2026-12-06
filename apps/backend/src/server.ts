@@ -107,6 +107,7 @@ export async function startServer({
       authRequired: config.tokenSecret !== undefined,
       limits: { ...config.limits },
       dailyExchangeLimit: config.dailyExchangeLimit,
+      connection: { ...config.connection },
       ...stats.snapshot(dailyBudget.usedToday),
     };
     sendJson(res, 200, body);
@@ -171,6 +172,7 @@ export async function startServer({
       logger,
       logTranscripts: config.logTranscripts,
       stats,
+      connection: config.connection,
     });
     sessions.add(session);
     ws.on('message', (data, isBinary) => session.handleMessage(toBytes(data), isBinary));

@@ -1,7 +1,7 @@
 # Stav projektu
 
 **Poslední aktualizace:** 6. 12. 2026  
-**Aktuální fáze:** 2 — Odolnost a offline logika (hotovo v simulátoru, mock). Fáze 1 hotová v kódu kromě skutečné AI a nasazení; objednávka hardwaru čeká na Richarda.
+**Aktuální fáze:** 3 — Firmware v cloudu (rozpracováno). Fáze 2 hotová v simulátoru (mock). Fáze 1 hotová v kódu kromě skutečné AI a nasazení; objednávka hardwaru čeká na Richarda.
 
 ## Hotovo
 
@@ -63,6 +63,12 @@
     který si web podepíše sám (60 s) stejným `SESSION_TOKEN_SECRET`; WebSocket ho odmítne.
     `/admin` to celé zobrazuje.
   - Nastavení simulátoru v prohlížeči: hlasitost, ticho pro konec promluvy, práh řeči.
+  - Úsporný režim spojení (příprava na Vercel, protokol 1.3.0): backend zavře nečinné spojení
+    kódem 4005 (`IDLE_DISCONNECT_MS`) a dlouhé spojení mezi výměnami obnoví kódem 4006
+    (`MAX_CONNECTION_MS`); na Vercelu ve výchozím stavu 120 s a 200 s, jinde vypnuto. Automat
+    zařízení má stav sítě `standby`: aktivace se připojí, signál hraje během připojování
+    a poslech začne až po `welcome`; když spojení nepřijde včas, morče je offline. Nový scénář
+    `fixtures/device/standby.json`, `/admin` ukazuje nastavení, simulátor stav „standby“.
 
 **Podmínka dokončení fáze 2 (PRD 6) je splněná v simulátoru (mock):** „Pískej“ online vrátí
 `play_local_sound` a zahraje se lokální zvuk; bez sítě wake-up slovo přehraje lokální zvuk;
@@ -82,8 +88,11 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
 
 ## Skutečně otestováno
 
-- Automatické testy (lokálně v cloudovém prostředí, 6. 12. 2026): protokol 85, klient 29
-  (včetně 7 scénářů automatu), backend 90, web 44, integrace 6, e2e v Chromiu 10. E2e nově:
+- Automatické testy (lokálně v cloudovém prostředí, 6. 12. 2026): protokol 85, klient 35
+  (včetně 8 scénářů automatu), backend 94, web 44, integrace 7, e2e v Chromiu 11. Nově úsporný
+  režim: backend zavře nečinné spojení (4005) a obnoví dlouhé (4006) až po konci výměny,
+  klient se po 4005 připojí až na `connect()`, po 4006 hned; e2e: po 4005 wake-up slovo spojení
+  obnoví a výměna proběhne. E2e dříve:
   wake-up slovo online (výměna označená SIMULACE), příkaz „Pískej!“ → lokální zvuk, vypnutá síť
   → wake-up slovo přehraje lokální zvuk, výpadek serveru (každé WebSocket spojení hned spadne)
   → morče reaguje lokálně a nezasekne se, `/admin` ukazuje spotřebu a připojený simulátor,
@@ -109,17 +118,16 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
 | Zkouška mikrofonu, reproduktoru a AEC | Hardware není objednaný ani doručený |
 | České wake-up slovo na zařízení | Hardware; natrénovaný model |
 | Skutečná AI konverzace (`AI_MODE=live`) | Richard zvolil OpenAI; chybí implementace (další krok) a API klíč s limitem útraty |
-| Nasazení (HTTPS preview, podmínka fáze 1) | Richard chce zkusit Vercel. Backend na Vercelu = změna stacku (WebSocket ve Functions, limit 300 s na spojení na Hobby): čeká na souhlas s návrhem; pak účet a tajemství |
+| Nasazení (HTTPS preview, podmínka fáze 1) | Richard souhlasil s Vercelem (backend i web). Chybí konfigurace backendu pro Vercel (další krok), pak účet a tajemství |
 
 ## Další krok
 
 1. Skutečné poskytovatele za rozhraními v `apps/backend/src/providers/`, vypnuté ve výchozím
-   stavu: OpenAI pro STT a LLM (Richardova volba), TTS podle rozhodnutí (OpenAI, nebo ElevenLabs).
+   stavu a volitelné proměnnými: ElevenLabs (TTS výchozí, STT) a OpenAI (STT, LLM, TTS).
    Testy s falešným `fetch`, bez klíčů. Živý test až s klíčem a limitem útraty.
-2. Richard: souhlas s nasazením backendu na Vercel (návrh v konverzaci), nebo zůstat u Railway.
-   Pak nasadit v režimu mock a ověřit simulátor se skutečným mikrofonem na HTTPS (podmínka
-   fáze 1).
-3. Fáze 3 (firmware) až s hardwarem.
+2. Backend na Vercelu vedle Railway (`api/ws`, `vercel.json`, pojistky nasazení), návod.
+3. Fáze 3: ESP-IDF projekt pro Atom, C++ jádro (protokol, automat) s hostovými testy nad
+   sdílenými scénáři, build v CI s flashovatelnými artefakty (rozpracováno).
 
 Úkol pro Richarda: objednat M5Stack Atom VoiceS3R (C126-ECHO).
 
@@ -134,3 +142,4 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
 | 6. 12. 2026 | Fáze 2: příkazy z přepisu („pískej“ → lokální zvuk), seznam lokálních zvuků v protokolu. |
 | 6. 12. 2026 | Fáze 2: stavový automat zařízení, lokální zvuky (CC0), simulátor řízený automatem s offline režimem. |
 | 6. 12. 2026 | Fáze 2: nastavitelné limity, `/status` se spotřebou a latencí, administrace, nastavení simulátoru. |
+| 6. 12. 2026 | Úsporný režim spojení (4005/4006, stav `standby` v automatu), protokol 1.3.0. |

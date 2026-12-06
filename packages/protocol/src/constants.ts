@@ -57,6 +57,10 @@ export const CLOSE_CODES = {
   unsupportedProtocol: 4002,
   helloTimeout: 4003,
   idleTimeout: 4004,
+  /** Backend ukončil nečinné spojení kvůli úspoře; klient se připojí až při další aktivaci. */
+  standby: 4005,
+  /** Spojení dosáhlo maximální délky (např. 300 s na Vercelu); klient se připojí hned znovu. */
+  renew: 4006,
 } as const;
 
 export type CloseCode = (typeof CLOSE_CODES)[keyof typeof CLOSE_CODES];
@@ -75,7 +79,11 @@ export function reconnectDelayMs(attempt: number, random: () => number = Math.ra
 
 /** Zavírací kódy, po kterých se klient nemá automaticky připojovat znovu. */
 export function shouldReconnectAfterClose(code: number): boolean {
-  return code !== CLOSE_CODES.normal && code !== CLOSE_CODES.unsupportedProtocol;
+  return (
+    code !== CLOSE_CODES.normal &&
+    code !== CLOSE_CODES.unsupportedProtocol &&
+    code !== CLOSE_CODES.standby
+  );
 }
 
 export function audioBytesToMs(bytes: number): number {

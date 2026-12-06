@@ -39,7 +39,7 @@
     },
     {
       "event": { "type": "stop" },
-      "actions": [{ "type": "stop_playback" }],
+      "actions": [{ "type": "clear_watchdog" }, { "type": "stop_playback" }],
       "state": { "activity": "idle" }
     },
     {

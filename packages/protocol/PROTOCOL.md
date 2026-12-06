@@ -205,6 +205,13 @@ Po fatální chybě backend zavře spojení.
 | 4002 | Nepodporovaná verze protokolu | ne |
 | 4003 | `hello` nepřišlo včas | ano |
 | 4004 | Spojení bez aktivity | ano |
+| 4005 | Úsporný režim: backend zavřel nečinné spojení (`IDLE_DISCONNECT_MS`) | ne sám; až při další aktivaci (tlačítko, wake-up slovo) |
+| 4006 | Obnova spojení: dosažena maximální délka spojení (`MAX_CONNECTION_MS`) | ano, hned a bez signálu offline |
+
+Backend zavírá kódy 4005 a 4006 jen mezi výměnami (žádná výměna neběží). Na Vercelu jsou obě
+pojistky zapnuté ve výchozím stavu (funkce smí běžet nejvýš 300 s a platí se za dobu, kdy je
+spojení otevřené); jinde jsou vypnuté, pokud je nenastavíš. Jak klient mapuje tyto stavy na
+události zařízení, popisuje `DEVICE.md` oddíl 2.
 
 ## 7. Autentizace
 
@@ -234,6 +241,10 @@ podpis  = base64url(HMAC-SHA256(SESSION_TOKEN_SECRET, "gp1." + payload))
   `min(30 s, 0,5 s × 2^pokus) × náhoda(0,5–1)`; po `welcome` se počítadlo pokusů nuluje.
 - Před každým novým připojením si simulátor vyžádá nový token.
 - Krátkodobý kontext konverzace drží backend podle `client.id` 5 minut, reconnect ho tedy neztratí.
+- Po 4005 (úsporný režim) se klient sám nepřipojuje; připojí se při další aktivaci a promluvu
+  začne až po `welcome`. Po 4006 se připojí hned (bez prodlevy z backoffu).
+- Na Vercelu může nové spojení skončit na jiné instanci; krátkodobý kontext a denní limit jsou
+  pak oddělené pro každou instanci.
 
 ## 9. HTTP rozhraní backendu
 

@@ -2,6 +2,7 @@ import {
   GuineaPigClient,
   INITIAL_DEVICE_STATE,
   deviceStep,
+  networkEvent,
   watchdogMs,
   type ActivationTrigger,
   type ConnectionState,
@@ -573,6 +574,7 @@ export class SimulatorController {
 
   private wire(client: GuineaPigClient): void {
     client.on('connection', ({ state, detail, retryInMs }) => {
+      const previous = this.snapshot.connection;
       this.update({
         connection: state,
         connectionDetail: detail,
@@ -583,7 +585,8 @@ export class SimulatorController {
         'sys',
         `Spojení: ${state}${detail ? ` (${detail})` : ''}${retryInMs !== undefined ? `, další pokus za ${retryInMs} ms` : ''}`,
       );
-      this.dispatch({ type: state === 'connected' ? 'network_up' : 'network_down' });
+      // Připojování po zapnutí, z úsporného režimu a obnova spojení nejsou výpadek (DEVICE.md 2).
+      this.dispatch({ type: networkEvent(previous, state, detail) });
     });
     client.on('welcome', (welcome) => {
       this.update({

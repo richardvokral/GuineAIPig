@@ -128,11 +128,24 @@ function Usage({ status }: { status: BackendStatus }) {
           <dd>{limits.maxExchangesPerMinute} na klienta</dd>
           <dt>Výměn za den</dt>
           <dd>{status.dailyExchangeLimit} celkem</dd>
+          <dt>Úsporný režim</dt>
+          <dd>
+            {status.connection.idleDisconnectMs > 0
+              ? `odpojit po ${s(status.connection.idleDisconnectMs)} bez výměny`
+              : 'vypnutý'}
+          </dd>
+          <dt>Obnova spojení</dt>
+          <dd>
+            {status.connection.maxConnectionMs > 0
+              ? `po ${s(status.connection.maxConnectionMs)}`
+              : 'vypnutá'}
+          </dd>
         </dl>
         <p className="muted">
           Mění se proměnnými prostředí backendu: <code>MAX_UTTERANCE_MS</code>,{' '}
           <code>MAX_RESPONSE_MS</code>, <code>MAX_EXCHANGES_PER_MINUTE</code>,{' '}
-          <code>DAILY_EXCHANGE_LIMIT</code>.
+          <code>DAILY_EXCHANGE_LIMIT</code>, <code>IDLE_DISCONNECT_MS</code>,{' '}
+          <code>MAX_CONNECTION_MS</code>.
         </p>
       </section>
       <section className="card">

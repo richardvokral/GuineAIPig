@@ -41,6 +41,8 @@ export interface BackendStatus {
   authRequired: boolean;
   limits: Limits;
   dailyExchangeLimit: number;
+  /** Úsporný režim (4005) a obnova spojení (4006) v ms; 0 = vypnuto (PROTOCOL.md 6). */
+  connection: { idleDisconnectMs: number; maxConnectionMs: number };
   /** Spotřeba za aktuální den (UTC). Jen v paměti, restart ji vynuluje. */
   today: {
     date: string;

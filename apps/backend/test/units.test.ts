@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig } from '../src/config.js';
+import { ConfigError, loadConfig, VERCEL_CONNECTION_POLICY } from '../src/config.js';
 import { LATENCY_SAMPLE, percentile, UsageStats } from '../src/stats.js';
 import { ConversationStore } from '../src/history.js';
 import { DailyBudget, RateLimiter } from '../src/limits.js';
@@ -72,6 +72,20 @@ describe('loadConfig', () => {
     expect(config.limits).toMatchObject({ maxUtteranceMs: 10_000, maxResponseMs: 20_000 });
     expect(() => loadConfig({ MAX_UTTERANCE_MS: '120000' })).toThrow(ConfigError);
     expect(() => loadConfig({ MAX_RESPONSE_MS: '1000' })).toThrow(ConfigError);
+  });
+
+  it('turns standby and renewal on by default only on Vercel', () => {
+    expect(loadConfig({}).connection).toEqual({ idleDisconnectMs: 0, maxConnectionMs: 0 });
+    expect(loadConfig({ VERCEL: '1' }).connection).toEqual(VERCEL_CONNECTION_POLICY);
+    expect(
+      loadConfig({ VERCEL: '1', IDLE_DISCONNECT_MS: '0', MAX_CONNECTION_MS: '240000' }).connection,
+    ).toEqual({ idleDisconnectMs: 0, maxConnectionMs: 240_000 });
+    expect(loadConfig({ IDLE_DISCONNECT_MS: '60000' }).connection.idleDisconnectMs).toBe(60_000);
+    expect(loadConfig({ VERCEL: '1', IDLE_DISCONNECT_MS: '' }).connection).toEqual(
+      VERCEL_CONNECTION_POLICY,
+    );
+    expect(() => loadConfig({ IDLE_DISCONNECT_MS: '500' })).toThrow(ConfigError);
+    expect(() => loadConfig({ MAX_CONNECTION_MS: '1000' })).toThrow(ConfigError);
   });
 
   it('treats an empty secret as unset', () => {

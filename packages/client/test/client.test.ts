@@ -6,7 +6,12 @@ import {
   type ClientMessage,
   type ServerMessage,
 } from '@guineaipig/protocol';
-import { GuineaPigClient, type ClientEvents, type WebSocketLike } from '../src/index.js';
+import {
+  GuineaPigClient,
+  RENEW_DETAIL,
+  type ClientEvents,
+  type WebSocketLike,
+} from '../src/index.js';
 
 /** Falešný WebSocket ovládaný testem. */
 class FakeSocket implements WebSocketLike {
@@ -199,6 +204,59 @@ describe('connection', () => {
     const socket = await connected(client);
     socket.drop(CLOSE_CODES.unsupportedProtocol);
     expect(client.connection).toBe('failed');
+  });
+
+  it('goes to standby after 4005 and reconnects only on connect()', async () => {
+    const client = makeClient();
+    const states = record(client, 'connection');
+    const socket = await connected(client);
+    socket.drop(CLOSE_CODES.standby);
+    expect(client.connection).toBe('standby');
+    expect(states.at(-1)).toMatchObject({ state: 'standby' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sockets).toHaveLength(1);
+    client.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(2);
+    sockets[1]!.open();
+    expect(sockets[1]!.json()[0]).toMatchObject({ type: 'hello', token: 'token-2' });
+    sockets[1]!.receive(welcome());
+    expect(client.connection).toBe('connected');
+  });
+
+  it('renews the connection right away after 4006', async () => {
+    const client = makeClient();
+    const states = record(client, 'connection');
+    const socket = await connected(client);
+    socket.drop(CLOSE_CODES.renew);
+    expect(states.at(-1)).toMatchObject({ state: 'connecting', detail: RENEW_DETAIL });
+    expect(states.map((e) => e.state)).not.toContain('reconnecting');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(2);
+  });
+
+  it('connect() while connecting does not open a second socket', async () => {
+    let release: (token: string) => void = () => {};
+    const client = makeClient(() => new Promise((resolve) => (release = resolve)));
+    client.connect();
+    client.connect();
+    release('t');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(1);
+    client.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(1);
+  });
+
+  it('a stale connection attempt is dropped after disconnect and connect', async () => {
+    const releases: Array<(token: string) => void> = [];
+    const client = makeClient(() => new Promise((resolve) => releases.push(resolve)));
+    client.connect();
+    client.disconnect();
+    client.connect();
+    releases.forEach((release) => release('t'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(1);
   });
 
   it('disconnect stops reconnecting', async () => {
