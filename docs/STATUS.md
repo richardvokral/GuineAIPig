@@ -1,7 +1,7 @@
 # Stav projektu
 
 **Poslední aktualizace:** 6. 12. 2026  
-**Aktuální fáze:** 3 — Firmware v cloudu **hotová** (CI build a artefakty, firmware neběžel na desce). Fáze 2 hotová v simulátoru (mock). Fáze 1 hotová v kódu; nasazení a živý test AI čekají na Richarda (účty, klíče). Fáze 4+ potřebují desku.
+**Aktuální fáze:** 3 — Firmware v cloudu **hotová** (CI build a artefakty, firmware neběžel na desce). Fáze 2 hotová v simulátoru. **Fáze 1 hotová:** nasazeno na Vercelu, simulátor se skutečným mikrofonem a skutečnou AI (`AI_MODE=live`) funguje (ověřil Richard). Fáze 4+ potřebují desku; wake-up model zatím není natrénovaný.
 
 ## Hotovo
 
@@ -17,7 +17,7 @@
     ping/pong, kontrola Originu, autentizace tokenem, krátkodobý kontext podle `client.id`.
   - GitHub Actions `.github/workflows/ci.yml`: lint, formát, typová kontrola, testy, build.
   - `.env.example` bez hodnot (backend i web).
-- **Fáze 1 (rozpracováno):**
+- **Fáze 1 (hotovo, nasazeno na Vercelu):**
   - `packages/client`: klient protokolu pro prohlížeč i Node.js (reconnect s backoffem, nový token
     před každým připojením, ping hned po `welcome` a pak periodicky, pong timeout, zrušení výměny,
     zahazování audia zrušené výměny, automatické ukončení na `maxUtteranceMs`).
@@ -30,7 +30,7 @@
   - Mock integrační test celé cesty `tests/integration` (WAV → klient → backend → audio odpovědi,
     zrušení, reconnect po restartu backendu, neplatný token) a e2e test simulátoru v Chromiu
     s falešným mikrofonem (`apps/web/e2e`). Oba v CI.
-  - Příprava nasazení (**nenasazeno**): Railway přes `.railway/railway.ts` (služba `backend`,
+  - Příprava nasazení (Vercel nasazený Richardem, Railway nenasazeno): Railway přes `.railway/railway.ts` (služba `backend`,
     region Amsterdam, healthcheck `/healthz`), Vercel přes `apps/web/vercel.json` (Root Directory
     `apps/web`, Node 22). Návod `docs/DEPLOYMENT.md`. Pojistky: backend na Railway nenaběhne bez
     `SESSION_TOKEN_SECRET` a `ALLOWED_ORIGINS`; web na Vercelu bez `WEB_ACCESS_PASSWORD` vrací 503.
@@ -85,7 +85,7 @@
   Firmware: stejný automat a detektor řeči podle hlasitosti v C++ jádře (konec promluvy po
   tichu teď funguje i na desce), Kconfig `GUINEAPIG_FOLLOW_UP_MS`, `GUINEAPIG_SILENCE_MS`,
   `GUINEAPIG_SPEECH_THRESHOLD_PERMILLE`; prahy s mikrofonem Atomu neověřené.
-- **Backend na Vercelu (připraveno, nenasazeno):** `apps/backend/api/ws.js` + `vercel.json`
+- **Backend na Vercelu (nasazeno, Richard):** `apps/backend/api/ws.js` + `vercel.json`
   (region `fra1`, 300 s, přepisy `/ws`, `/healthz`, `/status`), pojistka podle `VERCEL_ENV`.
   Railway zůstává jako alternativa. Návod `docs/DEPLOYMENT.md` je nově Vercel-first
   s ElevenLabs a OpenAI.
@@ -111,19 +111,21 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 
 ## Jen mock / simulace
 
-- **Celý backend běží jen v režimu `mock`.** Simulátor to ukazuje žlutým pruhem „MOCK režim“.
+- **Režim `mock`** (lokálně, v testech a CI): simulátor to ukazuje žlutým pruhem „MOCK režim“.
   Přepis je jedna z pěti předem daných vět podle délky nahrávky, odpověď je šablona se slovy
-  „Tohle je zkušební odpověď“, zvuk je syntetické pískání.
+  „Tohle je zkušební odpověď“, zvuk je syntetické pískání. Nasazení na Vercelu běží `live`.
 - V simulátoru jsou wake-up slovo, tlačítko zařízení, vypnutí sítě a výpadek spojení jen
   simulace (označené „SIMULACE“, v protokolu `simulated: true`). Wake-up slovo zatím nikdo
   nerozpoznává, je to tlačítko. Tlačítko „Příkaz Pískej!“ funguje jen s mock STT.
 - Lokální zvuky jsou syntetické (napodobují morče, nejsou to nahrávky).
-  `welcome.mode = "mock"` to oznamuje klientům. `AI_MODE=live` backend zatím odmítne spustit.
+  `welcome.mode` oznamuje klientům, jestli běží `mock` nebo `live`.
 
 ## Skutečně otestováno
 
-- Richard (6. 12. 2026, podle zprávy v chatu): simulátor se skutečným mikrofonem funguje,
-  wake-up slovo, promluva a odpověď morčete. Chyběla jen další otázka (doplněno, viz Hotovo).
+- **Richard (6. 12. 2026, podle zpráv v chatu): nasazeno na Vercelu (backend i web),
+  `AI_MODE=live`, skutečný mikrofon v prohlížeči.** Simulované wake-up slovo, promluva,
+  přepis, odpověď a hlas ElevenLabs (výchozí Jessica) fungují; po doplnění funguje i další
+  otázka. Podmínka fáze 1 (PRD 6) je tím splněná. Prohlížeč a měření latence nezapsané.
 - Automatické testy (lokálně v cloudovém prostředí, 6. 12. 2026): protokol 87, klient 36
   (včetně 9 scénářů automatu), backend 116, web 45, integrace 7, e2e v Chromiu 12 (nově
   konverzace: po odpovědi začne výměna „další otázka“, Stop ji ukončí). Nově úsporný
@@ -147,12 +149,13 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 - Simulátor v headless Chromiu s falešným mikrofonem (e2e výše) a snímky obrazovky simulátoru
   i administrace bez chyb v konzoli. Zvuk v headless prohlížeči nikdo neslyšel. **Se skutečným mikrofonem a reproduktorem zatím nikdo nezkoušel.**
 - Poskytovatelé AI jen proti falešnému `fetch` (tvar požadavků podle dokumentace, streamované
-  PCM přes liché hranice bloků, chyby HTTP, zrušení, celá výměna backendem). **Žádné skutečné
-  AI volání zatím neproběhlo;** čeština `gpt-transcribe` a hlas ElevenLabs nikdo neslyšel.
+  PCM přes liché hranice bloků, chyby HTTP, zrušení, celá výměna backendem). Skutečná AI
+  běží od 6. 12. 2026 na Vercelu (viz výše, ověřil Richard); OpenAI přepis
+  (`gpt-transcribe`) a TTS OpenAI nikdo nezkoušel.
 - Lokální `vercel build` backendu (Vercel CLI 68.6.0, bez účtu) prošel; zabalená funkce
   spuštěná lokálně jako `http.Server` obsloužila `/healthz`, `/status` a WebSocket
   `hello` → `welcome` a s `VERCEL_ENV=production` bez tajemství odmítla start. Na skutečném
-  Vercelu nic neběželo (přepisy cest a Fluid compute neověřené).
+  Vercelu to pak nasadil Richard a funguje (přepisy cest a WebSocket s Fluid compute).
 - Firmware: hostové testy lokálně 62/62 (1985 asercí, včetně konverzace a detektoru ticha;
   dříve 50/50); build ESP-IDF v6.1.1 v Dockeru
   (`espressif/idf:v6.1.1`) pro esp32s3 bez varování překladače, aplikace 1,2 MB (62 % oddílu
@@ -167,17 +170,14 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 | --- | --- |
 | Zkouška mikrofonu, reproduktoru a AEC | Hardware není objednaný ani doručený |
 | České wake-up slovo na zařízení | Hardware; natrénovaný model |
-| Skutečná AI konverzace (`AI_MODE=live`) | Implementace hotová; chybí klíče OpenAI a ElevenLabs s limitem útraty (hlas zatím výchozí Jessica) |
-| Nasazení (HTTPS preview, podmínka fáze 1) | Konfigurace hotová; Richard musí importovat dva projekty na Vercelu a nastavit proměnné (`docs/DEPLOYMENT.md` 4) |
 
 ## Další krok
 
-1. Živý test poskytovatelů, až Richard dodá klíče s limitem útraty.
-   **Do 31. 12. 2026** vytvořit vlastní hlas ve Voice Design a dát ho do `TTS_VOICE`;
+1. **Do 31. 12. 2026** vytvořit vlastní hlas ve Voice Design a dát ho do `TTS_VOICE`;
    výchozí hlas Jessica pak přestane fungovat.
-2. Richard hlásí, že simulátor se skutečným mikrofonem funguje. Doplnit, kde a v jakém režimu
-   běží (Vercel, mock nebo live), a podle toho odškrtnout podmínku fáze 1 a živý test AI.
-   Vyzkoušet konverzaci (další otázka, kviknutí bez řeči) a doladit čekání a práh řeči.
+2. Wake-up slovo (PRD 3.3, fáze 5): model microWakeWord pro „Hej morče“ ještě neexistuje.
+   Návrh postupu (trénink, vyhodnocení na PC, zkouška s mikrofonem bez desky) čeká na
+   Richardův souhlas.
 3. Fáze 4 (s deskou): nahrát artefakt z CI, inicializace kodeku ES8311, ověřit piny,
    tlačítko, mikrofon, reproduktor, Wi-Fi a spojení s backendem; provisioning Wi-Fi.
    Bez desky už další fáze nejde posunout dál (kromě živého testu AI a nasazení).
@@ -201,3 +201,4 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 | 6. 12. 2026 | Fáze 3: firmware ESP-IDF v6.1.1 pro Atom, C++ jádro s hostovými testy, build a artefakty v CI. |
 | 6. 12. 2026 | Dočasný výchozí hlas ElevenLabs (Jessica), `TTS_VOICE` do konce roku nepovinné. |
 | 6. 12. 2026 | Konverzace: další otázka po odpovědi, bez řeči krátké kviknutí; protokol 1.4.0. |
+| 6. 12. 2026 | Richard nasadil backend i web na Vercel s `AI_MODE=live`; fáze 1 ověřená se skutečným mikrofonem. |

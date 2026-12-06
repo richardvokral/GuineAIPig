@@ -1,9 +1,9 @@
 # Nasazení
 
-> **Stav:** připraveno, **nenasazeno**. Skutečné nasazení spouští Richard (nebo agent s jeho
-> výslovným souhlasem). Ověřeno jen lokálně: `vercel build` (Vercel CLI 68.6.0) backendu prošel
-> a zabalená funkce lokálně obsloužila `/healthz`, `/status` i WebSocket (`hello` → `welcome`).
-> Na skutečném Vercelu ani Railway zatím nic neběželo.
+> **Stav:** Richard 6. 12. 2026 nasadil backend i web na **Vercel** podle tohoto návodu
+> (`AI_MODE=live`, ElevenLabs + OpenAI) a simulátor se skutečným mikrofonem funguje.
+> Railway (oddíl 6) zatím nikdo nezkoušel. Nasazení spouští Richard (nebo agent s jeho
+> výslovným souhlasem).
 
 ## Přehled
 
