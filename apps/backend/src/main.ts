@@ -1,4 +1,4 @@
-import { ConfigError, loadConfig } from './config.js';
+import { ConfigError, loadConfig, temporaryVoiceWarning } from './config.js';
 import { createLogger } from './logger.js';
 import { createProviders } from './providers/index.js';
 import { startServer } from './server.js';
@@ -28,6 +28,8 @@ async function main(): Promise<void> {
       dailyExchangeLimit: config.dailyExchangeLimit,
     });
   }
+  const voiceNote = temporaryVoiceWarning(config);
+  if (voiceNote) logger.warn('tts_temporary_voice', { note: voiceNote });
   if (config.tokenSecret === undefined) {
     logger.warn('auth_disabled', {
       note: 'SESSION_TOKEN_SECRET není nastaven (povoleno jen v mocku)',

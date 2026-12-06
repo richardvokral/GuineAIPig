@@ -4,7 +4,7 @@
  * knihovna `ws` (vyžaduje Fluid compute). Spojení končí s maximální délkou běhu funkce,
  * proto jsou tu ve výchozím stavu úsporný režim a obnova spojení (config.ts).
  */
-import { loadConfig } from './config.js';
+import { loadConfig, temporaryVoiceWarning } from './config.js';
 import { createLogger } from './logger.js';
 import { createProviders } from './providers/index.js';
 import { createBackend } from './server.js';
@@ -18,5 +18,7 @@ logger.info('vercel_function_start', {
   idleDisconnectMs: config.connection.idleDisconnectMs,
   maxConnectionMs: config.connection.maxConnectionMs,
 });
+const voiceNote = temporaryVoiceWarning(config);
+if (voiceNote) logger.warn('tts_temporary_voice', { note: voiceNote });
 
 export default createBackend({ config, providers, logger }).http;

@@ -4,7 +4,13 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { AUDIO_FORMAT, CLOSE_CODES } from '@guineaipig/protocol';
-import { ConfigError, loadConfig, type Config } from '../src/config.js';
+import {
+  ConfigError,
+  DEFAULT_ELEVENLABS_VOICE,
+  loadConfig,
+  temporaryVoiceWarning,
+  type Config,
+} from '../src/config.js';
 import { ElevenLabsSpeechToText, ElevenLabsTextToSpeech } from '../src/providers/elevenlabs.js';
 import type { Fetch } from '../src/providers/http.js';
 import { createProviders } from '../src/providers/index.js';
@@ -399,17 +405,25 @@ describe('live configuration', () => {
     ]);
   });
 
-  it('requires the keys and the voice the chosen providers need', () => {
+  it('requires the keys the chosen providers need', () => {
     expect(() => loadConfig({ ...live, ELEVENLABS_API_KEY: 'e', TTS_VOICE: 'v' })).toThrow(
       /OPENAI_API_KEY/,
     );
     expect(() => loadConfig({ ...live, OPENAI_API_KEY: 'o', TTS_VOICE: 'v' })).toThrow(
       /ELEVENLABS_API_KEY/,
     );
-    expect(() => loadConfig({ ...live, OPENAI_API_KEY: 'o', ELEVENLABS_API_KEY: 'e' })).toThrow(
-      /TTS_VOICE/,
-    );
     expect(() => loadConfig({ AI_MODE: 'live', OPENAI_API_KEY: 'o' })).toThrow(ConfigError);
+  });
+
+  it('falls back to a temporary ElevenLabs voice and warns about it', () => {
+    const keys = { ...live, OPENAI_API_KEY: 'o', ELEVENLABS_API_KEY: 'e' };
+    const config = loadConfig({ ...keys, TTS_VOICE: '' });
+    expect(config.ai.tts.voice).toBe(DEFAULT_ELEVENLABS_VOICE);
+    expect(temporaryVoiceWarning(config)).toMatch(/31\. 12\. 2026/);
+    const own = loadConfig({ ...keys, TTS_VOICE: 'my-voice' });
+    expect(own.ai.tts.voice).toBe('my-voice');
+    expect(temporaryVoiceWarning(own)).toBeUndefined();
+    expect(temporaryVoiceWarning(loadConfig({}))).toBeUndefined();
   });
 
   it('can run on OpenAI only, with its default voice and chosen models', () => {

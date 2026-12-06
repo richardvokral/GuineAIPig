@@ -114,8 +114,17 @@ export const DEFAULT_MODELS = {
   tts: { elevenlabs: 'eleven_flash_v2_5', openai: 'gpt-4o-mini-tts' },
 } as const;
 
-/** Výchozí hlas OpenAI (doporučený v dokumentaci). ElevenLabs výchozí hlas nemá: TTS_VOICE. */
+/** Výchozí hlas OpenAI (doporučený v dokumentaci). */
 export const DEFAULT_OPENAI_VOICE = 'marin';
+
+/**
+ * Dočasný výchozí hlas ElevenLabs: „Jessica“ (premade). ElevenLabs výchozí hlasy vypíná
+ * 31. 12. 2026 a mají je jen účty založené před březnem 2026; trvalé řešení je vlastní hlas
+ * (Voice Design) v `TTS_VOICE` (docs/DEPLOYMENT.md).
+ */
+export const DEFAULT_ELEVENLABS_VOICE = 'cgSgspJ2msm6clMCkdW9';
+
+const DEFAULT_VOICES = { elevenlabs: DEFAULT_ELEVENLABS_VOICE, openai: DEFAULT_OPENAI_VOICE };
 
 export interface AiConfig {
   stt: { provider: SttProvider; model: string };
@@ -126,7 +135,7 @@ export interface AiConfig {
     reasoningEffort: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'omit';
     maxOutputTokens: number;
   };
-  tts: { provider: TtsProvider; model: string; voice: string | undefined; speed?: number };
+  tts: { provider: TtsProvider; model: string; voice: string; speed?: number };
   /** Nejdelší odpověď ve znacích (zobrazí se i přečte stejná). */
   replyMaxChars: number;
   persona: { name: string | undefined; personality: string | undefined };
@@ -207,7 +216,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     tts: {
       provider: e.TTS_PROVIDER,
       model: e.TTS_MODEL ?? DEFAULT_MODELS.tts[e.TTS_PROVIDER],
-      voice: e.TTS_VOICE ?? (e.TTS_PROVIDER === 'openai' ? DEFAULT_OPENAI_VOICE : undefined),
+      voice: e.TTS_VOICE ?? DEFAULT_VOICES[e.TTS_PROVIDER],
       ...(e.TTS_SPEED !== undefined ? { speed: e.TTS_SPEED } : {}),
     },
     replyMaxChars: e.REPLY_MAX_CHARS,
@@ -238,7 +247,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   };
 }
 
-/** Živý režim: vybraní poskytovatelé musí mít klíč a ElevenLabs hlas. */
+/** Živý režim: vybraní poskytovatelé musí mít klíč. */
 function checkLiveAi(ai: AiConfig): void {
   const used = new Set([ai.stt.provider, ai.llm.provider, ai.tts.provider]);
   if (used.has('openai') && !ai.keys.openai) {
@@ -247,9 +256,12 @@ function checkLiveAi(ai: AiConfig): void {
   if (used.has('elevenlabs') && !ai.keys.elevenlabs) {
     throw new ConfigError('AI_MODE=live with an ElevenLabs provider requires ELEVENLABS_API_KEY');
   }
-  if (ai.tts.provider === 'elevenlabs' && !ai.tts.voice) {
-    throw new ConfigError(
-      'TTS_PROVIDER=elevenlabs requires TTS_VOICE (voice ID; see docs/DEPLOYMENT.md)',
-    );
-  }
+}
+
+/** Text varování do logu, když živý režim mluví dočasným výchozím hlasem ElevenLabs. */
+export function temporaryVoiceWarning(config: Config): string | undefined {
+  const { tts } = config.ai;
+  if (config.mode !== 'live' || tts.provider !== 'elevenlabs') return undefined;
+  if (tts.voice !== DEFAULT_ELEVENLABS_VOICE) return undefined;
+  return 'TTS_VOICE není nastaven: dočasný hlas Jessica, ElevenLabs ho vypíná 31. 12. 2026';
 }

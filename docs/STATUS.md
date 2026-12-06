@@ -72,7 +72,8 @@
 - **Skutečná AI (připraveno, neověřeno naživo):** `AI_MODE=live` s poskytovateli podle
   proměnných: přepis ElevenLabs `scribe_v3` (výchozí) nebo OpenAI `gpt-transcribe`, odpovědi
   OpenAI `gpt-6-luna` (Responses API, bez ukládání), hlas ElevenLabs `eleven_flash_v2_5`
-  (výchozí, `TTS_VOICE` povinné) nebo OpenAI `gpt-4o-mini-tts`. Modely jdou změnit
+  (výchozí; bez `TTS_VOICE` dočasný hlas Jessica, který ElevenLabs vypíná 31. 12. 2026)
+  nebo OpenAI `gpt-4o-mini-tts`. Modely jdou změnit
   (`*_MODEL`). Systémový prompt s pevnými pravidly pro děti a volitelnou osobností
   (`PERSONA`, `PIG_NAME`), odpověď bez formátování a nejvýš `REPLY_MAX_CHARS` znaků. Bez
   klíčů backend v režimu live nenastartuje. `/admin` ukazuje použité modely.
@@ -114,7 +115,7 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 ## Skutečně otestováno
 
 - Automatické testy (lokálně v cloudovém prostředí, 6. 12. 2026): protokol 85, klient 35
-  (včetně 8 scénářů automatu), backend 115, web 44, integrace 7, e2e v Chromiu 11. Nově úsporný
+  (včetně 8 scénářů automatu), backend 116, web 44, integrace 7, e2e v Chromiu 11. Nově úsporný
   režim: backend zavře nečinné spojení (4005) a obnoví dlouhé (4006) až po konci výměny,
   klient se po 4005 připojí až na `connect()`, po 4006 hned; e2e: po 4005 wake-up slovo spojení
   obnoví a výměna proběhne. E2e dříve:
@@ -154,12 +155,14 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 | --- | --- |
 | Zkouška mikrofonu, reproduktoru a AEC | Hardware není objednaný ani doručený |
 | České wake-up slovo na zařízení | Hardware; natrénovaný model |
-| Skutečná AI konverzace (`AI_MODE=live`) | Implementace hotová; chybí klíče OpenAI a ElevenLabs s limitem útraty a ID hlasu ElevenLabs (Voice Design) |
+| Skutečná AI konverzace (`AI_MODE=live`) | Implementace hotová; chybí klíče OpenAI a ElevenLabs s limitem útraty (hlas zatím výchozí Jessica) |
 | Nasazení (HTTPS preview, podmínka fáze 1) | Konfigurace hotová; Richard musí importovat dva projekty na Vercelu a nastavit proměnné (`docs/DEPLOYMENT.md` 4) |
 
 ## Další krok
 
-1. Živý test poskytovatelů, až Richard dodá klíče s limitem útraty a ID hlasu.
+1. Živý test poskytovatelů, až Richard dodá klíče s limitem útraty.
+   **Do 31. 12. 2026** vytvořit vlastní hlas ve Voice Design a dát ho do `TTS_VOICE`;
+   výchozí hlas Jessica pak přestane fungovat.
 2. Richard: nasadit na Vercel podle `docs/DEPLOYMENT.md` (nejdřív mock) a ověřit simulátor
    se skutečným mikrofonem na HTTPS (podmínka fáze 1).
 3. Fáze 4 (s deskou): nahrát artefakt z CI, inicializace kodeku ES8311, ověřit piny,
@@ -183,3 +186,4 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 | 6. 12. 2026 | Skuteční poskytovatelé AI (ElevenLabs, OpenAI) za proměnnými, testy bez sítě. |
 | 6. 12. 2026 | Backend na Vercelu (jedna funkce s WebSocketem) vedle Railway, návod Vercel-first. |
 | 6. 12. 2026 | Fáze 3: firmware ESP-IDF v6.1.1 pro Atom, C++ jádro s hostovými testy, build a artefakty v CI. |
+| 6. 12. 2026 | Dočasný výchozí hlas ElevenLabs (Jessica), `TTS_VOICE` do konce roku nepovinné. |

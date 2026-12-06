@@ -56,10 +56,15 @@ Nic z tohoto nepatří do repozitáře ani do chatu; hodnoty vkládej jen do Ver
    rozpočet / limit útraty projektu. Klíč → `OPENAI_API_KEY`.
 2. **ElevenLabs:** API klíč → `ELEVENLABS_API_KEY`. V nastavení účtu (Terms and privacy →
    Data use) vypni použití dat ke zlepšování modelů.
-3. **Hlas ElevenLabs → `TTS_VOICE`:** výchozí (premade) hlasy ElevenLabs končí 31. 12. 2026
-   a hlasy z Voice Library nejdou na Free tarifu přes API. Vytvoř vlastní hlas ve **Voice
-   Design** (na Free 3 sloty), například popisem „veselé roztomilé morče, vysoký dětský hlas,
-   česky“, a zkopíruj jeho **Voice ID**.
+3. **Hlas ElevenLabs → `TTS_VOICE` (zatím nepovinné):** bez `TTS_VOICE` backend mluví
+   výchozím (premade) hlasem **Jessica** (`cgSgspJ2msm6clMCkdW9`) a při startu to zapíše do
+   logu jako varování (`tts_temporary_voice`). Výchozí hlasy ElevenLabs ale **končí
+   31. 12. 2026** a mají je jen účty založené před březnem 2026; na novějším účtu skončí
+   výměna chybou `tts_failed` (HTTP 4xx). Jiný výchozí hlas: `TTS_VOICE` = Sarah
+   (`EXAVITQu4vr4xnSDxMaL`) nebo Lily (`pFZP5JQG7iQjIQuC4Bku`). Trvale: hlasy z Voice Library
+   nejdou na Free tarifu přes API, takže vytvoř vlastní hlas ve **Voice Design** (na Free
+   3 sloty), například popisem „veselé roztomilé morče, vysoký dětský hlas, česky“, a jeho
+   **Voice ID** dej do `TTS_VOICE`.
 
 Výchozí poskytovatelé a modely (vše jde změnit proměnnými, viz `.env.example`):
 
@@ -67,7 +72,7 @@ Výchozí poskytovatelé a modely (vše jde změnit proměnnými, viz `.env.exam
 | --- | --- | --- |
 | Přepis | `STT_PROVIDER=elevenlabs`, `scribe_v3` | `openai`, `gpt-transcribe` (čeština v dokumentaci neuvedená) |
 | Odpověď | `openai`, `LLM_MODEL=gpt-6-luna`, `LLM_REASONING_EFFORT=none` | `gpt-6.1-terra` (dražší) |
-| Hlas | `TTS_PROVIDER=elevenlabs`, `eleven_flash_v2_5`, `TTS_VOICE` povinné | `openai`, `gpt-4o-mini-tts`, hlas `marin` (OpenAI ho vypíná 6. 1. 2027) |
+| Hlas | `TTS_PROVIDER=elevenlabs`, `eleven_flash_v2_5`, hlas Jessica do 31. 12. 2026, pak `TTS_VOICE` povinné | `openai`, `gpt-4o-mini-tts`, hlas `marin` (OpenAI ho vypíná 6. 1. 2027) |
 
 Jen OpenAI (bez ElevenLabs): `STT_PROVIDER=openai`, `TTS_PROVIDER=openai`.
 
@@ -97,7 +102,8 @@ openssl rand -base64 48
    | `ALLOWED_ORIGINS` | zatím `https://example.invalid`, po kroku 4.2 adresa webu |
    | `AI_MODE` | `mock` pro první zkoušku, pak `live` |
    | `DAILY_EXCHANGE_LIMIT` | na začátek třeba `50` |
-   | `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `TTS_VOICE` | až pro `live` (Sensitive) |
+   | `OPENAI_API_KEY`, `ELEVENLABS_API_KEY` | až pro `live` (Sensitive) |
+   | `TTS_VOICE` | volitelné do 31. 12. 2026 (výchozí hlas Jessica), pak ID vlastního hlasu |
 
 5. Deploy. Ověř `https://<backend>.vercel.app/healthz`: `"status":"ok"`, `"authRequired":true`.
 
@@ -122,7 +128,7 @@ Commitujeme jen do `main`, takže každý push nasadí produkci obou projektů.
 3. **Poslat testovací tón**: přepis, odpověď, pískání a latence.
 4. **Mluvit**: prohlížeč se zeptá na mikrofon; řekni něco, **Domluvil jsem**, ozve se odpověď.
 5. Během odpovědi **Stop**: zvuk hned skončí.
-6. Pro skutečnou AI nastav na backendu `AI_MODE=live`, klíče a `TTS_VOICE`, Redeploy, a zopakuj
+6. Pro skutečnou AI nastav na backendu `AI_MODE=live` a klíče (`TTS_VOICE` volitelně), Redeploy, a zopakuj
    body 2–5. V `/admin` jsou vidět modely (`elevenlabs:scribe_v3` …).
 7. Výsledek zapiš do `docs/STATUS.md` (co se skutečně ověřilo, prohlížeč, zařízení).
 

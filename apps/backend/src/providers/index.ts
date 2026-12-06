@@ -29,11 +29,9 @@ export function createProviders(config: Config, fetchImpl: Fetch = fetch): Provi
     fetchImpl,
   );
 
-  const voice = ai.tts.voice;
-  if (!voice) throw new Error('Missing TTS voice');
   const ttsOptions = {
     model: ai.tts.model,
-    voice,
+    voice: ai.tts.voice,
     maxChars: ai.replyMaxChars,
     speed: ai.tts.speed,
   };

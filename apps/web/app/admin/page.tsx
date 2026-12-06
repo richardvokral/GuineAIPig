@@ -106,7 +106,8 @@ function Usage({ status }: { status: BackendStatus }) {
         <p className="muted">
           Mění se proměnnými backendu <code>AI_MODE</code>, <code>STT_PROVIDER</code>,{' '}
           <code>TTS_PROVIDER</code>, <code>*_MODEL</code> a <code>TTS_VOICE</code>
-          (docs/DEPLOYMENT.md).
+          (docs/DEPLOYMENT.md). Bez <code>TTS_VOICE</code> mluví ElevenLabs dočasným hlasem
+          Jessica, který končí 31. 12. 2026.
         </p>
       </section>
       <section className="card">
