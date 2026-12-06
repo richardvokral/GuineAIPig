@@ -15,6 +15,10 @@ Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případn
 | Simulátor řízený automatem `deviceStep`; řadič jen hlásí události a provádí akce | Simulátor ověřuje stejné chování, jaké bude mít firmware; žádná druhá logika v UI. |
 | Zvuky se v simulátoru načtou při zapnutí a pak hrají bez sítě | Odpovídá flash v zařízení; offline reakce nepotřebuje backend ani web. |
 | Pojistka přehrávání: když prohlížeč zvuk nedohraje, `playback_done` po očekávané délce + 1,5 s | Uspaná karta nebo zablokovaný AudioContext nesmí morče zaseknout. |
+| `/status` chráněný tokenem `kind: admin` podepsaným stávajícím `SESSION_TOKEN_SECRET` | Žádné další tajemství; token vzniká jen na serveru webu (za heslem webu) a platí 60 s. WebSocket ho odmítne. |
+| Statistiky jen v paměti backendu, bez přepisů | PRD 5 (nelogovat přepisy); pro mock a první testy stačí, restart je vynuluje. |
+| Denní limit se počítá při začátku zpracování, před přepisem (i u `no_speech`) | STT je placené i u ticha; limit má chránit náklady. |
+| Nastavení simulátoru v `localStorage` | Simulátor nemá účty; nastavení zařízení z administrace až se zařízením. |
 
 ## 6. 12. 2026 — Fáze 1: nasazení
 

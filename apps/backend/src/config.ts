@@ -28,6 +28,18 @@ const EnvSchema = z.object({
         .filter(Boolean),
     ),
   DAILY_EXCHANGE_LIMIT: z.coerce.number().int().positive().default(200),
+  MAX_UTTERANCE_MS: z.coerce
+    .number()
+    .int()
+    .min(3_000)
+    .max(30_000)
+    .default(DEFAULT_LIMITS.maxUtteranceMs),
+  MAX_RESPONSE_MS: z.coerce
+    .number()
+    .int()
+    .min(5_000)
+    .max(60_000)
+    .default(DEFAULT_LIMITS.maxResponseMs),
   MAX_EXCHANGES_PER_MINUTE: z.coerce
     .number()
     .int()
@@ -95,7 +107,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     tokenSecret: e.SESSION_TOKEN_SECRET,
     allowedOrigins: e.ALLOWED_ORIGINS,
     dailyExchangeLimit: e.DAILY_EXCHANGE_LIMIT,
-    limits: { ...DEFAULT_LIMITS, maxExchangesPerMinute: e.MAX_EXCHANGES_PER_MINUTE },
+    limits: {
+      ...DEFAULT_LIMITS,
+      maxUtteranceMs: e.MAX_UTTERANCE_MS,
+      maxResponseMs: e.MAX_RESPONSE_MS,
+      maxExchangesPerMinute: e.MAX_EXCHANGES_PER_MINUTE,
+    },
     logLevel: e.LOG_LEVEL,
     logTranscripts: e.LOG_TRANSCRIPTS,
     mockLatencyMs: e.MOCK_LATENCY_MS,

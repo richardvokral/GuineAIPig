@@ -8,6 +8,7 @@ import {
   SimulatorController,
   type ExchangeRecord,
 } from '@/lib/simulator-controller';
+import { SETTINGS_BOUNDS } from '@/lib/settings';
 import { derivePigState, PIG_STATE_LABELS } from '@/lib/ui-state';
 
 const TRIGGER_LABELS: Record<ExchangeRecord['trigger'], string> = {
@@ -27,7 +28,10 @@ const RESULT_LABELS: Record<NonNullable<ExchangeRecord['result']>, string> = {
 function useController(): SimulatorController {
   const [controller] = useState(() => new SimulatorController());
   // Při odchodu ze stránky odpojit a uvolnit mikrofon; řadič jde znovu zapnout.
-  useEffect(() => () => controller.shutdown(), [controller]);
+  useEffect(() => {
+    controller.restoreSettings();
+    return () => controller.shutdown();
+  }, [controller]);
   return controller;
 }
 
@@ -287,6 +291,70 @@ export function Simulator() {
             }}
           />
         </div>
+      </section>
+
+      <section className="card">
+        <div className="row">
+          <h2>Nastavení simulátoru</h2>
+          <button className="btn btn-small" onClick={() => controller.resetSettings()}>
+            Výchozí
+          </button>
+        </div>
+        <p className="muted">Uloženo v tomto prohlížeči.</p>
+        <dl className="facts">
+          <dt>
+            <label htmlFor="volume">Hlasitost</label>
+          </dt>
+          <dd className="range">
+            <input
+              id="volume"
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={Math.round(snapshot.settings.volume * 100)}
+              onChange={(e) => controller.updateSettings({ volume: Number(e.target.value) / 100 })}
+              data-testid="volume"
+            />
+            {Math.round(snapshot.settings.volume * 100)} %
+          </dd>
+          <dt>
+            <label htmlFor="silence">Konec promluvy po tichu</label>
+          </dt>
+          <dd className="range">
+            <input
+              id="silence"
+              type="range"
+              min={SETTINGS_BOUNDS.silenceMs[0]}
+              max={SETTINGS_BOUNDS.silenceMs[1]}
+              step={100}
+              value={snapshot.settings.silenceMs}
+              onChange={(e) => controller.updateSettings({ silenceMs: Number(e.target.value) })}
+            />
+            {(snapshot.settings.silenceMs / 1000).toLocaleString('cs-CZ')} s
+          </dd>
+          <dt>
+            <label htmlFor="threshold">Práh řeči (hlasitost mikrofonu)</label>
+          </dt>
+          <dd className="range">
+            <input
+              id="threshold"
+              type="range"
+              min={SETTINGS_BOUNDS.speechThreshold[0]}
+              max={SETTINGS_BOUNDS.speechThreshold[1]}
+              step={0.005}
+              value={snapshot.settings.speechThreshold}
+              onChange={(e) =>
+                controller.updateSettings({ speechThreshold: Number(e.target.value) })
+              }
+            />
+            {snapshot.settings.speechThreshold.toFixed(3)}
+          </dd>
+        </dl>
+        <p className="hint">
+          Ticho a práh platí pro wake-up slovo a tlačítko zařízení; push-to-talk končí ručně. Limity
+          backendu ukazuje <a href="/admin">administrace</a>.
+        </p>
       </section>
 
       <section className="card wide">

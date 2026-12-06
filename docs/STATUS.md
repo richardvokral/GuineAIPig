@@ -1,7 +1,7 @@
 # Stav projektu
 
 **Poslední aktualizace:** 6. 12. 2026  
-**Aktuální fáze:** 2 — Odolnost a offline logika (rozpracováno). Fáze 1 hotová v kódu kromě skutečné AI a nasazení; objednávka hardwaru čeká na Richarda.
+**Aktuální fáze:** 2 — Odolnost a offline logika (hotovo v simulátoru, mock). Fáze 1 hotová v kódu kromě skutečné AI a nasazení; objednávka hardwaru čeká na Richarda.
 
 ## Hotovo
 
@@ -56,10 +56,18 @@
     STT přepíše jako „Pískej!“), stav automatu v kartě „Zařízení a spojení“. Hlídací časovače
     a pojistka přehrávání (když prohlížeč zvuk nedohraje, morče se nezasekne).
 
-**Podmínka dokončení fáze 2 (PRD 6) je splněná v simulátoru:** „Pískej“ online vrátí
+  - Limity a přehled spotřeby: délka promluvy a odpovědi nově nastavitelné (`MAX_UTTERANCE_MS`,
+    `MAX_RESPONSE_MS`, s mezemi). Backend `GET /status` (protokol 1.2.0, `PROTOCOL.md` 9): dnešní
+    výměny podle výsledku, příkazy, chyby podle kódu, sekundy audia, latence posledních 50
+    výměn (p50, p90, max), naposledy viděné klienty; bez přepisů. Přístup jen s tokenem `admin`,
+    který si web podepíše sám (60 s) stejným `SESSION_TOKEN_SECRET`; WebSocket ho odmítne.
+    `/admin` to celé zobrazuje.
+  - Nastavení simulátoru v prohlížeči: hlasitost, ticho pro konec promluvy, práh řeči.
+
+**Podmínka dokončení fáze 2 (PRD 6) je splněná v simulátoru (mock):** „Pískej“ online vrátí
 `play_local_sound` a zahraje se lokální zvuk; bez sítě wake-up slovo přehraje lokální zvuk;
-výpadek serveru klienta nezablokuje. Simulované události jsou označené. Zbývá „základní nastavení
-a limity“ (viz Další krok).
+výpadek serveru klienta nezablokuje. Simulované události jsou označené. Nastavení osobnosti,
+hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skutečnou AI.
 
 ## Jen mock / simulace
 
@@ -74,11 +82,12 @@ a limity“ (viz Další krok).
 
 ## Skutečně otestováno
 
-- Automatické testy (lokálně v cloudovém prostředí, 6. 12. 2026): protokol 83, klient 29
-  (včetně 7 scénářů automatu), backend 82, web 39, integrace 6, e2e v Chromiu 8. E2e nově:
+- Automatické testy (lokálně v cloudovém prostředí, 6. 12. 2026): protokol 85, klient 29
+  (včetně 7 scénářů automatu), backend 90, web 44, integrace 6, e2e v Chromiu 10. E2e nově:
   wake-up slovo online (výměna označená SIMULACE), příkaz „Pískej!“ → lokální zvuk, vypnutá síť
   → wake-up slovo přehraje lokální zvuk, výpadek serveru (každé WebSocket spojení hned spadne)
-  → morče reaguje lokálně a nezasekne se. Backend testy pokrývají
+  → morče reaguje lokálně a nezasekne se, `/admin` ukazuje spotřebu a připojený simulátor,
+  nastavení simulátoru přežije reload. Backend testy pokrývají
   (běžná výměna, neplatné zprávy, zprávy před `hello`, `hello` timeout, nepodporovaná verze,
   autentizace, krátká/dlouhá promluva, timeout audia i zpracování, zrušení během zpracování
   i odpovědi, souběžná výměna, chyby STT/LLM/TTS, rate limit, denní limit, ping, idle timeout,
@@ -89,8 +98,8 @@ a limity“ (viz Další krok).
   očekávanou službu. `railway config plan` neběžel (potřebuje účet). Build na Vercelu neběžel.
 - Start backendu s `RAILWAY_ENVIRONMENT_ID` lokálně: bez tajemství odmítne start, s tajemstvím
   a originy běží a `/healthz` hlásí `authRequired: true`.
-- Simulátor v headless Chromiu s falešným mikrofonem (e2e výše). Zvuk v headless prohlížeči
-  nikdo neslyšel. **Se skutečným mikrofonem a reproduktorem zatím nikdo nezkoušel.**
+- Simulátor v headless Chromiu s falešným mikrofonem (e2e výše) a snímky obrazovky simulátoru
+  i administrace bez chyb v konzoli. Zvuk v headless prohlížeči nikdo neslyšel. **Se skutečným mikrofonem a reproduktorem zatím nikdo nezkoušel.**
 - Nic na hardwaru. Žádné skutečné AI volání.
 
 ## Blokováno
@@ -104,13 +113,13 @@ a limity“ (viz Další krok).
 
 ## Další krok
 
-1. Fáze 2, zbytek: základní nastavení a limity. Simulátor: hlasitost a citlivost detekce ticha
-   (uložené v prohlížeči). Backend: `/status` s denní spotřebou výměn za admin tokenem, `/admin`
-   ukáže limity a spotřebu.
-2. Skutečné poskytovatele za rozhraními v `apps/backend/src/providers/`, vypnuté ve výchozím
+1. Skutečné poskytovatele za rozhraními v `apps/backend/src/providers/`, vypnuté ve výchozím
    stavu: OpenAI pro STT a LLM (Richardova volba), TTS podle rozhodnutí (OpenAI, nebo ElevenLabs).
    Testy s falešným `fetch`, bez klíčů. Živý test až s klíčem a limitem útraty.
-3. Richard: souhlas s nasazením backendu na Vercel (návrh v konverzaci), nebo zůstat u Railway.
+2. Richard: souhlas s nasazením backendu na Vercel (návrh v konverzaci), nebo zůstat u Railway.
+   Pak nasadit v režimu mock a ověřit simulátor se skutečným mikrofonem na HTTPS (podmínka
+   fáze 1).
+3. Fáze 3 (firmware) až s hardwarem.
 
 Úkol pro Richarda: objednat M5Stack Atom VoiceS3R (C126-ECHO).
 
@@ -124,3 +133,4 @@ a limity“ (viz Další krok).
 | 6. 12. 2026 | Fáze 1: konfigurace nasazení Railway a Vercel, `docs/DEPLOYMENT.md` (nenasazeno). |
 | 6. 12. 2026 | Fáze 2: příkazy z přepisu („pískej“ → lokální zvuk), seznam lokálních zvuků v protokolu. |
 | 6. 12. 2026 | Fáze 2: stavový automat zařízení, lokální zvuky (CC0), simulátor řízený automatem s offline režimem. |
+| 6. 12. 2026 | Fáze 2: nastavitelné limity, `/status` se spotřebou a latencí, administrace, nastavení simulátoru. |

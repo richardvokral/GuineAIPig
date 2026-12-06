@@ -2,9 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { verifyToken } from '@guineaipig/protocol';
 import { decideAccess } from '../lib/access';
 import { checkBasicAuth, constantTimeEqual } from '../lib/basic-auth';
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  sanitizeSettings,
+  saveSettings,
+  SETTINGS_STORAGE_KEY,
+} from '../lib/settings';
 import { derivePigState, ERROR_DISPLAY_MS, type UiInputs } from '../lib/ui-state';
 import { SilenceDetector } from '../lib/vad';
-import { backendHttpBase, issueSimulatorToken } from '../lib/web-config';
+import { adminStatusHeaders, backendHttpBase, issueSimulatorToken } from '../lib/web-config';
 
 const base: UiInputs = {
   device: { power: 'on', network: 'online', activity: 'idle' },
@@ -147,5 +154,52 @@ describe('backendHttpBase', () => {
   it('maps WebSocket URLs to HTTP origins', () => {
     expect(backendHttpBase('wss://api.example.com/ws')).toBe('https://api.example.com');
     expect(backendHttpBase('ws://localhost:8787/ws?x=1')).toBe('http://localhost:8787');
+  });
+});
+
+describe('adminStatusHeaders', () => {
+  it('sends no token without a secret (local mock)', async () => {
+    expect(await adminStatusHeaders({})).toEqual({});
+  });
+
+  it('signs a short-lived admin token with the shared secret', async () => {
+    const secret = 's'.repeat(32);
+    const headers = await adminStatusHeaders({ SESSION_TOKEN_SECRET: secret });
+    const token = headers.authorization?.replace(/^Bearer /, '') ?? '';
+    const result = await verifyToken(token, secret);
+    expect(result.ok && result.payload.kind).toBe('admin');
+    expect(result.ok && result.payload.exp - result.payload.iat).toBe(60);
+  });
+});
+
+describe('simulator settings', () => {
+  function memoryStorage(initial?: string) {
+    const data = new Map<string, string>();
+    if (initial !== undefined) data.set(SETTINGS_STORAGE_KEY, initial);
+    return {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => void data.set(key, value),
+    };
+  }
+
+  it('falls back to defaults without storage or with garbage', () => {
+    expect(loadSettings(undefined)).toEqual(DEFAULT_SETTINGS);
+    expect(loadSettings(memoryStorage('not json'))).toEqual(DEFAULT_SETTINGS);
+    expect(loadSettings(memoryStorage('{"volume":"loud"}'))).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('clamps values to their bounds', () => {
+    expect(sanitizeSettings({ volume: 3, silenceMs: 10, speechThreshold: 0.5 })).toEqual({
+      volume: 1,
+      silenceMs: 500,
+      speechThreshold: 0.1,
+    });
+  });
+
+  it('round-trips through storage', () => {
+    const storage = memoryStorage();
+    const settings = { volume: 0.3, silenceMs: 1500, speechThreshold: 0.04 };
+    saveSettings(storage, settings);
+    expect(loadSettings(storage)).toEqual(settings);
   });
 });

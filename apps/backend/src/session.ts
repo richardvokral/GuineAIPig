@@ -23,6 +23,7 @@ import {
 } from '@guineaipig/protocol';
 import { detectCommand } from './commands.js';
 import type { ConversationStore } from './history.js';
+import type { UsageStats } from './stats.js';
 import type { DailyBudget, RateLimiter } from './limits.js';
 import type { Logger } from './logger.js';
 import { ProviderError, type Providers } from './providers/types.js';
@@ -44,6 +45,8 @@ export interface SessionDeps {
   dailyBudget: DailyBudget;
   logger: Logger;
   logTranscripts: boolean;
+  /** Přehled spotřeby pro `/status`; bez něj se nic nepočítá. */
+  stats?: UsageStats;
   now?: () => number;
 }
 
@@ -59,6 +62,8 @@ interface Exchange {
   timer: ReturnType<typeof setTimeout> | undefined;
   audioEndAt: number;
   ended: boolean;
+  /** Vyřízeno jako příkaz (lokální zvuk). */
+  command?: boolean;
 }
 
 /** Odpověď se posílá po rámcích 100 ms. */
@@ -120,7 +125,9 @@ export class Session {
       clearTimeout(ex.timer);
       ex.abort.abort(new Error('connection closed'));
       this.exchange = undefined;
+      this.recordOutcome(ex, 'cancelled');
     }
+    if (this.clientId) this.deps.stats?.clientDisconnected(this.clientId);
     this.log('info', 'session_closed');
   }
 
@@ -221,6 +228,7 @@ export class Session {
       limits: { ...this.deps.limits },
     });
     this.pingTimer = setInterval(() => this.keepAlive(), this.deps.limits.pingIntervalMs);
+    this.deps.stats?.clientConnected(hello.client.id, hello.client.kind, hello.client.version);
     this.log('info', 'session_ready', { clientVersion: hello.client.version });
   }
 
@@ -367,6 +375,7 @@ export class Session {
         ex.stage = 'responding';
         clearTimeout(ex.timer);
         this.send({ type: 'play_local_sound', exchangeId: ex.id, sound: command.sound });
+        ex.command = true;
         metrics.totalMs = this.now() - ex.audioEndAt;
         this.log('info', 'exchange_completed', {
           exchangeId: ex.id,
@@ -470,11 +479,16 @@ export class Session {
   private fail(ex: Exchange, code: ErrorCode, message: string): void {
     if (ex.ended) return;
     this.sendError(code, message, ex.id);
-    this.endExchange(ex, 'error');
+    this.endExchange(ex, 'error', undefined, code);
   }
 
   /** Ukončí výměnu právě jednou a pošle response_end. */
-  private endExchange(ex: Exchange, reason: ResponseEndReason, metrics?: Metrics): void {
+  private endExchange(
+    ex: Exchange,
+    reason: ResponseEndReason,
+    metrics?: Metrics,
+    errorCode?: ErrorCode,
+  ): void {
     if (ex.ended) return;
     ex.ended = true;
     clearTimeout(ex.timer);
@@ -485,6 +499,22 @@ export class Session {
         ? { type: 'response_end', exchangeId: ex.id, reason, metrics }
         : { type: 'response_end', exchangeId: ex.id, reason },
     );
+    this.recordOutcome(ex, reason, metrics, errorCode);
+  }
+
+  private recordOutcome(
+    ex: Exchange,
+    reason: ResponseEndReason,
+    metrics?: Metrics,
+    errorCode?: ErrorCode,
+  ): void {
+    this.deps.stats?.recordExchange({
+      reason,
+      utteranceMs: audioBytesToMs(ex.bytes),
+      ...(ex.command ? { command: true } : {}),
+      ...(metrics ? { metrics } : {}),
+      ...(errorCode ? { errorCode } : {}),
+    });
   }
 
   // ---------- odesílání ----------

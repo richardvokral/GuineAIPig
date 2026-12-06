@@ -7,9 +7,17 @@ import type { ClientKind } from './messages.js';
 export const TOKEN_PREFIX = 'gp1';
 export const MAX_TOKEN_LIFETIME_S = 24 * 60 * 60;
 export const SIMULATOR_TOKEN_LIFETIME_S = 10 * 60;
+/** Token administrace webu pro HTTP `/status` (vydává se na každý dotaz). */
+export const ADMIN_TOKEN_LIFETIME_S = 60;
+
+/**
+ * Druh tokenu: klient WebSocketu (`simulator`, `device`), nebo `admin` jen pro HTTP `/status`.
+ * WebSocket token `admin` odmítne, protože se neshoduje s `hello.client.kind`.
+ */
+export type TokenKind = ClientKind | 'admin';
 
 export interface TokenPayload {
-  kind: ClientKind;
+  kind: TokenKind;
   sub: string;
   iat: number;
   exp: number;
@@ -63,7 +71,7 @@ export async function signToken(payload: TokenPayload, secret: string): Promise<
 }
 
 export async function createToken(
-  kind: ClientKind,
+  kind: TokenKind,
   sub: string,
   secret: string,
   lifetimeS: number = SIMULATOR_TOKEN_LIFETIME_S,
@@ -78,7 +86,7 @@ function isPayload(value: unknown): value is TokenPayload {
   if (typeof value !== 'object' || value === null) return false;
   const v = value as Record<string, unknown>;
   return (
-    (v.kind === 'simulator' || v.kind === 'device') &&
+    (v.kind === 'simulator' || v.kind === 'device' || v.kind === 'admin') &&
     typeof v.sub === 'string' &&
     Number.isInteger(v.iat) &&
     Number.isInteger(v.exp)

@@ -1,4 +1,8 @@
-import { createToken, SIMULATOR_TOKEN_LIFETIME_S } from '@guineaipig/protocol';
+import {
+  ADMIN_TOKEN_LIFETIME_S,
+  createToken,
+  SIMULATOR_TOKEN_LIFETIME_S,
+} from '@guineaipig/protocol';
 
 export const DEFAULT_BACKEND_WS_URL = 'ws://localhost:8787/ws';
 
@@ -47,4 +51,17 @@ export function backendHttpBase(wsUrl: string): string {
   url.pathname = '';
   url.search = '';
   return url.toString().replace(/\/$/, '');
+}
+
+/**
+ * Hlavičky pro `GET /status` backendu (PROTOCOL.md 9): token `admin` s platností 60 s, podepsaný
+ * stejným SESSION_TOKEN_SECRET. Jen na serveru webu, do prohlížeče se token nedostane.
+ */
+export async function adminStatusHeaders(
+  env: Record<string, string | undefined>,
+): Promise<Record<string, string>> {
+  const secret = env.SESSION_TOKEN_SECRET || undefined;
+  if (!secret) return {};
+  const { token } = await createToken('admin', 'web-admin', secret, ADMIN_TOKEN_LIFETIME_S);
+  return { authorization: `Bearer ${token}` };
 }

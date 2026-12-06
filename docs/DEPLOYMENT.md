@@ -37,7 +37,7 @@ openssl rand -base64 48
 | `ALLOWED_ORIGINS` | `https://<projekt>.vercel.app` | – | Přesná shoda, bez lomítka na konci. Více hodnot oddělit čárkou. |
 | `WEB_ACCESS_PASSWORD` | – | ano, *Sensitive* | Heslo na celý web; uživatelské jméno libovolné. |
 | `BACKEND_WS_URL` | – | `wss://<backend>.up.railway.app/ws` | Adresa z Railway → Settings → Networking. |
-| `AI_MODE` a limity | z `.railway/railway.ts` | – | Výchozí `mock`, denní limit 200 výměn, 10 za minutu. |
+| `AI_MODE` a limity | z `.railway/railway.ts` | – | Výchozí `mock`, denní limit 200 výměn, 10 za minutu, promluva 15 s, odpověď 30 s. |
 
 `PORT` nastavuje Railway sám; backend na něm poslouchá.
 
@@ -61,6 +61,8 @@ Dokumentace: <https://docs.railway.com/infrastructure-as-code>.
    (`wss://…/ws`).
 7. Ověř: `https://<backend>.up.railway.app/healthz` vrací `"status":"ok"`, `"mode":"mock"`
    a `"authRequired":true`.
+   `https://<backend>.up.railway.app/status` bez tokenu vrací 401; spotřebu a limity ukáže
+   `/admin` na webu (podepisuje si token sám).
 
 Neověřené chování: `preserve()` u proměnné, která v Railway ještě neexistuje. Pokud plán v kroku 3
 hlásí chybu, dočasně odeber řádky `SESSION_TOKEN_SECRET` a `ALLOWED_ORIGINS` z

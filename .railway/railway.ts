@@ -37,6 +37,8 @@ export default defineRailway(() => {
       AI_MODE: 'mock',
       DAILY_EXCHANGE_LIMIT: '200',
       MAX_EXCHANGES_PER_MINUTE: '10',
+      MAX_UTTERANCE_MS: '15000',
+      MAX_RESPONSE_MS: '30000',
       LOG_LEVEL: 'info',
       LOG_TRANSCRIPTS: 'false',
       MOCK_LATENCY_MS: '300',

@@ -25,6 +25,13 @@ import { MicCapture, type CaptureChunk } from './audio/capture';
 import { decodeAudioFile, testTone } from './audio/decode-file';
 import { PcmPlayer } from './audio/player';
 import { SoundBank } from './audio/sound-bank';
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  sanitizeSettings,
+  saveSettings,
+  type SimulatorSettings,
+} from './settings';
 import type { TokenResponse } from './web-config';
 import { SilenceDetector } from './vad';
 
@@ -74,6 +81,7 @@ export interface SimulatorSnapshot {
   /** Lokální zvuk, který právě hraje (signál, reakce nebo příkaz). */
   sound?: LocalSoundName;
   soundsLoaded: number;
+  settings: SimulatorSettings;
   connection: ConnectionState;
   connectionDetail?: string;
   retryAt?: number;
@@ -95,6 +103,7 @@ export const INITIAL_SNAPSHOT: SimulatorSnapshot = Object.freeze({
   device: INITIAL_DEVICE_STATE,
   networkEnabled: true,
   soundsLoaded: 0,
+  settings: DEFAULT_SETTINGS,
   connection: 'disconnected',
   micActive: false,
   micLevel: 0,
@@ -190,6 +199,28 @@ export class SimulatorController {
 
   clearLog(): void {
     this.update({ log: [] });
+  }
+
+  // ---------- nastavení ----------
+
+  /** Načte nastavení z prohlížeče (volat až na klientu, ne při renderu na serveru). */
+  restoreSettings(): void {
+    this.applySettings(loadSettings(globalThis.localStorage));
+  }
+
+  updateSettings(patch: Partial<SimulatorSettings>): void {
+    const settings = sanitizeSettings({ ...this.snapshot.settings, ...patch });
+    saveSettings(globalThis.localStorage, settings);
+    this.applySettings(settings);
+  }
+
+  resetSettings(): void {
+    this.updateSettings(DEFAULT_SETTINGS);
+  }
+
+  private applySettings(settings: SimulatorSettings): void {
+    this.player.setVolume(settings.volume);
+    this.update({ settings });
   }
 
   private patchExchange(id: string, patch: Partial<ExchangeRecord>): void {
@@ -460,7 +491,8 @@ export class SimulatorController {
 
   private async startCapture(): Promise<void> {
     const seq = ++this.captureSeq;
-    const detector = new SilenceDetector();
+    const { silenceMs, speechThreshold } = this.snapshot.settings;
+    const detector = new SilenceDetector({ silenceMs, speechThreshold });
     this.update({ micActive: true });
     try {
       await this.capture.start((chunk) => this.onChunk(seq, detector, chunk));

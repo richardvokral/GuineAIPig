@@ -65,3 +65,22 @@ describe('session tokens', () => {
     await expect(createToken('simulator', 'web', 'short')).rejects.toThrow(/32 characters/);
   });
 });
+
+describe('admin tokens', () => {
+  it('round-trips an admin token', async () => {
+    const { token } = await createToken('admin', 'web-admin', SECRET, 60, NOW);
+    const result = await verifyToken(token, SECRET, NOW + 1);
+    expect(result).toEqual({
+      ok: true,
+      payload: { kind: 'admin', sub: 'web-admin', iat: NOW, exp: NOW + 60 },
+    });
+  });
+
+  it('rejects an unknown kind', async () => {
+    const token = await signToken(
+      { kind: 'root' as 'admin', sub: 'x', iat: NOW, exp: NOW + 60 },
+      SECRET,
+    );
+    expect(await verifyToken(token, SECRET, NOW)).toEqual({ ok: false, reason: 'malformed' });
+  });
+});

@@ -45,6 +45,12 @@ export class DailyBudget {
     return Math.max(0, this.limit - this.used);
   }
 
+  /** Výměny započtené dnes. */
+  get usedToday(): number {
+    this.roll();
+    return this.used;
+  }
+
   tryConsume(): boolean {
     this.roll();
     if (this.used >= this.limit) return false;

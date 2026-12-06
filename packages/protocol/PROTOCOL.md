@@ -168,6 +168,9 @@ Backend je posílá ve `welcome.limits` a sám je vynucuje. Výchozí hodnoty:
 | `maxBinaryBytes` | 16 384 | `invalid_message`, rámec zahozen |
 
 Denní limit výměn celého backendu (`DAILY_EXCHANGE_LIMIT`) vrací `daily_limit_reached`.
+Nastavitelné proměnnými prostředí backendu: `MAX_UTTERANCE_MS` (3 000–30 000),
+`MAX_RESPONSE_MS` (5 000–60 000), `MAX_EXCHANGES_PER_MINUTE`, `DAILY_EXCHANGE_LIMIT`. Klient se
+vždy řídí hodnotami z `welcome.limits`.
 
 ## 6. Chybové kódy
 
@@ -209,13 +212,15 @@ Po fatální chybě backend zavře spojení.
 
 ```text
 gp1.<payload>.<podpis>
-payload = base64url(JSON {"kind": "simulator" | "device", "sub": "...", "iat": <s>, "exp": <s>})
+payload = base64url(JSON {"kind": "simulator" | "device" | "admin", "sub": "...", "iat": <s>, "exp": <s>})
 podpis  = base64url(HMAC-SHA256(SESSION_TOKEN_SECRET, "gp1." + payload))
 ```
 
 - Platnost se kontroluje jen při `hello`. Simulátor dostává token s platností 10 minut
   od webu (`/api/token`), který zná stejné `SESSION_TOKEN_SECRET` jako backend.
 - `token.kind` se musí shodovat s `hello.client.kind`. Maximální platnost tokenu je 24 h.
+- `kind: "admin"` platí jen pro HTTP `/status` (oddíl 9), na WebSocketu neprojde (žádný klient
+  nemá `kind` `admin`). Web ho vydává sám sobě s platností 60 s.
 - Tokeny zařízení (dlouhodobé, jednotlivé pro každý kus) doplní fáze 4.
 - Bez nastaveného `SESSION_TOKEN_SECRET` backend autentizaci vypne, ale jen v režimu `mock`.
   V režimu `live` bez tajemství nenastartuje.
@@ -229,3 +234,14 @@ podpis  = base64url(HMAC-SHA256(SESSION_TOKEN_SECRET, "gp1." + payload))
   `min(30 s, 0,5 s × 2^pokus) × náhoda(0,5–1)`; po `welcome` se počítadlo pokusů nuluje.
 - Před každým novým připojením si simulátor vyžádá nový token.
 - Krátkodobý kontext konverzace drží backend podle `client.id` 5 minut, reconnect ho tedy neztratí.
+
+## 9. HTTP rozhraní backendu
+
+Vedle WebSocketu má backend dva HTTP endpointy (typy v `src/http.ts`):
+
+| Endpoint | Přístup | Obsah |
+| --- | --- | --- |
+| `GET /healthz` | veřejný | `status`, `mode`, `version`, `uptimeS`, počet spojení, `authRequired` |
+| `GET /status` | `Authorization: Bearer <token kind admin>`; bez `SESSION_TOKEN_SECRET` (jen mock) volný | Limity, dnešní spotřeba (výměny podle výsledku, příkazy, chyby podle kódu, sekundy audia), latence posledních 50 dokončených výměn (p50, p90, max), naposledy viděné klienty |
+
+`/status` neobsahuje přepisy ani odpovědi. Statistiky jsou jen v paměti procesu.

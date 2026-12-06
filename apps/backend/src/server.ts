@@ -1,14 +1,25 @@
-import { createServer as createHttpServer, type IncomingMessage, type Server } from 'node:http';
+import {
+  createServer as createHttpServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
-import { MAX_FRAME_BYTES } from '@guineaipig/protocol';
+import {
+  MAX_FRAME_BYTES,
+  verifyToken,
+  type BackendStatus,
+  type HealthResponse,
+} from '@guineaipig/protocol';
 import type { Config } from './config.js';
 import { ConversationStore } from './history.js';
 import { DailyBudget, RateLimiter } from './limits.js';
 import type { Logger } from './logger.js';
 import type { Providers } from './providers/types.js';
 import { Session, type Transport } from './session.js';
+import { UsageStats } from './stats.js';
 import { SERVER_VERSION } from './version.js';
 
 export const WS_PATH = '/ws';
@@ -42,6 +53,30 @@ function wsTransport(ws: WebSocket): Transport {
   };
 }
 
+function sendJson(res: ServerResponse, status: number, body: unknown, headers = {}): void {
+  res.writeHead(status, {
+    'content-type': 'application/json',
+    'cache-control': 'no-store',
+    ...headers,
+  });
+  res.end(JSON.stringify(body));
+}
+
+/**
+ * `/status` jen s tokenem `admin` (PROTOCOL.md 7 a 9). Bez tajemství je autentizace vypnutá
+ * jako u WebSocketu (jen lokální mock; nasazený backend tajemství mít musí).
+ */
+export async function authorizeAdmin(
+  authorization: string | undefined,
+  tokenSecret: string | undefined,
+): Promise<boolean> {
+  if (tokenSecret === undefined) return true;
+  const match = /^Bearer (\S+)$/.exec(authorization ?? '');
+  if (!match?.[1]) return false;
+  const result = await verifyToken(match[1], tokenSecret);
+  return result.ok && result.payload.kind === 'admin';
+}
+
 function rejectUpgrade(socket: Duplex, status: number, text: string): void {
   socket.write(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   socket.destroy();
@@ -56,22 +91,46 @@ export async function startServer({
   const history = new ConversationStore(config.historyTtlMs, config.historyMaxTurns);
   const rateLimiter = new RateLimiter(config.limits.maxExchangesPerMinute, 60_000);
   const dailyBudget = new DailyBudget(config.dailyExchangeLimit);
+  const stats = new UsageStats();
   const startedAt = Date.now();
+  const uptimeS = () => Math.round((Date.now() - startedAt) / 1000);
+
+  async function handleStatus(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (!(await authorizeAdmin(req.headers.authorization, config.tokenSecret))) {
+      sendJson(res, 401, { error: 'admin token required' }, { 'www-authenticate': 'Bearer' });
+      return;
+    }
+    const body: BackendStatus = {
+      mode: providers.mode,
+      version: SERVER_VERSION,
+      uptimeS: uptimeS(),
+      authRequired: config.tokenSecret !== undefined,
+      limits: { ...config.limits },
+      dailyExchangeLimit: config.dailyExchangeLimit,
+      ...stats.snapshot(dailyBudget.usedToday),
+    };
+    sendJson(res, 200, body);
+  }
 
   const http = createHttpServer((req, res) => {
     const path = (req.url ?? '/').split('?')[0];
     if (req.method === 'GET' && path === '/healthz') {
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      res.end(
-        JSON.stringify({
-          status: 'ok',
-          mode: providers.mode,
-          version: SERVER_VERSION,
-          uptimeS: Math.round((Date.now() - startedAt) / 1000),
-          sessions: sessions.size,
-          authRequired: config.tokenSecret !== undefined,
-        }),
-      );
+      const body: HealthResponse = {
+        status: 'ok',
+        mode: providers.mode,
+        version: SERVER_VERSION,
+        uptimeS: uptimeS(),
+        sessions: sessions.size,
+        authRequired: config.tokenSecret !== undefined,
+      };
+      sendJson(res, 200, body);
+      return;
+    }
+    if (req.method === 'GET' && path === '/status') {
+      handleStatus(req, res).catch((error: unknown) => {
+        logger.error('status_failed', { error: String(error) });
+        if (!res.headersSent) sendJson(res, 500, { error: 'internal error' });
+      });
       return;
     }
     if (req.method === 'GET' && path === '/') {
@@ -111,6 +170,7 @@ export async function startServer({
       dailyBudget,
       logger,
       logTranscripts: config.logTranscripts,
+      stats,
     });
     sessions.add(session);
     ws.on('message', (data, isBinary) => session.handleMessage(toBytes(data), isBinary));

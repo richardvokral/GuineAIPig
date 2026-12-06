@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig } from '../src/config.js';
+import { LATENCY_SAMPLE, percentile, UsageStats } from '../src/stats.js';
 import { ConversationStore } from '../src/history.js';
 import { DailyBudget, RateLimiter } from '../src/limits.js';
 import { MockSpeechToText, MockTextToSpeech, synthesizeSqueaks } from '../src/providers/mock.js';
@@ -66,6 +67,13 @@ describe('loadConfig', () => {
     expect(config.logTranscripts).toBe(true);
   });
 
+  it('reads utterance and response limits within bounds', () => {
+    const config = loadConfig({ MAX_UTTERANCE_MS: '10000', MAX_RESPONSE_MS: '20000' });
+    expect(config.limits).toMatchObject({ maxUtteranceMs: 10_000, maxResponseMs: 20_000 });
+    expect(() => loadConfig({ MAX_UTTERANCE_MS: '120000' })).toThrow(ConfigError);
+    expect(() => loadConfig({ MAX_RESPONSE_MS: '1000' })).toThrow(ConfigError);
+  });
+
   it('treats an empty secret as unset', () => {
     expect(loadConfig({ SESSION_TOKEN_SECRET: '' }).tokenSecret).toBeUndefined();
   });
@@ -127,5 +135,75 @@ describe('mock providers', () => {
     const controller = new AbortController();
     controller.abort(new Error('gone'));
     await expect(sleep(1000, controller.signal)).rejects.toThrow('gone');
+  });
+});
+
+describe('UsageStats', () => {
+  it('counts outcomes per UTC day and resets at midnight', () => {
+    let now = Date.parse('2026-12-06T23:59:00Z');
+    const stats = new UsageStats(() => now);
+    stats.recordExchange({
+      reason: 'completed',
+      utteranceMs: 1500,
+      metrics: { totalMs: 900, responseAudioMs: 2000 },
+    });
+    stats.recordExchange({
+      reason: 'completed',
+      command: true,
+      utteranceMs: 1400,
+      metrics: { totalMs: 300 },
+    });
+    stats.recordExchange({ reason: 'cancelled', utteranceMs: 500 });
+    stats.recordExchange({ reason: 'error', errorCode: 'timeout', utteranceMs: 800 });
+    stats.recordExchange({ reason: 'error', errorCode: 'timeout', utteranceMs: 0 });
+    expect(stats.snapshot(4).today).toEqual({
+      date: '2026-12-06',
+      budgetUsed: 4,
+      completed: 2,
+      cancelled: 1,
+      errors: 2,
+      commands: 1,
+      errorsByCode: { timeout: 2 },
+      audioInS: 4.2,
+      audioOutS: 2,
+    });
+    now += 120_000;
+    const next = stats.snapshot(0);
+    expect(next.today).toMatchObject({ date: '2026-12-07', completed: 0, errors: 0 });
+    // Latence je klouzavé okno, ne denní.
+    expect(next.latency.totalMs).toEqual({ count: 2, p50: 300, p90: 900, max: 900 });
+  });
+
+  it('keeps only the last LATENCY_SAMPLE latencies', () => {
+    const stats = new UsageStats();
+    for (let i = 1; i <= LATENCY_SAMPLE + 10; i++) {
+      stats.recordExchange({ reason: 'completed', utteranceMs: 0, metrics: { totalMs: i } });
+    }
+    const { latency, latencySample } = stats.snapshot(0);
+    expect(latencySample).toBe(LATENCY_SAMPLE);
+    expect(latency.totalMs).toMatchObject({ count: LATENCY_SAMPLE, max: LATENCY_SAMPLE + 10 });
+    expect(latency.sttMs).toBeUndefined();
+  });
+
+  it('tracks clients, newest first, and evicts disconnected ones', () => {
+    let now = 1_000_000;
+    const stats = new UsageStats(() => now);
+    for (let i = 0; i < 25; i++) {
+      now += 1000;
+      stats.clientConnected(`c${i}`, 'simulator', '0.2.0');
+      if (i !== 0) stats.clientDisconnected(`c${i}`);
+    }
+    const { clients } = stats.snapshot(0);
+    expect(clients).toHaveLength(20);
+    expect(clients[0]).toMatchObject({ id: 'c24', connected: false });
+    // c0 je pořád připojený, proto nevypadl.
+    expect(clients.find((c) => c.id === 'c0')).toMatchObject({ connected: true });
+  });
+
+  it('computes nearest-rank percentiles', () => {
+    expect(percentile([], 50)).toBe(0);
+    expect(percentile([1, 2, 3, 4], 50)).toBe(2);
+    expect(percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 90)).toBe(9);
+    expect(percentile([7], 90)).toBe(7);
   });
 });

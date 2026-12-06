@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { CLOSE_CODES, createToken } from '@guineaipig/protocol';
+import { CLOSE_CODES, createToken, type BackendStatus } from '@guineaipig/protocol';
 import { ProviderError, sleep, type ChatTurn, type Providers } from '../src/providers/types.js';
 import type { RunningServer } from '../src/server.js';
 import { delay, start, TestClient, TEST_SECRET } from './helpers.js';
@@ -164,6 +164,75 @@ describe('authentication', () => {
     const client = await connect();
     client.hello({ token, kind: 'device' });
     expect(await client.next('error')).toMatchObject({ code: 'unauthorized' });
+  });
+});
+
+describe('/status', () => {
+  async function status(port: number, token?: string): Promise<Response> {
+    return fetch(`http://127.0.0.1:${port}/status`, {
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+    });
+  }
+
+  it('reports limits, usage, latency and clients without transcripts', async () => {
+    const s = await setup();
+    const client = await ready({ id: 'status-client' });
+    client.utterance('s1', 1000);
+    await client.next('response_end');
+    client.utterance('s2', 800, 0);
+    expect(await client.next('response_end')).toMatchObject({ reason: 'error' });
+
+    const res = await status(s.port);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as BackendStatus;
+    expect(body).toMatchObject({
+      mode: 'mock',
+      authRequired: false,
+      dailyExchangeLimit: 1000,
+      today: {
+        budgetUsed: 2,
+        completed: 1,
+        errors: 1,
+        cancelled: 0,
+        errorsByCode: { no_speech: 1 },
+      },
+      latencySample: 1,
+    });
+    expect(body.limits.maxUtteranceMs).toBe(15_000);
+    expect(body.today.audioInS).toBeCloseTo(1.8, 1);
+    expect(body.today.audioOutS).toBeGreaterThan(0);
+    expect(body.latency.totalMs?.count).toBe(1);
+    expect(body.clients).toEqual([
+      expect.objectContaining({ id: 'status-client', kind: 'simulator', connected: true }),
+    ]);
+    expect(JSON.stringify(body)).not.toContain('zkušební');
+
+    client.close();
+    await delay(50);
+    const after = (await (await status(s.port)).json()) as BackendStatus;
+    expect(after.clients[0]?.connected).toBe(false);
+  });
+
+  it('requires an admin token when auth is on', async () => {
+    const s = await setup({ tokenSecret: TEST_SECRET });
+    expect((await status(s.port)).status).toBe(401);
+    const simulator = await createToken('simulator', 'web', TEST_SECRET);
+    expect((await status(s.port, simulator.token)).status).toBe(401);
+    const forged = await createToken('admin', 'web-admin', 'x'.repeat(40));
+    expect((await status(s.port, forged.token)).status).toBe(401);
+    const admin = await createToken('admin', 'web-admin', TEST_SECRET, 60);
+    const res = await status(s.port, admin.token);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('does not accept an admin token on the WebSocket', async () => {
+    await setup({ tokenSecret: TEST_SECRET });
+    const { token } = await createToken('admin', 'web-admin', TEST_SECRET, 60);
+    const client = await connect();
+    client.hello({ token });
+    expect(await client.next('error')).toMatchObject({ code: 'unauthorized' });
+    expect(await client.waitClose()).toBe(CLOSE_CODES.unauthorized);
   });
 });
 

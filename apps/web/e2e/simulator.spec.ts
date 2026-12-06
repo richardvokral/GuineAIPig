@@ -114,6 +114,24 @@ test('simulated connection loss reconnects automatically', async ({ page }) => {
 
 test('admin page shows the backend online in mock mode', async ({ page }) => {
   await page.goto('/admin');
-  await expect(page.getByText('online')).toBeVisible();
+  await expect(page.getByText('online', { exact: true })).toBeVisible();
   await expect(page.getByText('MOCK', { exact: true })).toBeVisible();
+});
+
+test('admin page shows daily usage and the simulator that connected', async ({ page }) => {
+  await connect(page);
+  await page.getByTestId('test-tone').click();
+  await expect(page.locator('.exchange').first()).toHaveClass(/result-completed/);
+  await page.goto('/admin');
+  await expect(page.getByTestId('budget')).toContainText(/[1-9]\d* \/ 200/);
+  await expect(page.getByTestId('clients')).toContainText('sim-');
+  await expect(page.getByText('Poslední výměny')).toBeVisible();
+});
+
+test('simulator settings survive a reload', async ({ page }) => {
+  await page.goto('/simulator');
+  await page.getByTestId('volume').fill('40');
+  await expect(page.getByText('40 %')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('volume')).toHaveValue('40');
 });
