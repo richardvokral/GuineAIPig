@@ -1,7 +1,7 @@
 # Stav projektu
 
 **Poslední aktualizace:** 6. 12. 2026  
-**Aktuální fáze:** 1 — Virtuální morče (rozpracováno). Fáze 0 hotová v kódu; objednávka hardwaru čeká na Richarda.
+**Aktuální fáze:** 2 — Odolnost a offline logika (rozpracováno). Fáze 1 hotová v kódu kromě skutečné AI a nasazení; objednávka hardwaru čeká na Richarda.
 
 ## Hotovo
 
@@ -35,6 +35,14 @@
     `apps/web`, Node 22). Návod `docs/DEPLOYMENT.md`. Pojistky: backend na Railway nenaběhne bez
     `SESSION_TOKEN_SECRET` a `ALLOWED_ORIGINS`; web na Vercelu bez `WEB_ACCESS_PASSWORD` vrací 503.
 
+- **Fáze 2 (rozpracováno):**
+  - Rozpoznání příkazů na backendu z přepisu (`apps/backend/src/commands.ts`): krátké rozkazovací
+    věty „pískej / zapískej / kvíkni …“ → `play_local_sound` `squeak`, „vrň / zavrň …“ → `purr`,
+    bez volání LLM a TTS. Otázky, zápor a delší věty jdou do LLM.
+  - Protokol 1.1.0 (verze protokolu na drátě zůstává 1): seznam lokálních zvuků a pravidla
+    příkazů v `PROTOCOL.md` 4.4, fixture `command-squeak.json`. Backend test přehrává všechny
+    konverzační fixtures proti mock backendu.
+
 ## Jen mock / simulace
 
 - **Celý backend běží jen v režimu `mock`.** Simulátor to ukazuje žlutým pruhem „MOCK režim“.
@@ -47,7 +55,7 @@
 ## Skutečně otestováno
 
 - Automatické testy (lokálně v cloudovém prostředí, 6. 12. 2026): protokol 82, klient 19, backend 54,
-  web 25, integrace 6, e2e v Chromiu 4. Backend testy pokrývají
+  web 25, integrace 6, e2e v Chromiu 4. Backend nově 82 (příkazy, přehrání fixtures). Backend testy pokrývají
   (běžná výměna, neplatné zprávy, zprávy před `hello`, `hello` timeout, nepodporovaná verze,
   autentizace, krátká/dlouhá promluva, timeout audia i zpracování, zrušení během zpracování
   i odpovědi, souběžná výměna, chyby STT/LLM/TTS, rate limit, denní limit, ping, idle timeout,
@@ -92,3 +100,4 @@ Fáze 1 podle PRD, oddíl 6:
 | 6. 12. 2026 | Fáze 0: monorepo, protokol v1, mock backend, CI, `.env.example`. |
 | 6. 12. 2026 | Fáze 1: klient protokolu, webový simulátor, administrace, integrační a e2e testy (mock). |
 | 6. 12. 2026 | Fáze 1: konfigurace nasazení Railway a Vercel, `docs/DEPLOYMENT.md` (nenasazeno). |
+| 6. 12. 2026 | Fáze 2: příkazy z přepisu („pískej“ → lokální zvuk), seznam lokálních zvuků v protokolu. |

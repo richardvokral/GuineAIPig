@@ -210,6 +210,55 @@ describe('exchange', () => {
     expect(await client.next('response_end')).toMatchObject({ reason: 'error' });
   });
 
+  it('answers a command with a local sound instead of LLM and TTS', async () => {
+    let chatCalls = 0;
+    let ttsCalls = 0;
+    const history: ChatTurn[][] = [];
+    await setup(
+      {},
+      {},
+      {
+        stt: { name: 'stt', transcribe: () => Promise.resolve('Morčátko, zapískej!') },
+        chat: {
+          name: 'chat',
+          reply: (input) => {
+            chatCalls++;
+            history.push([...input.history]);
+            return Promise.resolve('Kvík!');
+          },
+        },
+        tts: {
+          name: 'tts',
+          // eslint-disable-next-line require-yield
+          async *synthesize() {
+            ttsCalls++;
+          },
+        },
+      },
+    );
+    const client = await ready({ id: 'cmd-client' });
+    client.utterance('c1', 800);
+    expect(await client.next('transcript')).toMatchObject({ text: 'Morčátko, zapískej!' });
+    expect(await client.next('play_local_sound')).toEqual({
+      type: 'play_local_sound',
+      exchangeId: 'c1',
+      sound: 'squeak',
+    });
+    const end = await client.next('response_end');
+    expect(end).toMatchObject({ exchangeId: 'c1', reason: 'completed' });
+    expect(end.metrics?.llmMs).toBeUndefined();
+    expect(end.metrics?.totalMs).toBeGreaterThanOrEqual(0);
+    expect(client.messages().some((m) => m.type === 'response_start')).toBe(false);
+    expect(client.binaryBytes()).toBe(0);
+    expect(chatCalls).toBe(0);
+    expect(ttsCalls).toBe(0);
+    // Příkaz zůstane v kontextu další konverzace.
+    client.utterance('c2', 800);
+    await client.next('response_end');
+    expect(chatCalls).toBe(0); // i druhá promluva je příkaz (stejný mock STT)
+    expect(history).toEqual([]);
+  });
+
   it('rejects a too short utterance', async () => {
     await setup();
     const client = await ready();

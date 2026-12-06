@@ -85,3 +85,30 @@ export function audioBytesToMs(bytes: number): number {
 export function msToAudioBytes(ms: number): number {
   return Math.round((ms / 1000) * AUDIO_FORMAT.sampleRate) * BYTES_PER_SAMPLE;
 }
+
+/**
+ * Lokální zvuky zařízení (uložené ve flash, v simulátoru v `assets/sounds/`). Viz PROTOCOL.md 4.4.
+ * Neznámý název z `play_local_sound` klient nahradí zvukem DEFAULT_LOCAL_SOUND.
+ */
+export const LOCAL_SOUNDS = [
+  'squeak',
+  'squeak_long',
+  'purr',
+  'listening',
+  'error',
+  'offline',
+  'setup',
+] as const;
+export type LocalSoundName = (typeof LOCAL_SOUNDS)[number];
+export const DEFAULT_LOCAL_SOUND: LocalSoundName = 'squeak';
+
+/** Ze kterých zvuků zařízení náhodně vybírá reakci na wake-up slovo bez sítě (PRD 3.3). */
+export const OFFLINE_REACTION_SOUNDS = [
+  'squeak',
+  'squeak_long',
+  'purr',
+] as const satisfies readonly LocalSoundName[];
+
+export function isLocalSoundName(sound: string): sound is LocalSoundName {
+  return (LOCAL_SOUNDS as readonly string[]).includes(sound);
+}

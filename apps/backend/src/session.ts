@@ -21,6 +21,7 @@ import {
   type ResponseEndReason,
   type ServerMessage,
 } from '@guineaipig/protocol';
+import { detectCommand } from './commands.js';
 import type { ConversationStore } from './history.js';
 import type { DailyBudget, RateLimiter } from './limits.js';
 import type { Logger } from './logger.js';
@@ -352,6 +353,27 @@ export class Session {
       if (this.deps.logTranscripts) this.log('info', 'transcript', { exchangeId: ex.id, userText });
       if (userText === '') {
         this.fail(ex, 'no_speech', 'nothing recognised');
+        return;
+      }
+
+      // Příkaz („Pískej!“): lokální zvuk na zařízení, bez LLM a TTS (PROTOCOL.md 4.4).
+      const command = detectCommand(userText);
+      if (command) {
+        history.append(
+          this.clientId,
+          { role: 'user', text: userText },
+          { role: 'assistant', text: command.historyText },
+        );
+        ex.stage = 'responding';
+        clearTimeout(ex.timer);
+        this.send({ type: 'play_local_sound', exchangeId: ex.id, sound: command.sound });
+        metrics.totalMs = this.now() - ex.audioEndAt;
+        this.log('info', 'exchange_completed', {
+          exchangeId: ex.id,
+          command: command.sound,
+          ...metrics,
+        });
+        this.endExchange(ex, 'completed', metrics);
         return;
       }
 

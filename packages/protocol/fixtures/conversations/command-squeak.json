@@ -1,0 +1,31 @@
+{
+  "description": "Příkaz „Pískej!“: místo hlasové odpovědi pokyn přehrát lokální zvuk. Mock STT vrací „Pískej!“ pro promluvu 1,4 s.",
+  "steps": [
+    {
+      "from": "client",
+      "message": {
+        "type": "hello",
+        "protocol": 1,
+        "client": { "kind": "simulator", "id": "sim-1", "version": "0.1.0" }
+      }
+    },
+    { "from": "server", "expectType": "welcome" },
+    {
+      "from": "client",
+      "message": { "type": "audio_start", "exchangeId": "c1", "trigger": "button" }
+    },
+    { "from": "client", "binaryBytes": 3200, "repeat": 14 },
+    {
+      "from": "client",
+      "message": { "type": "audio_end", "exchangeId": "c1", "reason": "silence" }
+    },
+    { "from": "server", "expectType": "transcript", "exchangeId": "c1", "text": "Pískej!" },
+    { "from": "server", "expectType": "play_local_sound", "exchangeId": "c1", "sound": "squeak" },
+    {
+      "from": "server",
+      "expectType": "response_end",
+      "exchangeId": "c1",
+      "reason": "completed"
+    }
+  ]
+}

@@ -61,7 +61,7 @@ generuje ho klient a v rámci spojení má být jedinečný.
 | `welcome` | `protocol: 1`, `sessionId`, `mode: "mock" \| "live"`, `serverVersion`, `audio: { format, sampleRate, channels }`, `limits` (oddíl 5) | Spojení přijato. `mode: "mock"` = odpovědi jsou simulované, klient to musí zřetelně zobrazit. |
 | `transcript` | `exchangeId`, `text` | Přepis promluvy. |
 | `response_start` | `exchangeId`, `text` | Začátek hlasové odpovědi; `text` je celé znění. Následují binární rámce s audiem. |
-| `play_local_sound` | `exchangeId`, `sound` | Pokyn přehrát lokální zvuk (např. `squeak`). Používá se místo TTS u příkazů („pískej“) od fáze 2. |
+| `play_local_sound` | `exchangeId`, `sound` | Pokyn přehrát lokální zvuk (oddíl 4.4). Používá se místo TTS u příkazů („pískej“). |
 | `response_end` | `exchangeId`, `reason: "completed" \| "cancelled" \| "error"`, `metrics?` | Konec výměny. Viz invariant níže. |
 | `error` | `code`, `message`, `fatal: boolean`, `exchangeId?` | Chyba. Kódy v oddílu 6. `message` je pro log, ne pro dítě. |
 | `ping` | `id`, `t` | Udržení spojení. |
@@ -87,7 +87,13 @@ klient                                   backend
   │◀────────────── response_end {"a1"} ────│  reason: completed
 ```
 
-Příkaz od fáze 2: místo `response_start` + audio přijde `play_local_sound`, pak `response_end`.
+Příkaz (oddíl 4.4): místo `response_start` + audio přijde `play_local_sound`, pak `response_end`.
+
+```text
+  │◀──────────────── transcript {"a1"} ────│  „Pískej!“
+  │◀──── play_local_sound {"a1", squeak} ──│
+  │◀────────────── response_end {"a1"} ────│  reason: completed
+```
 
 ### 4.2 Pravidla
 
@@ -119,6 +125,29 @@ Příkaz od fáze 2: místo `response_start` + audio přijde `play_local_sound`,
 
 Dostupnost sítě je samostatný stav (`offline`): ztráta spojení ukončí běžící výměnu a klient se
 vrátí do čekání, jakmile se znovu připojí.
+
+### 4.4 Lokální zvuky a příkazy
+
+Zařízení má ve flash sadu krátkých zvuků. Backend ani klient neposílají jejich audio, jen název.
+
+| Název | Kdy |
+| --- | --- |
+| `squeak` | Příkaz „pískej“; náhodná reakce bez sítě. Výchozí zvuk. |
+| `squeak_long` | Náhodná reakce bez sítě. |
+| `purr` | Příkaz „vrň“; náhodná reakce bez sítě. |
+| `listening` | Začátek poslechu (aktivní mikrofon). |
+| `error` | Chyba výměny (backend, timeout). |
+| `offline` | Bez spojení s backendem. |
+| `setup` | Režim nastavení Wi-Fi (zařízení). |
+
+Pravidla:
+
+1. Neznámý název v `play_local_sound` klient nahradí zvukem `squeak` (dopředná kompatibilita).
+2. Příkazy rozpoznává **backend z přepisu**, ne zařízení. Příkaz je jen krátká rozkazovací věta
+   („Pískej!“, „Morčátko, zapískej, prosím.“). Otázka nebo vyprávění („Proč pískáš?“) příkaz
+   není a jde do LLM. U příkazu se nevolá LLM ani TTS.
+3. Bez sítě zařízení po wake-up slovu přehraje náhodný zvuk z `squeak`, `squeak_long`, `purr`
+   (stavový automat zařízení, `DEVICE.md`).
 
 ## 5. Limity a timeouty
 
