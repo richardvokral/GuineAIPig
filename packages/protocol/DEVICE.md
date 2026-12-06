@@ -1,0 +1,134 @@
+# Stavový automat zařízení
+
+Chování morčete mezi tlačítkem / wake-up slovem, mikrofonem, reproduktorem a backendem.
+Platí pro webový simulátor i budoucí firmware (PRD 4, fáze 2 a 3). Protokol na drátě popisuje
+`PROTOCOL.md`; tady je, **co má klient dělat**.
+
+- Referenční implementace (TypeScript): `packages/client/src/device.ts`, čistá funkce
+  `deviceStep(stav, událost) → { stav, akce }`.
+- Testovací scénáře: `fixtures/device/*.json`. Firmware (C++) je má projít v hostových testech
+  stejně jako TypeScript.
+- Automat nemá časovače, zvuk ani síť. Ty dodává prostředí: provede akce a hlásí události.
+
+## 1. Stav
+
+| Pole | Hodnoty | Význam |
+| --- | --- | --- |
+| `power` | `off`, `on` | Zařízení vypnuté / zapnuté. Vypnuté ignoruje vše kromě `power_on`. |
+| `network` | `offline`, `online` | Má platné spojení s backendem (po `welcome`). |
+| `activity` | viz níže | Co morče právě dělá. |
+| `trigger` | `button`, `wake_word`, `ptt` | Čím začala běžící výměna. |
+| `simulated` | bool | Aktivace byla simulovaná (wake-up slovo v simulátoru). |
+| `autoEnd` | bool | Promluva končí tichem (~1 s). Push-to-talk končí ručně. |
+| `playing` | bool | Hraje zvuk (signál, odpověď, lokální zvuk). |
+| `serverDone` | bool | Backend výměnu dokončil, dohrává se audio. |
+
+Aktivity:
+
+| `activity` | Morče | Poznámka |
+| --- | --- | --- |
+| `idle` | čeká | Jediný stav, kde se reaguje na wake-up slovo. |
+| `activating` | poslouchá | Hraje signál `listening`; mikrofon se zapne až po něm. |
+| `listening` | poslouchá | Mikrofon je zapnutý a audio jde na backend. |
+| `processing` | zpracovává | Čeká na odpověď backendu. |
+| `responding` | mluví | Hraje odpověď nebo lokální zvuk z příkazu. |
+| `reacting` | mluví / chyba | Lokální zvuk mimo výměnu: reakce bez sítě, signál chyby nebo offline. |
+
+Uživatelské rozhraní simulátoru odvozuje stav morčete takto: vypnuto (`power: off`),
+poslouchá (`activating`, `listening`), zpracovává, mluví (`responding`, `reacting`), offline
+(`idle` bez sítě), čeká (`idle` se sítí). Chybu ukazuje krátce po chybě výměny.
+
+## 2. Události (vstupy)
+
+| Událost | Kdo ji hlásí |
+| --- | --- |
+| `power_on`, `power_off` | Zapnutí / vypnutí. |
+| `network_up`, `network_down` | Klient protokolu: `welcome` přijato / spojení ztraceno. |
+| `wake_word` (`simulated?`) | Detektor wake-up slova (v simulátoru tlačítko SIMULACE). |
+| `button` | Krátký stisk tlačítka na zařízení. |
+| `ptt_down`, `ptt_up` | Jen simulátor: push-to-talk (mezerník, tlačítko Mluvit). |
+| `stop` | Jen simulátor: tlačítko Stop v UI. |
+| `file_sent` | Jen simulátor: prostředí odeslalo promluvu ze souboru celou. |
+| `silence` | Detektor ticha: ~1 s ticha po řeči. |
+| `max_length` | Promluva dosáhla `maxUtteranceMs`. |
+| `capture_failed` | Mikrofon nejde spustit. |
+| `playback_done` | Všechno zařazené audio dohrálo. |
+| `response_audio` | Přišlo audio odpovědi (stačí první rámec). |
+| `local_sound` (`sound`) | Backend poslal `play_local_sound`. |
+| `response_end` (`reason`) | Backend poslal `response_end`. |
+| `watchdog` | Vypršel hlídací časovač (oddíl 4). |
+
+## 3. Akce (výstupy)
+
+| Akce | Co má prostředí udělat |
+| --- | --- |
+| `connect`, `disconnect` | Připojit se k backendu (s reconnectem) / odpojit se. |
+| `play_sound` (`sound`) | Přehrát lokální zvuk (`PROTOCOL.md` 4.4). |
+| `play_random_sound` (`from: offline_reaction`) | Přehrát náhodný zvuk z `squeak`, `squeak_long`, `purr`. |
+| `stop_playback` | Okamžitě umlčet reproduktor a zahodit frontu. |
+| `start_capture`, `stop_capture` | Zapnout / vypnout mikrofon. |
+| `send_audio_start` (`trigger`, `simulated`) | Poslat `audio_start` a pak audio z mikrofonu. |
+| `send_audio_end` (`reason`) | Poslat `audio_end` (pokud už neodešlo). |
+| `send_cancel` (`reason`) | Poslat `cancel` a zahazovat audio té výměny. |
+| `arm_watchdog` (`stage`) | Nastavit (přenastavit) hlídací časovač pro fázi. |
+| `clear_watchdog` | Zrušit hlídací časovač. |
+
+## 4. Hlídací časovač
+
+Klient nesmí zůstat viset, když backend přestane odpovídat a spojení přitom nespadne.
+
+| `stage` | Doba | Po vypršení |
+| --- | --- | --- |
+| `listening` | `maxUtteranceMs` + 1 s | Jako `max_length`. |
+| `processing` | `processingTimeoutMs` + 5 s | `cancel` (`client_error`), zvuk `error`. |
+| `responding` | `maxResponseMs` + `processingTimeoutMs` | `cancel` (`client_error`), zvuk `error`. |
+
+Limity jsou z `welcome.limits`.
+
+## 5. Přechody
+
+Nevyjmenovaná kombinace stavu a události nic nemění a nemá akce.
+
+| Aktivita | Událost | Podmínka | Nová aktivita | Akce |
+| --- | --- | --- | --- | --- |
+| (vypnuto) | `power_on` | | `idle`, offline | `connect` |
+| jakákoli | `power_off` | | vypnuto | ukončení¹, `disconnect` |
+| jakákoli | `network_up` | | beze změny, online | |
+| jakákoli | `network_down` | byla online | `reacting`, offline | ukončení¹, `play_sound offline` |
+| `idle` | `wake_word` | online | `activating` | `play_sound listening` |
+| `idle` | `wake_word` | offline | `reacting` | `play_random_sound offline_reaction` |
+| `idle` | `button`, `ptt_down` | online | `activating` | `play_sound listening` |
+| `idle` | `button`, `ptt_down` | offline | `reacting` | `play_sound offline` |
+| `activating` | `playback_done` | | `listening` | `start_capture`, `send_audio_start`, `arm_watchdog listening` |
+| `activating` | `button`, `stop`, `ptt_up`² | | `idle` | `stop_playback` |
+| `reacting` | `button`, `stop` | | `idle` | `stop_playback` |
+| `listening` | `silence` | `autoEnd` | `processing` | `stop_capture`, `send_audio_end silence`, `arm_watchdog processing` |
+| `listening` | `button`, `ptt_up`² | | `processing` | totéž s `released` |
+| `listening` | `max_length`, `watchdog` | | `processing` | totéž s `max_length` |
+| `listening` | `capture_failed` | | `reacting` | `send_cancel client_error`, ukončení¹, `play_sound error` |
+| `idle` | `file_sent` | online | `processing` | `arm_watchdog processing` |
+| `processing` | `response_audio` | | `responding` | `arm_watchdog responding` |
+| `processing`, `responding` | `local_sound` | | `responding` | `play_sound` (neznámý → `squeak`), `arm_watchdog responding` |
+| `responding` | `response_end completed` | hraje | beze změny, `serverDone` | |
+| `listening`, `processing`, `responding` | `response_end completed` | nehraje | `idle` | ukončení¹ |
+| `responding` | `playback_done` | `serverDone` | `idle` | `clear_watchdog` |
+| `reacting` | `playback_done` | | `idle` | |
+| `listening`, `processing`, `responding` | `response_end cancelled` | | `idle` | ukončení¹ |
+| `listening`, `processing`, `responding` | `response_end error` | | `reacting` | ukončení¹, `play_sound error` |
+| `processing`, `responding` | `button` | | `idle` | `send_cancel button`, ukončení¹ |
+| `listening`, `processing`, `responding` | `stop` | | `idle` | `send_cancel user`, ukončení¹ |
+| `processing`, `responding` | `watchdog` | | `reacting` | `send_cancel client_error`, ukončení¹, `play_sound error` |
+
+¹ Ukončení = podle stavu `stop_capture` (při poslechu), `clear_watchdog` (při poslechu,
+zpracování a odpovědi) a `stop_playback` (když hraje), v tomto pořadí.
+² `ptt_up` jen když výměnu začal `ptt_down`.
+
+## 6. Zásady
+
+- **Bez sítě morče nikdy nezamrzne:** wake-up slovo dá náhodné písknutí, tlačítko signál
+  offline. Ztráta spojení během výměny ji ukončí a vrátí morče do čekání (PRD 2, 3.3).
+- **Wake-up slovo se ignoruje mimo `idle`.** Dokud nefunguje AEC, morče nesmí spustit samo sebe
+  vlastním zvukem a přerušení řečí není (fáze 5).
+- **Tlačítko vždy funguje:** začne poslech, ukončí promluvu, nebo zastaví odpověď.
+- Zprávy backendu k výměně, která už skončila (např. `response_end cancelled` po místním
+  zrušení), se ignorují.

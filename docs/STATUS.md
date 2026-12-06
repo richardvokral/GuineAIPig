@@ -42,6 +42,11 @@
   - Protokol 1.1.0 (verze protokolu na drátě zůstává 1): seznam lokálních zvuků a pravidla
     příkazů v `PROTOCOL.md` 4.4, fixture `command-squeak.json`. Backend test přehrává všechny
     konverzační fixtures proti mock backendu.
+  - Stavový automat zařízení (`packages/protocol/DEVICE.md`, implementace
+    `packages/client/src/device.ts`): stavy čeká / aktivace / poslech / zpracování / odpověď /
+    lokální reakce, dostupnost sítě, hlídací časovače, chování bez sítě (wake-up slovo → náhodné
+    písknutí, tlačítko → signál offline). 7 sdílených scénářů v `fixtures/device/` pro budoucí
+    hostové testy firmwaru. Simulátor ho zatím nepoužívá (další krok).
 
 ## Jen mock / simulace
 

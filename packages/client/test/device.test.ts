@@ -1,0 +1,115 @@
+/**
+ * Stavový automat zařízení proti sdíleným scénářům z packages/protocol/fixtures/device
+ * (stejné scénáře má projít firmware v hostových testech).
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  deviceStep,
+  INITIAL_DEVICE_STATE,
+  type DeviceAction,
+  type DeviceEvent,
+  type DeviceState,
+} from '../src/device.js';
+
+interface Scenario {
+  description: string;
+  initial: Partial<DeviceState>;
+  steps: Array<{ event: DeviceEvent; actions: DeviceAction[]; state: Record<string, unknown> }>;
+}
+
+const dir = new URL('../../protocol/fixtures/device/', import.meta.url);
+const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
+const scenarios = files.map(
+  (file) => [file, JSON.parse(readFileSync(new URL(file, dir), 'utf8')) as Scenario] as const,
+);
+
+/** V JSON je „žádná hodnota“ null; ve stavu undefined. */
+function expected(state: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(state).map(([k, v]) => [k, v ?? undefined]));
+}
+
+describe('device state machine scenarios', () => {
+  it.each(scenarios)('%s', (_file, scenario) => {
+    let state: DeviceState = { ...INITIAL_DEVICE_STATE, ...expected(scenario.initial) };
+    scenario.steps.forEach((step, i) => {
+      const result = deviceStep(state, step.event);
+      const where = `step ${i + 1}: ${JSON.stringify(step.event)}`;
+      expect(result.actions, where).toEqual(step.actions);
+      expect(result.state, where).toMatchObject(expected(step.state));
+      state = result.state;
+    });
+  });
+
+  it('covers every event and action type', () => {
+    const events = new Set<string>();
+    const actions = new Set<string>();
+    for (const [, scenario] of scenarios) {
+      for (const step of scenario.steps) {
+        events.add(step.event.type);
+        for (const action of step.actions) actions.add(action.type);
+      }
+    }
+    const allEvents: Array<DeviceEvent['type']> = [
+      'power_on',
+      'power_off',
+      'network_up',
+      'network_down',
+      'wake_word',
+      'button',
+      'ptt_down',
+      'ptt_up',
+      'stop',
+      'file_sent',
+      'silence',
+      'max_length',
+      'capture_failed',
+      'playback_done',
+      'response_audio',
+      'local_sound',
+      'response_end',
+      'watchdog',
+    ];
+    const allActions: Array<DeviceAction['type']> = [
+      'connect',
+      'disconnect',
+      'play_sound',
+      'play_random_sound',
+      'stop_playback',
+      'start_capture',
+      'stop_capture',
+      'send_audio_start',
+      'send_audio_end',
+      'send_cancel',
+      'arm_watchdog',
+      'clear_watchdog',
+    ];
+    expect([...allEvents].filter((e) => !events.has(e))).toEqual([]);
+    expect([...allActions].filter((a) => !actions.has(a))).toEqual([]);
+  });
+
+  it('stop always returns the device to idle', () => {
+    const activities: Array<DeviceState['activity']> = [
+      'idle',
+      'activating',
+      'listening',
+      'processing',
+      'responding',
+      'reacting',
+    ];
+    for (const activity of activities) {
+      for (const network of ['online', 'offline'] as const) {
+        const state: DeviceState = {
+          ...INITIAL_DEVICE_STATE,
+          power: 'on',
+          network,
+          activity,
+          trigger: 'ptt',
+          playing: activity !== 'idle' && activity !== 'listening' && activity !== 'processing',
+        };
+        const stopped = deviceStep(state, { type: 'stop' }).state;
+        expect(stopped.activity, `${activity}/${network}`).toBe('idle');
+      }
+    }
+  });
+});

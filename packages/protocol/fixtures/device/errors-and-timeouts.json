@@ -1,0 +1,99 @@
+{
+  "description": "Chyba backendu, hlídací časovač při zpracování i poslechu, nefunkční mikrofon, neznámý lokální zvuk.",
+  "initial": {
+    "power": "on",
+    "network": "online",
+    "activity": "processing",
+    "trigger": "button",
+    "autoEnd": true
+  },
+  "steps": [
+    {
+      "event": { "type": "response_end", "reason": "error" },
+      "actions": [{ "type": "clear_watchdog" }, { "type": "play_sound", "sound": "error" }],
+      "state": { "activity": "reacting", "playing": true, "trigger": null }
+    },
+    { "event": { "type": "playback_done" }, "actions": [], "state": { "activity": "idle" } },
+    {
+      "event": { "type": "file_sent" },
+      "actions": [{ "type": "arm_watchdog", "stage": "processing" }],
+      "state": { "activity": "processing" }
+    },
+    {
+      "event": { "type": "watchdog" },
+      "actions": [
+        { "type": "send_cancel", "reason": "client_error" },
+        { "type": "clear_watchdog" },
+        { "type": "play_sound", "sound": "error" }
+      ],
+      "state": { "activity": "reacting" }
+    },
+    { "event": { "type": "watchdog" }, "actions": [], "state": { "activity": "reacting" } },
+    { "event": { "type": "playback_done" }, "actions": [], "state": { "activity": "idle" } },
+    {
+      "event": { "type": "button" },
+      "actions": [{ "type": "play_sound", "sound": "listening" }],
+      "state": { "activity": "activating" }
+    },
+    {
+      "event": { "type": "playback_done" },
+      "actions": [
+        { "type": "start_capture" },
+        { "type": "send_audio_start", "trigger": "button", "simulated": false },
+        { "type": "arm_watchdog", "stage": "listening" }
+      ],
+      "state": { "activity": "listening" }
+    },
+    {
+      "event": { "type": "watchdog" },
+      "actions": [
+        { "type": "stop_capture" },
+        { "type": "send_audio_end", "reason": "max_length" },
+        { "type": "arm_watchdog", "stage": "processing" }
+      ],
+      "state": { "activity": "processing" }
+    },
+    {
+      "event": { "type": "local_sound", "sound": "unknown_future_sound" },
+      "actions": [
+        { "type": "play_sound", "sound": "squeak" },
+        { "type": "arm_watchdog", "stage": "responding" }
+      ],
+      "state": { "activity": "responding" }
+    },
+    {
+      "event": { "type": "playback_done" },
+      "actions": [],
+      "state": { "activity": "responding", "playing": false }
+    },
+    {
+      "event": { "type": "response_end", "reason": "completed" },
+      "actions": [{ "type": "clear_watchdog" }],
+      "state": { "activity": "idle" }
+    },
+    {
+      "event": { "type": "wake_word" },
+      "actions": [{ "type": "play_sound", "sound": "listening" }],
+      "state": { "activity": "activating" }
+    },
+    {
+      "event": { "type": "playback_done" },
+      "actions": [
+        { "type": "start_capture" },
+        { "type": "send_audio_start", "trigger": "wake_word", "simulated": false },
+        { "type": "arm_watchdog", "stage": "listening" }
+      ],
+      "state": { "activity": "listening" }
+    },
+    {
+      "event": { "type": "capture_failed" },
+      "actions": [
+        { "type": "send_cancel", "reason": "client_error" },
+        { "type": "stop_capture" },
+        { "type": "clear_watchdog" },
+        { "type": "play_sound", "sound": "error" }
+      ],
+      "state": { "activity": "reacting" }
+    }
+  ]
+}

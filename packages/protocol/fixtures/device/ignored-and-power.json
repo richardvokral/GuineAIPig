@@ -1,0 +1,74 @@
+{
+  "description": "Wake-up slovo během odpovědi se ignoruje (bez AEC by se morče spouštělo samo), vypnutí vše ukončí a vypnuté zařízení nereaguje.",
+  "initial": {
+    "power": "on",
+    "network": "online",
+    "activity": "responding",
+    "trigger": "wake_word",
+    "autoEnd": true,
+    "playing": true
+  },
+  "steps": [
+    { "event": { "type": "wake_word" }, "actions": [], "state": { "activity": "responding" } },
+    { "event": { "type": "ptt_down" }, "actions": [], "state": { "activity": "responding" } },
+    { "event": { "type": "ptt_up" }, "actions": [], "state": { "activity": "responding" } },
+    { "event": { "type": "silence" }, "actions": [], "state": { "activity": "responding" } },
+    { "event": { "type": "power_on" }, "actions": [], "state": { "power": "on" } },
+    {
+      "event": { "type": "power_off" },
+      "actions": [
+        { "type": "clear_watchdog" },
+        { "type": "stop_playback" },
+        { "type": "disconnect" }
+      ],
+      "state": { "power": "off", "network": "offline", "activity": "idle", "playing": false }
+    },
+    {
+      "event": { "type": "button" },
+      "actions": [],
+      "state": { "power": "off", "activity": "idle" }
+    },
+    { "event": { "type": "network_up" }, "actions": [], "state": { "network": "offline" } },
+    { "event": { "type": "wake_word" }, "actions": [], "state": { "activity": "idle" } },
+    {
+      "event": { "type": "power_on" },
+      "actions": [{ "type": "connect" }],
+      "state": { "power": "on", "network": "offline" }
+    },
+    { "event": { "type": "network_up" }, "actions": [], "state": { "network": "online" } },
+    {
+      "event": { "type": "ptt_down" },
+      "actions": [{ "type": "play_sound", "sound": "listening" }],
+      "state": { "activity": "activating" }
+    },
+    {
+      "event": { "type": "ptt_up" },
+      "actions": [{ "type": "stop_playback" }],
+      "state": { "activity": "idle" }
+    },
+    {
+      "event": { "type": "button" },
+      "actions": [{ "type": "play_sound", "sound": "listening" }],
+      "state": { "activity": "activating" }
+    },
+    { "event": { "type": "ptt_up" }, "actions": [], "state": { "activity": "activating" } },
+    {
+      "event": { "type": "playback_done" },
+      "actions": [
+        { "type": "start_capture" },
+        { "type": "send_audio_start", "trigger": "button", "simulated": false },
+        { "type": "arm_watchdog", "stage": "listening" }
+      ],
+      "state": { "activity": "listening" }
+    },
+    {
+      "event": { "type": "power_off" },
+      "actions": [
+        { "type": "stop_capture" },
+        { "type": "clear_watchdog" },
+        { "type": "disconnect" }
+      ],
+      "state": { "power": "off" }
+    }
+  ]
+}

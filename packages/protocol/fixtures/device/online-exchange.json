@@ -1,0 +1,226 @@
+{
+  "description": "Zapnutí, simulované wake-up slovo, promluva ukončená tichem, odpověď dohraje až po response_end. Druhá promluva push-to-talk narazí na maximální délku; backend skončí bez audia.",
+  "initial": {},
+  "steps": [
+    {
+      "event": {
+        "type": "power_on"
+      },
+      "actions": [
+        {
+          "type": "connect"
+        }
+      ],
+      "state": {
+        "power": "on",
+        "network": "offline",
+        "activity": "idle"
+      }
+    },
+    {
+      "event": {
+        "type": "network_up"
+      },
+      "actions": [],
+      "state": {
+        "network": "online"
+      }
+    },
+    {
+      "event": {
+        "type": "wake_word",
+        "simulated": true
+      },
+      "actions": [
+        {
+          "type": "play_sound",
+          "sound": "listening"
+        }
+      ],
+      "state": {
+        "activity": "activating",
+        "trigger": "wake_word",
+        "simulated": true,
+        "autoEnd": true,
+        "playing": true
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [
+        {
+          "type": "start_capture"
+        },
+        {
+          "type": "send_audio_start",
+          "trigger": "wake_word",
+          "simulated": true
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "listening"
+        }
+      ],
+      "state": {
+        "activity": "listening",
+        "playing": false
+      }
+    },
+    {
+      "event": {
+        "type": "silence"
+      },
+      "actions": [
+        {
+          "type": "stop_capture"
+        },
+        {
+          "type": "send_audio_end",
+          "reason": "silence"
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "processing"
+        }
+      ],
+      "state": {
+        "activity": "processing"
+      }
+    },
+    {
+      "event": {
+        "type": "response_audio"
+      },
+      "actions": [
+        {
+          "type": "arm_watchdog",
+          "stage": "responding"
+        }
+      ],
+      "state": {
+        "activity": "responding",
+        "playing": true
+      }
+    },
+    {
+      "event": {
+        "type": "response_audio"
+      },
+      "actions": [],
+      "state": {
+        "activity": "responding"
+      }
+    },
+    {
+      "event": {
+        "type": "response_end",
+        "reason": "completed"
+      },
+      "actions": [],
+      "state": {
+        "activity": "responding",
+        "serverDone": true
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [
+        {
+          "type": "clear_watchdog"
+        }
+      ],
+      "state": {
+        "activity": "idle",
+        "playing": false,
+        "serverDone": false,
+        "trigger": null
+      }
+    },
+    {
+      "event": {
+        "type": "ptt_down"
+      },
+      "actions": [
+        {
+          "type": "play_sound",
+          "sound": "listening"
+        }
+      ],
+      "state": {
+        "activity": "activating",
+        "trigger": "ptt",
+        "autoEnd": false
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [
+        {
+          "type": "start_capture"
+        },
+        {
+          "type": "send_audio_start",
+          "trigger": "ptt",
+          "simulated": false
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "listening"
+        }
+      ],
+      "state": {
+        "activity": "listening"
+      }
+    },
+    {
+      "event": {
+        "type": "max_length"
+      },
+      "actions": [
+        {
+          "type": "stop_capture"
+        },
+        {
+          "type": "send_audio_end",
+          "reason": "max_length"
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "processing"
+        }
+      ],
+      "state": {
+        "activity": "processing"
+      }
+    },
+    {
+      "event": {
+        "type": "ptt_up"
+      },
+      "actions": [],
+      "state": {
+        "activity": "processing"
+      }
+    },
+    {
+      "event": {
+        "type": "response_end",
+        "reason": "completed"
+      },
+      "actions": [
+        {
+          "type": "clear_watchdog"
+        }
+      ],
+      "state": {
+        "activity": "idle"
+      }
+    }
+  ]
+}

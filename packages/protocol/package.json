@@ -16,7 +16,8 @@
     "dist",
     "fixtures",
     "schema",
-    "PROTOCOL.md"
+    "PROTOCOL.md",
+    "DEVICE.md"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

@@ -1,0 +1,39 @@
+{
+  "description": "Bez sítě: wake-up slovo přehraje náhodný morčecí zvuk, tlačítko signál offline. Nic se neposílá.",
+  "initial": { "power": "on", "network": "offline" },
+  "steps": [
+    {
+      "event": { "type": "wake_word", "simulated": true },
+      "actions": [{ "type": "play_random_sound", "from": "offline_reaction" }],
+      "state": { "activity": "reacting", "playing": true }
+    },
+    {
+      "event": { "type": "wake_word", "simulated": true },
+      "actions": [],
+      "state": { "activity": "reacting" }
+    },
+    {
+      "event": { "type": "playback_done" },
+      "actions": [],
+      "state": { "activity": "idle", "playing": false }
+    },
+    {
+      "event": { "type": "button" },
+      "actions": [{ "type": "play_sound", "sound": "offline" }],
+      "state": { "activity": "reacting" }
+    },
+    {
+      "event": { "type": "button" },
+      "actions": [{ "type": "stop_playback" }],
+      "state": { "activity": "idle", "playing": false }
+    },
+    {
+      "event": { "type": "ptt_down" },
+      "actions": [{ "type": "play_sound", "sound": "offline" }],
+      "state": { "activity": "reacting" }
+    },
+    { "event": { "type": "ptt_up" }, "actions": [], "state": { "activity": "reacting" } },
+    { "event": { "type": "playback_done" }, "actions": [], "state": { "activity": "idle" } },
+    { "event": { "type": "file_sent" }, "actions": [], "state": { "activity": "idle" } }
+  ]
+}

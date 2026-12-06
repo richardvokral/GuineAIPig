@@ -1,0 +1,79 @@
+{
+  "description": "Zastavení odpovědi tlačítkem a tlačítkem Stop; opožděné response_end ke zrušené výměně se ignoruje.",
+  "initial": {
+    "power": "on",
+    "network": "online",
+    "activity": "processing",
+    "trigger": "button",
+    "autoEnd": true
+  },
+  "steps": [
+    {
+      "event": { "type": "response_audio" },
+      "actions": [{ "type": "arm_watchdog", "stage": "responding" }],
+      "state": { "activity": "responding", "playing": true }
+    },
+    {
+      "event": { "type": "button" },
+      "actions": [
+        { "type": "send_cancel", "reason": "button" },
+        { "type": "clear_watchdog" },
+        { "type": "stop_playback" }
+      ],
+      "state": { "activity": "idle", "playing": false, "trigger": null }
+    },
+    {
+      "event": { "type": "response_end", "reason": "cancelled" },
+      "actions": [],
+      "state": { "activity": "idle" }
+    },
+    {
+      "event": { "type": "response_audio" },
+      "actions": [],
+      "state": { "activity": "idle", "playing": false }
+    },
+    {
+      "event": { "type": "ptt_down" },
+      "actions": [{ "type": "play_sound", "sound": "listening" }],
+      "state": { "activity": "activating" }
+    },
+    {
+      "event": { "type": "stop" },
+      "actions": [{ "type": "stop_playback" }],
+      "state": { "activity": "idle" }
+    },
+    {
+      "event": { "type": "ptt_down" },
+      "actions": [{ "type": "play_sound", "sound": "listening" }],
+      "state": { "activity": "activating" }
+    },
+    {
+      "event": { "type": "playback_done" },
+      "actions": [
+        { "type": "start_capture" },
+        { "type": "send_audio_start", "trigger": "ptt", "simulated": false },
+        { "type": "arm_watchdog", "stage": "listening" }
+      ],
+      "state": { "activity": "listening" }
+    },
+    {
+      "event": { "type": "stop" },
+      "actions": [
+        { "type": "send_cancel", "reason": "user" },
+        { "type": "stop_capture" },
+        { "type": "clear_watchdog" }
+      ],
+      "state": { "activity": "idle" }
+    },
+    {
+      "event": { "type": "file_sent" },
+      "actions": [{ "type": "arm_watchdog", "stage": "processing" }],
+      "state": { "activity": "processing" }
+    },
+    {
+      "event": { "type": "stop" },
+      "actions": [{ "type": "send_cancel", "reason": "user" }, { "type": "clear_watchdog" }],
+      "state": { "activity": "idle" }
+    }
+  ]
+}

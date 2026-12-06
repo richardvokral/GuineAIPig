@@ -2,6 +2,16 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 6. 12. 2026 — Fáze 2: příkazy a stavový automat
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Příkaz = krátká rozkazovací věta ze seznamu sloves (po odstranění oslovení a zdvořilostí); jinak LLM | Spolehlivé bez dalšího modelu; „Proč pískáš?“ nebo „Zapískej písničku“ nesmí spustit zvuk místo odpovědi. |
+| Seznam lokálních zvuků v protokolu, neznámý název → `squeak` | Zařízení a backend se shodnou na názvech; nové zvuky nerozbijí starší firmware. Verze protokolu na drátě zůstává 1 (balíček 1.1.0). |
+| Stavový automat zařízení jako čistá funkce + JSON scénáře | Stejné chování v simulátoru i firmwaru (PRD fáze 3: hostové testy); sdílí se specifikace a data, ne kód. |
+| Hlídací časovač na klientu (poslech, zpracování, odpověď) | Výpadek backendu bez zavření spojení nesmí klienta zablokovat (PRD fáze 2). |
+| Bez sítě: wake-up slovo → náhodný zvuk, tlačítko → signál `offline` | PRD 3.3; tlačítko slouží i k diagnostice. |
+
 ## 6. 12. 2026 — Fáze 1: nasazení
 
 | Rozhodnutí | Důvod |

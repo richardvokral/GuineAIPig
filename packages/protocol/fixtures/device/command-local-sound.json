@@ -1,0 +1,47 @@
+{
+  "description": "Tlačítko, promluva „Pískej!“ ukončená tlačítkem, backend pošle play_local_sound.",
+  "initial": { "power": "on", "network": "online" },
+  "steps": [
+    {
+      "event": { "type": "button" },
+      "actions": [{ "type": "play_sound", "sound": "listening" }],
+      "state": { "activity": "activating", "trigger": "button", "autoEnd": true }
+    },
+    {
+      "event": { "type": "playback_done" },
+      "actions": [
+        { "type": "start_capture" },
+        { "type": "send_audio_start", "trigger": "button", "simulated": false },
+        { "type": "arm_watchdog", "stage": "listening" }
+      ],
+      "state": { "activity": "listening" }
+    },
+    {
+      "event": { "type": "button" },
+      "actions": [
+        { "type": "stop_capture" },
+        { "type": "send_audio_end", "reason": "released" },
+        { "type": "arm_watchdog", "stage": "processing" }
+      ],
+      "state": { "activity": "processing" }
+    },
+    {
+      "event": { "type": "local_sound", "sound": "squeak" },
+      "actions": [
+        { "type": "play_sound", "sound": "squeak" },
+        { "type": "arm_watchdog", "stage": "responding" }
+      ],
+      "state": { "activity": "responding", "playing": true }
+    },
+    {
+      "event": { "type": "response_end", "reason": "completed" },
+      "actions": [],
+      "state": { "serverDone": true }
+    },
+    {
+      "event": { "type": "playback_done" },
+      "actions": [{ "type": "clear_watchdog" }],
+      "state": { "activity": "idle" }
+    }
+  ]
+}

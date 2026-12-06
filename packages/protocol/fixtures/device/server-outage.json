@@ -1,0 +1,44 @@
+{
+  "description": "Výpadek serveru během poslechu: výměna skončí, morče se ozve signálem offline a dál reaguje lokálně; po obnovení spojení zase normálně.",
+  "initial": { "power": "on", "network": "online" },
+  "steps": [
+    {
+      "event": { "type": "ptt_down" },
+      "actions": [{ "type": "play_sound", "sound": "listening" }],
+      "state": { "activity": "activating", "trigger": "ptt", "autoEnd": false }
+    },
+    {
+      "event": { "type": "playback_done" },
+      "actions": [
+        { "type": "start_capture" },
+        { "type": "send_audio_start", "trigger": "ptt", "simulated": false },
+        { "type": "arm_watchdog", "stage": "listening" }
+      ],
+      "state": { "activity": "listening" }
+    },
+    { "event": { "type": "silence" }, "actions": [], "state": { "activity": "listening" } },
+    {
+      "event": { "type": "network_down" },
+      "actions": [
+        { "type": "stop_capture" },
+        { "type": "clear_watchdog" },
+        { "type": "play_sound", "sound": "offline" }
+      ],
+      "state": { "activity": "reacting", "network": "offline", "trigger": null }
+    },
+    { "event": { "type": "network_down" }, "actions": [], "state": { "network": "offline" } },
+    { "event": { "type": "playback_done" }, "actions": [], "state": { "activity": "idle" } },
+    {
+      "event": { "type": "wake_word" },
+      "actions": [{ "type": "play_random_sound", "from": "offline_reaction" }],
+      "state": { "activity": "reacting" }
+    },
+    { "event": { "type": "playback_done" }, "actions": [], "state": { "activity": "idle" } },
+    { "event": { "type": "network_up" }, "actions": [], "state": { "network": "online" } },
+    {
+      "event": { "type": "wake_word" },
+      "actions": [{ "type": "play_sound", "sound": "listening" }],
+      "state": { "activity": "activating", "simulated": false }
+    }
+  ]
+}
