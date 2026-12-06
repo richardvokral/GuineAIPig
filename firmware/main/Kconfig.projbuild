@@ -9,4 +9,31 @@ menu "GuineAIPig"
             Hodnotu lze na konkrétní desce přepsat klíčem "backend_url" v NVS.
             Do repozitáře se žádná adresa nezapisuje.
 
+    config GUINEAPIG_FOLLOW_UP_MS
+        int "Čekání na další otázku (ms)"
+        range 0 10000
+        default 5000
+        help
+            Konverzace: jak dlouho morče po odpovědi samo (bez signálu) poslouchá další
+            otázku. Když během té doby řeč nezazní, výměna se zruší a morče krátce kvíkne.
+            0 = konverzace vypnutá, po odpovědi morče čeká na wake-up slovo nebo tlačítko.
+            Stejné nastavení má simulátor („Čekání na další otázku“).
+
+    config GUINEAPIG_SILENCE_MS
+        int "Ticho, které ukončí promluvu (ms)"
+        range 500 3000
+        default 1000
+        help
+            Kolik milisekund ticha po řeči ukončí promluvu (PRD 3.3: zhruba 1 s).
+
+    config GUINEAPIG_SPEECH_THRESHOLD_PERMILLE
+        int "Práh řeči (tisíciny plného rozsahu)"
+        range 5 100
+        default 20
+        help
+            Hlasitost bloku z mikrofonu (RMS v tisícinách plného rozsahu), od které se blok
+            počítá jako řeč. 20 = 0,02, stejně jako výchozí hodnota v simulátoru.
+            Na desce zatím nevyzkoušeno: hodnotu bude potřeba doladit podle skutečného
+            mikrofonu a zesílení kodeku ES8311.
+
 endmenu

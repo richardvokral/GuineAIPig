@@ -49,6 +49,7 @@ add_executable(guineapig_host_tests
   test_constants.cpp
   test_controller.cpp
   test_device.cpp
+  test_vad.cpp
 )
 target_link_libraries(guineapig_host_tests PRIVATE guineapig_core cjson doctest::doctest)
 target_compile_options(guineapig_host_tests PRIVATE -Wall -Wextra -Werror)

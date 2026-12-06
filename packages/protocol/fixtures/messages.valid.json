@@ -44,6 +44,11 @@
     }
   },
   {
+    "name": "audio_start of a follow-up question",
+    "direction": "client",
+    "message": { "type": "audio_start", "exchangeId": "ex_0003", "trigger": "follow_up" }
+  },
+  {
     "name": "audio_end released",
     "direction": "client",
     "message": { "type": "audio_end", "exchangeId": "a1", "reason": "released" }
@@ -57,6 +62,11 @@
     "name": "cancel by button",
     "direction": "client",
     "message": { "type": "cancel", "exchangeId": "a1", "reason": "button" }
+  },
+  {
+    "name": "cancel because no speech was heard",
+    "direction": "client",
+    "message": { "type": "cancel", "exchangeId": "ex_0003", "reason": "no_speech" }
   },
   {
     "name": "client ping",

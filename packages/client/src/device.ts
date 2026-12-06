@@ -19,7 +19,8 @@ import { RENEW_DETAIL, type ConnectionState } from './client.js';
 export type DeviceActivity =
   'idle' | 'activating' | 'listening' | 'processing' | 'responding' | 'reacting';
 
-export type ActivationTrigger = 'button' | 'wake_word' | 'ptt';
+/** `follow_up` = další otázka: morče po odpovědi samo poslouchá dál (konverzace). */
+export type ActivationTrigger = 'button' | 'wake_word' | 'ptt' | 'follow_up';
 export type WatchdogStage = 'connecting' | 'listening' | 'processing' | 'responding';
 
 export interface DeviceState {
@@ -55,6 +56,7 @@ export type DeviceEvent =
   | { type: 'stop' }
   | { type: 'file_sent' }
   | { type: 'silence' }
+  | { type: 'no_speech' }
   | { type: 'max_length' }
   | { type: 'capture_failed' }
   | { type: 'playback_done' }
@@ -81,6 +83,17 @@ export interface DeviceStep {
   state: DeviceState;
   actions: DeviceAction[];
 }
+
+/** Nastavení chování (ne stav): v simulátoru z nastavení, ve firmwaru z konfigurace. */
+export interface DeviceOptions {
+  /**
+   * Konverzace: po odpovědi na promluvu ukončenou tichem (wake-up slovo, tlačítko) morče
+   * samo poslouchá další otázku. Jak dlouho čeká na řeč, hlídá prostředí (`no_speech`).
+   */
+  followUp: boolean;
+}
+
+export const DEFAULT_DEVICE_OPTIONS: Readonly<DeviceOptions> = Object.freeze({ followUp: false });
 
 export const INITIAL_DEVICE_STATE: Readonly<DeviceState> = Object.freeze({
   power: 'off',
@@ -209,6 +222,29 @@ export function networkEvent(
   }
 }
 
+/**
+ * Výměna skončila odpovědí. V konverzaci (`followUp`) morče hned poslouchá další otázku bez
+ * signálu, jinak se vrátí do čekání. Push-to-talk konverzaci nezačíná (končí ručně).
+ */
+function afterReply(s: DeviceState, actions: DeviceAction[], options: DeviceOptions): DeviceStep {
+  if (!options.followUp || !s.autoEnd || s.network === 'offline') return idle(s, actions);
+  const next: DeviceState = {
+    ...s,
+    ...EXCHANGE_RESET,
+    trigger: 'follow_up',
+    autoEnd: true,
+    playing: false,
+  };
+  if (s.network === 'standby') {
+    // Spojení se mezitím obnovuje: počkat na něj jako při aktivaci, jen bez signálu.
+    return {
+      state: { ...next, activity: 'activating' },
+      actions: [{ type: 'connect' }, { type: 'arm_watchdog', stage: 'connecting' }],
+    };
+  }
+  return beginListening(next);
+}
+
 function endUtterance(s: DeviceState, reason: AudioEndReason): DeviceStep {
   return {
     state: { ...s, activity: 'processing' },
@@ -230,7 +266,11 @@ function failExchange(s: DeviceState, cancel?: CancelReason): DeviceStep {
   return react(s, [...actions, ...teardown(s)], { type: 'play_sound', sound: 'error' });
 }
 
-export function deviceStep(s: DeviceState, event: DeviceEvent): DeviceStep {
+export function deviceStep(
+  s: DeviceState,
+  event: DeviceEvent,
+  options: DeviceOptions = DEFAULT_DEVICE_OPTIONS,
+): DeviceStep {
   const none: DeviceStep = { state: s, actions: [] };
 
   if (s.power === 'off') {
@@ -344,6 +384,14 @@ export function deviceStep(s: DeviceState, event: DeviceEvent): DeviceStep {
     case 'silence':
       return s.activity === 'listening' && s.autoEnd ? endUtterance(s, 'silence') : none;
 
+    case 'no_speech':
+      // Detektor nezaslechl řeč: výměnu zrušit (bez přepisu a placených volání) a krátce kvíknout.
+      if (s.activity !== 'listening' || !s.autoEnd) return none;
+      return react(s, [{ type: 'send_cancel', reason: 'no_speech' }, ...teardown(s)], {
+        type: 'play_sound',
+        sound: 'squeak',
+      });
+
     case 'max_length':
       return s.activity === 'listening' ? endUtterance(s, 'max_length') : none;
 
@@ -361,7 +409,7 @@ export function deviceStep(s: DeviceState, event: DeviceEvent): DeviceStep {
           return idle(s, []);
         case 'responding':
           return s.serverDone
-            ? idle(s, [{ type: 'clear_watchdog' }])
+            ? afterReply(s, [{ type: 'clear_watchdog' }], options)
             : { state: quiet, actions: [] };
         default:
           return { state: quiet, actions: [] };
@@ -397,8 +445,9 @@ export function deviceStep(s: DeviceState, event: DeviceEvent): DeviceStep {
           if (event.reason === 'error') return failExchange(s);
           if (event.reason === 'cancelled') return idle(s, teardown(s));
           // completed: dohrát, co už hraje; jinak hned zpět do čekání.
-          if (s.activity === 'responding' && s.playing) {
-            return { state: { ...s, serverDone: true }, actions: [] };
+          if (s.activity === 'responding') {
+            if (s.playing) return { state: { ...s, serverDone: true }, actions: [] };
+            return afterReply(s, teardown(s), options);
           }
           return idle(s, teardown(s));
         default:

@@ -1,6 +1,7 @@
 // Stavový automat proti sdíleným scénářům packages/protocol/fixtures/device/*.json.
 // Stejná pravidla jako packages/client/test/device.test.ts: JSON null = „žádná hodnota“,
-// stav kroku se porovnává částečně (jen uvedená pole), akce přesně a v pořadí.
+// stav kroku se porovnává částečně (jen uvedená pole), akce přesně a v pořadí. Volitelné pole
+// `options` scénáře přepisuje výchozí nastavení automatu (kDefaultDeviceOptions).
 #include <doctest/doctest.h>
 
 #include <set>
@@ -104,6 +105,25 @@ DeviceState initialState(const cJSON* initial) {
   return s;
 }
 
+/** Nastavení automatu: výchozí přepsané polem `options` ze scénáře (když ho scénář má). */
+DeviceOptions scenarioOptions(const cJSON* options) {
+  DeviceOptions o = kDefaultDeviceOptions;
+  if (options == nullptr) return o;
+  if (!cJSON_IsObject(options)) {
+    FAIL_CHECK("options must be an object: " << test::print(options));
+    return o;
+  }
+  for (const cJSON* field = options->child; field != nullptr; field = field->next) {
+    const std::string key = field->string;
+    if (key == "followUp" && cJSON_IsBool(field)) {
+      o.followUp = cJSON_IsTrue(field);
+    } else {
+      FAIL_CHECK("unknown option " << test::print(field));
+    }
+  }
+  return o;
+}
+
 DeviceEvent parseEvent(const cJSON* json) {
   DeviceEvent event;
   for (const cJSON* field = json->child; field != nullptr; field = field->next) {
@@ -130,8 +150,8 @@ DeviceEvent parseEvent(const cJSON* json) {
 const std::set<std::string> kAllEvents = {
     "power_on",       "power_off",      "network_up",   "network_standby", "network_down",
     "wake_word",      "button",         "ptt_down",     "ptt_up",          "stop",
-    "file_sent",      "silence",        "max_length",   "capture_failed",  "playback_done",
-    "response_audio", "local_sound",    "response_end", "watchdog",
+    "file_sent",      "silence",        "no_speech",    "max_length",      "capture_failed",
+    "playback_done",  "response_audio", "local_sound",  "response_end",    "watchdog",
 };
 
 const std::set<std::string> kAllActions = {
@@ -144,7 +164,7 @@ const std::set<std::string> kAllActions = {
 
 TEST_CASE("device state machine scenarios (packages/protocol/fixtures/device)") {
   const std::vector<std::string> files = test::jsonFiles(deviceDir());
-  REQUIRE(files.size() >= 8);
+  REQUIRE(files.size() >= 9);
   for (const std::string& file : files) {
     SUBCASE(file.c_str()) {
       const test::Json scenario = test::readJson(deviceDir() + file);
@@ -154,6 +174,8 @@ TEST_CASE("device state machine scenarios (packages/protocol/fixtures/device)") 
       REQUIRE(cJSON_IsObject(initial));
       REQUIRE(cJSON_IsArray(steps));
       DeviceState state = initialState(initial);
+      const DeviceOptions options =
+          scenarioOptions(cJSON_GetObjectItemCaseSensitive(scenario.get(), "options"));
       int index = 0;
       for (const cJSON* step = steps->child; step != nullptr; step = step->next) {
         ++index;
@@ -165,7 +187,7 @@ TEST_CASE("device state machine scenarios (packages/protocol/fixtures/device)") 
         REQUIRE(cJSON_IsObject(expectedState));
         INFO(file << " step " << index << ": " << test::print(eventJson));
 
-        const DeviceStep result = deviceStep(state, parseEvent(eventJson));
+        const DeviceStep result = deviceStep(state, parseEvent(eventJson), options);
 
         const test::Json actions(actionsToJson(result.actions));
         CHECK_MESSAGE(cJSON_Compare(actions.get(), expectedActions, 1),

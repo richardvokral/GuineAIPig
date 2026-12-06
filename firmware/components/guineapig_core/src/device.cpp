@@ -14,14 +14,15 @@ constexpr std::array<std::string_view, 3> kNetworkNames = {"offline", "standby",
 constexpr std::array<std::string_view, 6> kActivityNames = {
     "idle", "activating", "listening", "processing", "responding", "reacting",
 };
-constexpr std::array<std::string_view, 3> kTriggerNames = {"button", "wake_word", "ptt"};
+constexpr std::array<std::string_view, 4> kTriggerNames = {"button", "wake_word", "ptt",
+                                                           "follow_up"};
 constexpr std::array<std::string_view, 4> kStageNames = {"connecting", "listening", "processing",
                                                          "responding"};
-constexpr std::array<std::string_view, 19> kEventNames = {
-    "power_on",     "power_off",      "network_up",     "network_standby", "network_down",
-    "wake_word",    "button",         "ptt_down",       "ptt_up",          "stop",
-    "file_sent",    "silence",        "max_length",     "capture_failed",  "playback_done",
-    "response_audio", "local_sound",  "response_end",   "watchdog",
+constexpr std::array<std::string_view, 20> kEventNames = {
+    "power_on",       "power_off",     "network_up",   "network_standby", "network_down",
+    "wake_word",      "button",        "ptt_down",     "ptt_up",          "stop",
+    "file_sent",      "silence",       "no_speech",    "max_length",      "capture_failed",
+    "playback_done",  "response_audio", "local_sound", "response_end",    "watchdog",
 };
 constexpr std::array<std::string_view, 12> kActionNames = {
     "connect",      "disconnect",       "play_sound",     "play_random_sound",
@@ -106,6 +107,29 @@ DeviceStep beginListening(DeviceState s) {
           {DeviceAction::of(ActionType::start_capture),
            DeviceAction::sendAudioStart(s.trigger.value_or(ActivationTrigger::button), s.simulated),
            DeviceAction::armWatchdog(WatchdogStage::listening)}};
+}
+
+/**
+ * Výměna skončila odpovědí. V konverzaci (`followUp`) morče hned poslouchá další otázku bez
+ * signálu, jinak se vrátí do čekání. Push-to-talk konverzaci nezačíná (končí ručně).
+ */
+DeviceStep afterReply(const DeviceState& s, Actions actions, const DeviceOptions& options) {
+  if (!options.followUp || !s.autoEnd || s.network == Network::offline) {
+    return toIdle(s, std::move(actions));
+  }
+  DeviceState next = s;
+  resetExchange(next);
+  next.trigger = ActivationTrigger::follow_up;
+  next.autoEnd = true;
+  next.playing = false;
+  if (s.network == Network::standby) {
+    // Spojení se mezitím obnovuje: počkat na něj jako při aktivaci, jen bez signálu.
+    next.activity = Activity::activating;
+    return {next,
+            {DeviceAction::of(ActionType::connect),
+             DeviceAction::armWatchdog(WatchdogStage::connecting)}};
+  }
+  return beginListening(next);
 }
 
 DeviceStep endUtterance(DeviceState s, AudioEndReason reason) {
@@ -225,7 +249,8 @@ EventType networkEvent(ConnectionState previous, ConnectionState next, std::stri
   }
 }
 
-DeviceStep deviceStep(const DeviceState& s, const DeviceEvent& event) {
+DeviceStep deviceStep(const DeviceState& s, const DeviceEvent& event,
+                      const DeviceOptions& options) {
   const DeviceStep none{s, {}};
 
   if (s.power == Power::off) {
@@ -344,6 +369,13 @@ DeviceStep deviceStep(const DeviceState& s, const DeviceEvent& event) {
                  ? endUtterance(s, AudioEndReason::silence)
                  : none;
 
+    case EventType::no_speech:
+      // Detektor nezaslechl řeč: výměnu zrušit (bez přepisu a placených volání)
+      // a krátce kvíknout.
+      if (s.activity != Activity::listening || !s.autoEnd) return none;
+      return react(s, concat({DeviceAction::sendCancel(CancelReason::no_speech)}, teardown(s)),
+                   DeviceAction::playSound(LocalSound::squeak));
+
     case EventType::max_length:
       return s.activity == Activity::listening ? endUtterance(s, AudioEndReason::max_length)
                                                : none;
@@ -362,8 +394,9 @@ DeviceStep deviceStep(const DeviceState& s, const DeviceEvent& event) {
         case Activity::reacting:
           return toIdle(s, {});
         case Activity::responding:
-          return s.serverDone ? toIdle(s, {DeviceAction::of(ActionType::clear_watchdog)})
-                              : DeviceStep{quiet, {}};
+          return s.serverDone
+                     ? afterReply(s, {DeviceAction::of(ActionType::clear_watchdog)}, options)
+                     : DeviceStep{quiet, {}};
         default:
           return {quiet, {}};
       }
@@ -400,10 +433,13 @@ DeviceStep deviceStep(const DeviceState& s, const DeviceEvent& event) {
       if (event.reason == ResponseEndReason::error) return failExchange(s, std::nullopt);
       if (event.reason == ResponseEndReason::cancelled) return toIdle(s, teardown(s));
       // completed: dohrát, co už hraje; jinak hned zpět do čekání.
-      if (s.activity == Activity::responding && s.playing) {
-        DeviceState done = s;
-        done.serverDone = true;
-        return {done, {}};
+      if (s.activity == Activity::responding) {
+        if (s.playing) {
+          DeviceState done = s;
+          done.serverDone = true;
+          return {done, {}};
+        }
+        return afterReply(s, teardown(s), options);
       }
       return toIdle(s, teardown(s));
 

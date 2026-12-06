@@ -16,6 +16,8 @@ AudioTrigger toAudioTrigger(ActivationTrigger trigger) {
       return AudioTrigger::wake_word;
     case ActivationTrigger::ptt:
       return AudioTrigger::ptt;
+    case ActivationTrigger::follow_up:
+      return AudioTrigger::follow_up;
   }
   return AudioTrigger::button;
 }
@@ -71,7 +73,7 @@ void DeviceController::dispatch(const DeviceEvent& event) {
     const DeviceEvent next = std::move(queue_.front());
     queue_.pop_front();
     const DeviceState before = device_;
-    DeviceStep step = deviceStep(before, next);
+    DeviceStep step = deviceStep(before, next, DeviceOptions{config_.followUpMs > 0});
     device_ = step.state;
     if (device_.activity != before.activity || device_.network != before.network) {
       log("device: " + std::string(nameOf(before.activity)) + "/" +
@@ -110,6 +112,7 @@ void DeviceController::run(const DeviceAction& action) {
       audio_.stopPlayback();
       return;
     case ActionType::start_capture:
+      resetDetector();
       if (!audio_.startCapture()) {
         log("microphone failed to start");
         dispatch(DeviceEvent::of(EventType::capture_failed));
@@ -162,13 +165,36 @@ void DeviceController::sendAudioStart(ActivationTrigger trigger, bool simulated)
   }
 }
 
+void DeviceController::resetDetector() {
+  // Další otázka čeká na řeč podle nastavení konverzace, poslech po aktivaci noSpeechMs.
+  SilenceDetectorOptions options;
+  options.speechThreshold = config_.speechThreshold;
+  options.silenceMs = config_.silenceMs;
+  options.noSpeechTimeoutMs =
+      device_.trigger == ActivationTrigger::follow_up ? config_.followUpMs : config_.noSpeechMs;
+  detector_ = SilenceDetector(options);
+}
+
 // ---------- vstupy ----------
 
 void DeviceController::onCaptured(const int16_t* samples, std::size_t count) {
   if (!exchangeId_ || client_.exchangeId() != exchangeId_) return;
   if (client_.exchangeState() != ExchangeState::listening) return;
-  // Konec promluvy po tichu (detektor ticha) zatím není: končí tlačítkem nebo max_length.
-  client_.sendAudio(samples, count);
+  // Při dosažení maxUtteranceMs klient promluvu ukončil sám (audio_ended max_length).
+  if (!client_.sendAudio(samples, count)) return;
+  // Konec promluvy po tichu a poslech bez řeči hlásí detektor; push-to-talk končí ručně.
+  if (!device_.autoEnd) return;
+  const double durationMs = static_cast<double>(count) * 1000.0 / kAudioSampleRate;
+  switch (detector_.push(pcmRms(samples, count), durationMs)) {
+    case SilenceResult::silence:
+      dispatch(DeviceEvent::of(EventType::silence));
+      return;
+    case SilenceResult::no_speech:
+      dispatch(DeviceEvent::of(EventType::no_speech));
+      return;
+    case SilenceResult::none:
+      return;
+  }
 }
 
 void DeviceController::tick() {

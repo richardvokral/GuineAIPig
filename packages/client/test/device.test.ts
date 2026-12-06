@@ -11,14 +11,17 @@ import {
   networkEvent,
   watchdogMs,
   INITIAL_DEVICE_STATE,
+  DEFAULT_DEVICE_OPTIONS,
   type DeviceAction,
   type DeviceEvent,
+  type DeviceOptions,
   type DeviceState,
 } from '../src/device.js';
 
 interface Scenario {
   description: string;
   initial: Partial<DeviceState>;
+  options?: Partial<DeviceOptions>;
   steps: Array<{ event: DeviceEvent; actions: DeviceAction[]; state: Record<string, unknown> }>;
 }
 
@@ -36,8 +39,9 @@ function expected(state: Record<string, unknown>): Record<string, unknown> {
 describe('device state machine scenarios', () => {
   it.each(scenarios)('%s', (_file, scenario) => {
     let state: DeviceState = { ...INITIAL_DEVICE_STATE, ...expected(scenario.initial) };
+    const options: DeviceOptions = { ...DEFAULT_DEVICE_OPTIONS, ...scenario.options };
     scenario.steps.forEach((step, i) => {
-      const result = deviceStep(state, step.event);
+      const result = deviceStep(state, step.event, options);
       const where = `step ${i + 1}: ${JSON.stringify(step.event)}`;
       expect(result.actions, where).toEqual(step.actions);
       expect(result.state, where).toMatchObject(expected(step.state));
@@ -67,6 +71,7 @@ describe('device state machine scenarios', () => {
       'stop',
       'file_sent',
       'silence',
+      'no_speech',
       'max_length',
       'capture_failed',
       'playback_done',

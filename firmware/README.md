@@ -17,11 +17,11 @@ s hostovými testy proti sdíleným fixtures a oddělené adaptéry pro audio, s
 | `sdkconfig.defaults`            | Cíl `esp32s3`, 8 MB flash (QIO), 8 MB Octal PSRAM, vlastní tabulka oddílů, balík kořenových CA pro `wss://`.                                                                                                                                                                                                           |
 | `partitions.csv`                | `nvs` (0x9000), `phy_init`, aplikace `factory` 3 MB od 0x10000. Zbytek flash zůstává pro pozdější OTA.                                                                                                                                                                                                                 |
 | `dependencies.lock`             | Zámek správce komponent: přesné verze a hashe komponent z registru.                                                                                                                                                                                                                                                    |
-| `components/guineapig_core/`    | **Jádro: čisté C++17 bez ESP-IDF.** Konstanty protokolu, kodek všech zpráv z `PROTOCOL.md` (cJSON), port `deviceStep`, `watchdogMs`, `networkEvent` a počátečního stavu, prodleva reconnectu a politika kódů zavření, klient protokolu (port `GuineaPigClient`), řadič zařízení a čtení WAV. Rozhraní adaptérů v `ports.hpp`. |
+| `components/guineapig_core/`    | **Jádro: čisté C++17 bez ESP-IDF.** Konstanty protokolu, kodek všech zpráv z `PROTOCOL.md` (cJSON), port `deviceStep`, `watchdogMs`, `networkEvent` a počátečního stavu, prodleva reconnectu a politika kódů zavření, klient protokolu (port `GuineaPigClient`), řadič zařízení, detektor ticha (port `SilenceDetector`) a čtení WAV. Rozhraní adaptérů v `ports.hpp`. |
 | `components/guineapig_network/` | Adaptér sítě: Wi-Fi stanice a `WebSocketTransport` nad `esp_websocket_client`. **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                                                                                  |
 | `components/guineapig_audio/`   | Adaptér audia: I2S (mikrofon i reproduktor přes ES8311), pin zesilovače. Inicializace kodeku ES8311 přes I2C **chybí** (jen varování v logu). **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                     |
 | `components/guineapig_storage/` | Nastavení v NVS (Wi-Fi, adresa backendu, token). **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                                                                                                                |
-| `main/`                         | `app_main`: zapojení jádra a adaptérů, jedna smyčka událostí, tlačítko, piny desky (`board.hpp`), lokální zvuky z `assets/sounds/` vložené do firmwaru, `Kconfig.projbuild` s adresou backendu.                                                                                                                      |
+| `main/`                         | `app_main`: zapojení jádra a adaptérů, jedna smyčka událostí, tlačítko, piny desky (`board.hpp`), lokální zvuky z `assets/sounds/` vložené do firmwaru, `Kconfig.projbuild` s adresou backendu a nastavením poslechu.                                                                                                |
 | `host_tests/`                   | Samostatný CMake projekt bez ESP-IDF: testy jádra (doctest) proti `packages/protocol/fixtures`.                                                                                                                                                                                                                        |
 
 ### Jak to do sebe zapadá
@@ -97,15 +97,18 @@ aby se chovalo jako ve výchozím ESP-IDF.
 
 Testy pokrývají:
 
-- všech 8 scénářů `fixtures/device/*.json` krok po kroku (akce přesně, stav podle uvedených
-  polí) a kontrolu, že scénáře obsahují každou událost a akci;
+- všech 9 scénářů `fixtures/device/*.json` krok po kroku (akce přesně, stav podle uvedených
+  polí, nastavení automatu z pole `options` scénáře) a kontrolu, že scénáře obsahují každou
+  událost a akci;
 - `messages.valid.json` (dekódování, zachování známých polí, zahození neznámých, round-trip),
   `messages.invalid.json` (odmítnutí s důvodem) a klientské zprávy ze `fixtures/conversations/`;
 - jednotkové testy `watchdogMs`, `networkEvent`, prodlevy reconnectu (`reconnectDelayMs`),
   politiky kódů zavření, konstant, převodů audia a lokálních zvuků;
+- detektor ticha (stejné případy jako `SilenceDetector` v `apps/web/test/lib.test.ts`)
+  a výpočet hlasitosti bloku (RMS);
 - port testů klienta (`packages/client/test/client.test.ts`: reconnect, 4001/4002/4005/4006,
   ping a timeout pongu, zahazování audia zrušené výměny, max_length) a integrační scénáře
-  řadiče s falešnými adaptéry.
+  řadiče s falešnými adaptéry (včetně konce promluvy tichem, poslechu bez řeči a konverzace).
 
 ### Firmware (`idf.py build`)
 
@@ -130,6 +133,20 @@ Adresa backendu se nastavuje v `idf.py menuconfig` → **GuineAIPig** → *Adres
 (`CONFIG_GUINEAPIG_BACKEND_URL`, výchozí prázdná = žádné připojení, morče reaguje jen
 lokálními zvuky). Na konkrétní desce ji přepíše klíč `backend_url` v NVS. Soubor `sdkconfig`
 je v `.gitignore`; adresy, SSID, hesla ani tokeny do repozitáře nepatří.
+
+Ve stejném menu je nastavení poslechu (stejné jako v simulátoru):
+
+- *Čekání na další otázku* (`CONFIG_GUINEAPIG_FOLLOW_UP_MS`, 0–10 000 ms, výchozí 5000):
+  konverzace podle `packages/protocol/DEVICE.md` oddíl 6. Po odpovědi morče bez signálu
+  poslouchá další otázku; když řeč nezazní, výměnu zruší (`cancel` s `no_speech`) a krátce
+  kvíkne. 0 = vypnuto.
+- *Ticho, které ukončí promluvu* (`CONFIG_GUINEAPIG_SILENCE_MS`, 500–3000 ms, výchozí 1000).
+- *Práh řeči* (`CONFIG_GUINEAPIG_SPEECH_THRESHOLD_PERMILLE`, 5–100, výchozí 20 = RMS 0,02).
+  **Na desce nevyzkoušený:** hodnota je převzatá ze simulátoru a bude ji potřeba doladit podle
+  skutečného mikrofonu a zesílení ES8311.
+
+Po aktivaci (tlačítko, wake-up slovo) čeká morče na řeč 5 s; když nikdo nepromluví, skončí
+stejně jako konverzace (`no_speech`, krátké kvíknutí).
 
 ### CI
 
@@ -194,7 +211,7 @@ Ani tenhle postup zatím nikdo na desce nezkoušel.
 
 **Ověřené (bez desky):**
 
-- Hostové testy jádra na PC: všechny projdou (50 testovacích případů, 1520 asercí).
+- Hostové testy jádra na PC: všechny projdou (62 testovacích případů, 1985 asercí).
 - Překlad pro ESP32-S3 v `espressif/idf` ve verzi z `esp-idf-version.txt` včetně
   `idf.py merge-bin` (lokálně v Dockeru; v CI po prvním běhu workflow).
 
@@ -215,8 +232,11 @@ implementace rozhraní z `ports.hpp`. Testy ověřují logiku jádra, ne hardwar
 - WebSocket: `esp_websocket_client` bez vlastního reconnectu (reconnect a backoff řídí jádro),
   TLS přes balík kořenových CA z ESP-IDF. Zavření spojení blokuje smyčku až ~1 s. Chování při
   výpadku Wi-Fi, TLS a skutečném backendu je nevyzkoušené.
-- Není detektor ticha (promluva končí tlačítkem nebo po `maxUtteranceMs`), wake-up slovo,
-  AEC, OTA ani tokeny zařízení.
+- Detektor ticha je jen práh hlasitosti (RMS bloku) jako v simulátoru, žádný VAD model.
+  Práh řeči, délka ticha a čekání na řeč nejsou vyzkoušené se skutečným mikrofonem; konverzace
+  (poslech další otázky po odpovědi) běží jen v hostových testech. Bez AEC by morče mohlo
+  slyšet dozvuk vlastní odpovědi jako řeč.
+- Není wake-up slovo, AEC, OTA ani tokeny zařízení.
 
 **Známé odchylky kodeku od TypeScriptu:** escape `\u0000` v řetězci, osamocené surrogate
 escapy (`\ud800`) a zanoření JSON hlubší než 1000 úrovní C++ odmítne, `JSON.parse` je přijme.

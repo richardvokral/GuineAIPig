@@ -2,6 +2,22 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 6. 12. 2026 — Konverzace: další otázka po odpovědi (protokol 1.4.0)
+
+Richardovo přání po prvním vyzkoušení se skutečným mikrofonem: po odpovědi má morče chvíli
+čekat na další otázku (výchozí 5 s, nastavitelné) a když řeč nezazní, skončit krátkým kviknutím.
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Po odpovědi na promluvu ukončenou tichem (wake-up slovo, tlačítko) morče bez signálu poslouchá další otázku: nová výměna s `trigger: follow_up` | Jedno wake-up slovo na celou konverzaci. Bez signálu, aby rozhovor plynul. Mikrofon se zapne až po dohrání odpovědi, takže morče neslyší samo sebe (AEC zatím není). |
+| Čekání na řeč po odpovědi: výchozí 5 s; v simulátoru nastavení 0–10 s (0 = vypnuto), ve firmwaru Kconfig `GUINEAPIG_FOLLOW_UP_MS`. Po aktivaci dál pevných 5 s | Horní mez 10 s: čekání se počítá do délky promluvy (`maxUtteranceMs` 15 s), na otázku zbude aspoň 5 s. |
+| Když řeč nezazní, klient pošle `cancel` s důvodem `no_speech` a morče krátce kvíkne (`squeak`); platí i pro poslech po aktivaci | Dřív šlo ticho na backend a vrátilo chybu `no_speech` se zvukem chyby. Zrušení před `audio_end` nevolá STT ani jiné placené API a nečerpá denní limit (ten se odečítá až při zpracování). |
+| Push-to-talk konverzaci nezačíná; tlačítko a Stop ji kdykoli ukončí | Push-to-talk končí ručně; další otázka bez tlačítka by byla jiný režim. |
+| Když se spojení během dohrávání obnovuje (4006, `standby`), další otázka počká na spojení jako aktivace, jen bez signálu | Na Vercelu se dlouhé spojení obnovuje (po 200 s) právě na konci výměny. |
+| Protokol 1.4.0 (na drátě dál verze 1): spouštěč `follow_up`, důvod zrušení `no_speech` | Backend a log rozliší další otázku a zrušení kvůli tichu. Starší backend by nové hodnoty odmítl (`invalid_message`), backend se ale nasazuje spolu s webem z `main`. |
+| Firmware má stejný detektor řeči podle hlasitosti v C++ jádře (prahy v Kconfig) | Stejné chování v simulátoru i na desce; prahy pro mikrofon Atomu jsou neověřené (fáze 4). |
+| Zatím ponecháno: chyba backendu `no_speech` (zvuk bez rozpoznaných slov) dál hraje zvuk chyby | Automat zná jen `response_end error` bez kódu; sjednocení s kviknutím by byla další změna automatu. |
+
 ## 6. 12. 2026 — Fáze 3: firmware
 
 | Rozhodnutí | Důvod |

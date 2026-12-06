@@ -48,9 +48,9 @@ generuje ho klient a v rámci spojení má být jedinečný.
 | `type` | Pole | Význam |
 | --- | --- | --- |
 | `hello` | `protocol: 1`, `client: { kind: "simulator" \| "device", id, version }`, `token?` | Úvod spojení. `id` 1–64 znaků `[A-Za-z0-9_-]`, `version` 1–32 znaků. `token` viz oddíl 7. |
-| `audio_start` | `exchangeId`, `trigger: "button" \| "wake_word" \| "ptt" \| "file"`, `simulated?: boolean` | Začátek promluvy. Následují binární rámce z mikrofonu. `simulated: true` = událost vyvolaná simulátorem (např. simulované wake-up slovo). |
+| `audio_start` | `exchangeId`, `trigger: "button" \| "wake_word" \| "ptt" \| "file" \| "follow_up"`, `simulated?: boolean` | Začátek promluvy. Následují binární rámce z mikrofonu. `simulated: true` = událost vyvolaná simulátorem (např. simulované wake-up slovo). `follow_up` = morče po své odpovědi samo poslouchá další otázku (`DEVICE.md`). |
 | `audio_end` | `exchangeId`, `reason: "released" \| "silence" \| "max_length" \| "file_end"` | Konec promluvy. |
-| `cancel` | `exchangeId`, `reason: "button" \| "user" \| "client_error"` | Zrušení výměny: zastavit zpracování i přehrávání. Idempotentní. |
+| `cancel` | `exchangeId`, `reason: "button" \| "user" \| "client_error" \| "no_speech"` | Zrušení výměny: zastavit zpracování i přehrávání. Idempotentní. `no_speech` = klient během poslechu nezaslechl řeč (výměna skončí bez přepisu a bez placených volání). |
 | `ping` | `id` (celé číslo ≥ 0), `t` (čas odesílatele v ms) | Udržení spojení. |
 | `pong` | `id`, `t` (zkopírované z `ping`) | Odpověď na `ping` backendu. |
 

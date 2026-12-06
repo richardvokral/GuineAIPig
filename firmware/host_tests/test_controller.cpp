@@ -12,19 +12,54 @@ using namespace guineapig;
 
 namespace {
 
-struct Harness {
-  explicit Harness(bool backendConfigured = true)
-      : controller(config(backendConfigured), transport, audio, sounds, [this] { return now; },
-                   [this] { return random; }, [this](std::string_view line) {
-                     log.emplace_back(line);
-                   }) {}
+/** Blok 100 ms z mikrofonu (16 kHz) s danou amplitudou; 3000 je řeč, 0 ticho. */
+std::vector<int16_t> block(int16_t amplitude) { return std::vector<int16_t>(1600, amplitude); }
 
-  static ControllerConfig config(bool backendConfigured) {
+constexpr int16_t kLoud = 3000;  // RMS ~0,09 > výchozí práh 0,02
+constexpr int16_t kQuiet = 0;
+
+struct Harness {
+  /**
+   * Konverzace (followUpMs) je v testech ve výchozím stavu vypnutá, aby výměna končila v idle;
+   * zapínají ji jen testy konverzace.
+   */
+  explicit Harness(bool backendConfigured = true, int64_t followUpMs = 0)
+      : controller(config(backendConfigured, followUpMs), transport, audio, sounds,
+                   [this] { return now; }, [this] { return random; },
+                   [this](std::string_view line) { log.emplace_back(line); }) {}
+
+  static ControllerConfig config(bool backendConfigured, int64_t followUpMs) {
     ControllerConfig c;
     c.backendConfigured = backendConfigured;
     c.clientId = "atom-1";
     c.clientVersion = "test";
+    c.followUpMs = followUpMs;
     return c;
+  }
+
+  /** Pošle `count` bloků po 100 ms z mikrofonu. */
+  void capture(int16_t amplitude, int count = 1) {
+    const std::vector<int16_t> pcm = block(amplitude);
+    for (int i = 0; i < count; ++i) controller.onCaptured(pcm.data(), pcm.size());
+  }
+
+  /** Odpověď backendu na právě ukončenou promluvu: response_start, audio, response_end. */
+  void answer() {
+    const auto* end = transport.last<AudioEndMessage>();
+    REQUIRE(end != nullptr);
+    const std::string id = end->exchangeId;
+    controller.client().handleText(R"({"type":"response_start","exchangeId":")" + id +
+                                   R"(","text":"Kvík"})");
+    const uint8_t frame[] = {1, 0, 2, 0};
+    controller.client().handleBinary(frame, sizeof frame);
+    controller.client().handleText(R"({"type":"response_end","exchangeId":")" + id +
+                                   R"(","reason":"completed"})");
+  }
+
+  std::size_t countSent(std::string_view type) const {
+    std::size_t count = 0;
+    for (const auto& message : transport.json()) count += messageType(message) == type ? 1 : 0;
+    return count;
   }
 
   /** Zapnutí, otevření spojení a welcome (ping jen jednou za 1000 s, první pong hned). */
@@ -234,4 +269,152 @@ TEST_CASE("controller: a failing microphone ends the exchange with the error sou
   CHECK(h.state().activity == Activity::reacting);
   CHECK(h.transport.last<CancelMessage>() != nullptr);
   CHECK(h.audio.played.back().size() == test::FakeSounds::samplesOf(LocalSound::error));
+}
+
+TEST_CASE("controller: silence after speech ends the utterance") {
+  Harness h;
+  h.powerOnline();
+  h.controller.dispatch(DeviceEvent::of(EventType::button));
+  h.controller.onPlaybackDone();
+  REQUIRE(h.state().activity == Activity::listening);
+
+  h.capture(kLoud, 3);
+  h.capture(kQuiet, 5);
+  h.capture(kLoud);  // řeč pokračuje: ticho se počítá znovu
+  h.capture(kQuiet, 9);
+  CHECK(h.state().activity == Activity::listening);
+  CHECK(h.audio.capturing);
+  h.capture(kQuiet);
+  CHECK(h.state().activity == Activity::processing);
+  CHECK_FALSE(h.audio.capturing);
+  const auto* end = h.transport.last<AudioEndMessage>();
+  REQUIRE(end != nullptr);
+  CHECK(end->reason == AudioEndReason::silence);
+  CHECK(h.transport.binaryBytes() == 19 * 3200);
+
+  // Po konci promluvy se další audio z mikrofonu neposílá.
+  h.capture(kQuiet);
+  CHECK(h.transport.binaryBytes() == 19 * 3200);
+  CHECK(h.countSent("audio_end") == 1);
+}
+
+TEST_CASE("controller: no speech after activation cancels the exchange with a squeak") {
+  Harness h;
+  h.powerOnline();
+  h.controller.dispatch(DeviceEvent::of(EventType::wake_word));
+  h.controller.onPlaybackDone();
+  REQUIRE(h.state().activity == Activity::listening);
+  const std::size_t played = h.audio.played.size();
+
+  h.capture(kQuiet, 49);  // 4,9 s
+  CHECK(h.state().activity == Activity::listening);
+  h.capture(kQuiet);  // 5 s (noSpeechMs)
+  CHECK(h.state().activity == Activity::reacting);
+  CHECK_FALSE(h.audio.capturing);
+  CHECK_FALSE(h.controller.watchdogDeadline().has_value());
+  const auto* cancel = h.transport.last<CancelMessage>();
+  REQUIRE(cancel != nullptr);
+  CHECK(cancel->reason == CancelReason::no_speech);
+  CHECK(h.countSent("audio_end") == 0);
+  REQUIRE(h.audio.played.size() == played + 1);
+  CHECK(h.audio.played.back().size() == test::FakeSounds::samplesOf(LocalSound::squeak));
+
+  h.controller.onPlaybackDone();
+  CHECK(h.state().activity == Activity::idle);
+}
+
+TEST_CASE("controller: conversation listens for a follow-up question after the answer") {
+  Harness h(true, 3000);
+  h.powerOnline();
+  h.controller.dispatch(DeviceEvent::of(EventType::button));
+  h.controller.onPlaybackDone();
+  h.capture(kLoud, 5);
+  h.capture(kQuiet, 10);
+  REQUIRE(h.state().activity == Activity::processing);
+  h.answer();
+  CHECK(h.state().activity == Activity::responding);
+  CHECK(h.state().serverDone);
+  const std::size_t played = h.audio.played.size();
+
+  // Odpověď dohrála: morče bez signálu poslouchá další otázku.
+  h.controller.onPlaybackDone();
+  CHECK(h.state().activity == Activity::listening);
+  CHECK(h.state().trigger == ActivationTrigger::follow_up);
+  CHECK(h.audio.capturing);
+  CHECK(h.audio.played.size() == played);
+  const auto* start = h.transport.last<AudioStartMessage>();
+  REQUIRE(start != nullptr);
+  CHECK(start->trigger == AudioTrigger::follow_up);
+  CHECK_FALSE(start->simulated.has_value());
+  CHECK(h.countSent("audio_start") == 2);
+  CHECK(h.controller.watchdogDeadline() == h.now + kDefaultLimits.maxUtteranceMs + 1000);
+
+  // Další otázka: řeč a ticho ji ukončí, odpověď vede k další otázce.
+  h.capture(kLoud, 2);
+  h.capture(kQuiet, 10);
+  CHECK(h.state().activity == Activity::processing);
+  CHECK(h.transport.last<AudioEndMessage>()->reason == AudioEndReason::silence);
+  h.answer();
+  h.controller.onPlaybackDone();
+  CHECK(h.state().activity == Activity::listening);
+  CHECK(h.countSent("audio_start") == 3);
+
+  // Nikdo nemluví: čekání na další otázku je followUpMs (3 s), ne noSpeechMs (5 s).
+  h.capture(kQuiet, 29);
+  CHECK(h.state().activity == Activity::listening);
+  h.capture(kQuiet);
+  CHECK(h.state().activity == Activity::reacting);
+  const auto* cancel = h.transport.last<CancelMessage>();
+  REQUIRE(cancel != nullptr);
+  CHECK(cancel->reason == CancelReason::no_speech);
+  CHECK(h.audio.played.back().size() == test::FakeSounds::samplesOf(LocalSound::squeak));
+  h.controller.onPlaybackDone();
+  CHECK(h.state().activity == Activity::idle);
+  CHECK(h.countSent("audio_start") == 3);
+}
+
+TEST_CASE("controller: follow-up also starts when response_end arrives after playback") {
+  Harness h(true, 5000);
+  h.powerOnline();
+  h.controller.dispatch(DeviceEvent::of(EventType::button));
+  h.controller.onPlaybackDone();
+  h.controller.dispatch(DeviceEvent::of(EventType::button));
+  const std::string id = h.transport.last<AudioEndMessage>()->exchangeId;
+  h.controller.client().handleText(R"({"type":"response_start","exchangeId":")" + id +
+                                   R"(","text":"Kvík"})");
+  const uint8_t frame[] = {1, 0, 2, 0};
+  h.controller.client().handleBinary(frame, sizeof frame);
+  h.controller.onPlaybackDone();
+  CHECK(h.state().activity == Activity::responding);
+  CHECK(h.countSent("audio_start") == 1);
+  h.controller.client().handleText(R"({"type":"response_end","exchangeId":")" + id +
+                                   R"(","reason":"completed"})");
+  CHECK(h.state().activity == Activity::listening);
+  CHECK(h.state().trigger == ActivationTrigger::follow_up);
+  REQUIRE(h.transport.last<AudioStartMessage>() != nullptr);
+  CHECK(h.transport.last<AudioStartMessage>()->trigger == AudioTrigger::follow_up);
+  CHECK(h.countSent("audio_start") == 2);
+}
+
+TEST_CASE("controller: without follow-up (followUpMs = 0) the answer ends the exchange") {
+  Harness h(true, 0);
+  h.powerOnline();
+  h.controller.dispatch(DeviceEvent::of(EventType::button));
+  h.controller.onPlaybackDone();
+  h.capture(kLoud, 5);
+  h.capture(kQuiet, 10);
+  REQUIRE(h.state().activity == Activity::processing);
+  h.answer();
+  h.controller.onPlaybackDone();
+  CHECK(h.state().activity == Activity::idle);
+  CHECK_FALSE(h.audio.capturing);
+  CHECK(h.countSent("audio_start") == 1);
+}
+
+TEST_CASE("controller: follow-up is on by default in ControllerConfig") {
+  const ControllerConfig config;
+  CHECK(config.followUpMs == 5000);
+  CHECK(config.silenceMs == 1000);
+  CHECK(config.speechThreshold == doctest::Approx(0.02));
+  CHECK(config.noSpeechMs == 5000);
 }

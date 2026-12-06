@@ -26,7 +26,8 @@ enum class Power : uint8_t { off, on };
 enum class Network : uint8_t { offline, standby, online };
 
 enum class Activity : uint8_t { idle, activating, listening, processing, responding, reacting };
-enum class ActivationTrigger : uint8_t { button, wake_word, ptt };
+/** `follow_up` = další otázka: morče po odpovědi samo poslouchá dál (konverzace). */
+enum class ActivationTrigger : uint8_t { button, wake_word, ptt, follow_up };
 enum class WatchdogStage : uint8_t { connecting, listening, processing, responding };
 
 struct DeviceState {
@@ -64,6 +65,7 @@ enum class EventType : uint8_t {
   stop,
   file_sent,
   silence,
+  no_speech,
   max_length,
   capture_failed,
   playback_done,
@@ -141,7 +143,20 @@ struct DeviceStep {
   std::vector<DeviceAction> actions;
 };
 
-DeviceStep deviceStep(const DeviceState& state, const DeviceEvent& event);
+/** Nastavení chování (ne stav): ve firmwaru z konfigurace (Kconfig), v simulátoru z nastavení. */
+struct DeviceOptions {
+  /**
+   * Konverzace: po odpovědi na promluvu ukončenou tichem (wake-up slovo, tlačítko) morče
+   * samo poslouchá další otázku. Jak dlouho čeká na řeč, hlídá prostředí (`no_speech`).
+   */
+  bool followUp = false;
+};
+
+/** Výchozí nastavení (v TypeScriptu DEFAULT_DEVICE_OPTIONS). */
+inline constexpr DeviceOptions kDefaultDeviceOptions{};
+
+DeviceStep deviceStep(const DeviceState& state, const DeviceEvent& event,
+                      const DeviceOptions& options = kDefaultDeviceOptions);
 
 /** Doba hlídacího časovače pro fázi (DEVICE.md oddíl 4). Limity jsou z `welcome.limits`. */
 int64_t watchdogMs(WatchdogStage stage, const Limits& limits);

@@ -3,6 +3,16 @@ import { expect, test, type Page } from '@playwright/test';
 /** Reakce bez sítě: jeden z OFFLINE_REACTION_SOUNDS. */
 const OFFLINE_REACTION = /Lokální zvuk „(squeak|squeak_long|purr)“ \(bez sítě\)/;
 
+const SETTINGS_KEY = 'guineaipig-simulator-settings';
+
+// Falešný mikrofon Chromia pípá, takže by konverzace (další otázka) běžela donekonečna.
+// Testy ji mají vypnutou, pokud si ji samy nezapnou; uložené nastavení se nepřepisuje.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript((key) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ followUpMs: 0 }));
+  }, SETTINGS_KEY);
+});
+
 async function powerOn(page: Page) {
   await page.goto('/simulator');
   await page.getByTestId('connect').click();
@@ -54,6 +64,23 @@ test('simulated wake word starts a marked exchange, the device button ends it', 
   await expect(exchange).toContainText('SIMULACE');
   await expect(exchange).toHaveClass(/result-completed/);
   await expect(page.getByTestId('log')).toContainText('"simulated":true');
+});
+
+test('after the answer the guinea pig listens for a follow-up question', async ({ page }) => {
+  await page.addInitScript((key) => {
+    localStorage.setItem(key, JSON.stringify({ followUpMs: 10_000 }));
+  }, SETTINGS_KEY);
+  await connect(page);
+  await page.getByTestId('wake-word').click();
+  await expect(page.getByText('Mikrofon je aktivní')).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.getByTestId('device-button').click();
+  const followUp = page.locator('.exchange').first();
+  await expect(followUp).toContainText('další otázka', { timeout: 10_000 });
+  await expect(page.getByTestId('pig-state')).toHaveText('Poslouchá');
+  await expect(page.locator('.exchange').nth(1)).toHaveClass(/result-completed/);
+  await page.getByTestId('stop').click();
+  await expect(page.getByTestId('pig-state')).toHaveText('Čeká');
 });
 
 test('the "pískej" command answers with a local sound', async ({ page }) => {

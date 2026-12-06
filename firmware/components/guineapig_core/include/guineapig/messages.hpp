@@ -13,9 +13,11 @@
 namespace guineapig {
 
 enum class ClientKind : uint8_t { simulator, device };
-enum class AudioTrigger : uint8_t { button, wake_word, ptt, file };
+/** `follow_up` = morče po své odpovědi samo poslouchá další otázku (DEVICE.md oddíl 6). */
+enum class AudioTrigger : uint8_t { button, wake_word, ptt, file, follow_up };
 enum class AudioEndReason : uint8_t { released, silence, max_length, file_end };
-enum class CancelReason : uint8_t { button, user, client_error };
+/** `no_speech` = klient během poslechu nezaslechl řeč (backend nic nepřepisuje ani neplatí). */
+enum class CancelReason : uint8_t { button, user, client_error, no_speech };
 enum class ResponseEndReason : uint8_t { completed, cancelled, error };
 enum class ServerMode : uint8_t { mock, live };
 

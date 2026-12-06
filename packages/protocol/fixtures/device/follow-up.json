@@ -1,0 +1,757 @@
+{
+  "description": "Konverzace (options.followUp): po odpovědi na promluvu ukončenou tichem morče bez signálu poslouchá další otázku (trigger follow_up). Když prostředí nezaslechne řeč (no_speech), výměna se zruší a morče krátce kvíkne. Push-to-talk konverzaci nezačíná.",
+  "initial": {},
+  "options": {
+    "followUp": true
+  },
+  "steps": [
+    {
+      "event": {
+        "type": "power_on"
+      },
+      "actions": [
+        {
+          "type": "connect"
+        }
+      ],
+      "state": {
+        "power": "on",
+        "network": "offline",
+        "activity": "idle"
+      }
+    },
+    {
+      "event": {
+        "type": "network_up"
+      },
+      "actions": [],
+      "state": {
+        "network": "online"
+      }
+    },
+    {
+      "event": {
+        "type": "wake_word",
+        "simulated": true
+      },
+      "actions": [
+        {
+          "type": "play_sound",
+          "sound": "listening"
+        }
+      ],
+      "state": {
+        "activity": "activating",
+        "trigger": "wake_word",
+        "simulated": true,
+        "autoEnd": true,
+        "playing": true
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [
+        {
+          "type": "start_capture"
+        },
+        {
+          "type": "send_audio_start",
+          "trigger": "wake_word",
+          "simulated": true
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "listening"
+        }
+      ],
+      "state": {
+        "activity": "listening",
+        "playing": false
+      }
+    },
+    {
+      "event": {
+        "type": "silence"
+      },
+      "actions": [
+        {
+          "type": "stop_capture"
+        },
+        {
+          "type": "send_audio_end",
+          "reason": "silence"
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "processing"
+        }
+      ],
+      "state": {
+        "activity": "processing"
+      }
+    },
+    {
+      "event": {
+        "type": "response_audio"
+      },
+      "actions": [
+        {
+          "type": "arm_watchdog",
+          "stage": "responding"
+        }
+      ],
+      "state": {
+        "activity": "responding",
+        "playing": true
+      }
+    },
+    {
+      "event": {
+        "type": "response_end",
+        "reason": "completed"
+      },
+      "actions": [],
+      "state": {
+        "activity": "responding",
+        "serverDone": true
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [
+        {
+          "type": "start_capture"
+        },
+        {
+          "type": "send_audio_start",
+          "trigger": "follow_up",
+          "simulated": false
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "listening"
+        }
+      ],
+      "state": {
+        "activity": "listening",
+        "trigger": "follow_up",
+        "simulated": false,
+        "autoEnd": true,
+        "playing": false,
+        "serverDone": false
+      }
+    },
+    {
+      "event": {
+        "type": "silence"
+      },
+      "actions": [
+        {
+          "type": "stop_capture"
+        },
+        {
+          "type": "send_audio_end",
+          "reason": "silence"
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "processing"
+        }
+      ],
+      "state": {
+        "activity": "processing",
+        "trigger": "follow_up"
+      }
+    },
+    {
+      "event": {
+        "type": "local_sound",
+        "sound": "purr"
+      },
+      "actions": [
+        {
+          "type": "play_sound",
+          "sound": "purr"
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "responding"
+        }
+      ],
+      "state": {
+        "activity": "responding",
+        "playing": true
+      }
+    },
+    {
+      "event": {
+        "type": "response_end",
+        "reason": "completed"
+      },
+      "actions": [],
+      "state": {
+        "serverDone": true
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [
+        {
+          "type": "start_capture"
+        },
+        {
+          "type": "send_audio_start",
+          "trigger": "follow_up",
+          "simulated": false
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "listening"
+        }
+      ],
+      "state": {
+        "activity": "listening",
+        "trigger": "follow_up",
+        "serverDone": false
+      }
+    },
+    {
+      "event": {
+        "type": "no_speech"
+      },
+      "actions": [
+        {
+          "type": "send_cancel",
+          "reason": "no_speech"
+        },
+        {
+          "type": "stop_capture"
+        },
+        {
+          "type": "clear_watchdog"
+        },
+        {
+          "type": "play_sound",
+          "sound": "squeak"
+        }
+      ],
+      "state": {
+        "activity": "reacting",
+        "trigger": null,
+        "autoEnd": false,
+        "playing": true
+      }
+    },
+    {
+      "event": {
+        "type": "response_end",
+        "reason": "cancelled"
+      },
+      "actions": [],
+      "state": {
+        "activity": "reacting"
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [],
+      "state": {
+        "activity": "idle",
+        "playing": false
+      }
+    },
+    {
+      "event": {
+        "type": "ptt_down"
+      },
+      "actions": [
+        {
+          "type": "play_sound",
+          "sound": "listening"
+        }
+      ],
+      "state": {
+        "activity": "activating",
+        "trigger": "ptt",
+        "autoEnd": false,
+        "playing": true
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [
+        {
+          "type": "start_capture"
+        },
+        {
+          "type": "send_audio_start",
+          "trigger": "ptt",
+          "simulated": false
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "listening"
+        }
+      ],
+      "state": {
+        "activity": "listening"
+      }
+    },
+    {
+      "event": {
+        "type": "no_speech"
+      },
+      "actions": [],
+      "state": {
+        "activity": "listening",
+        "trigger": "ptt"
+      }
+    },
+    {
+      "event": {
+        "type": "ptt_up"
+      },
+      "actions": [
+        {
+          "type": "stop_capture"
+        },
+        {
+          "type": "send_audio_end",
+          "reason": "released"
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "processing"
+        }
+      ],
+      "state": {
+        "activity": "processing"
+      }
+    },
+    {
+      "event": {
+        "type": "response_audio"
+      },
+      "actions": [
+        {
+          "type": "arm_watchdog",
+          "stage": "responding"
+        }
+      ],
+      "state": {
+        "activity": "responding",
+        "playing": true
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [],
+      "state": {
+        "activity": "responding",
+        "playing": false
+      }
+    },
+    {
+      "event": {
+        "type": "response_end",
+        "reason": "completed"
+      },
+      "actions": [
+        {
+          "type": "clear_watchdog"
+        }
+      ],
+      "state": {
+        "activity": "idle",
+        "trigger": null
+      }
+    },
+    {
+      "event": {
+        "type": "button"
+      },
+      "actions": [
+        {
+          "type": "play_sound",
+          "sound": "listening"
+        }
+      ],
+      "state": {
+        "activity": "activating",
+        "trigger": "button",
+        "autoEnd": true,
+        "playing": true
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [
+        {
+          "type": "start_capture"
+        },
+        {
+          "type": "send_audio_start",
+          "trigger": "button",
+          "simulated": false
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "listening"
+        }
+      ],
+      "state": {
+        "activity": "listening"
+      }
+    },
+    {
+      "event": {
+        "type": "silence"
+      },
+      "actions": [
+        {
+          "type": "stop_capture"
+        },
+        {
+          "type": "send_audio_end",
+          "reason": "silence"
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "processing"
+        }
+      ],
+      "state": {
+        "activity": "processing"
+      }
+    },
+    {
+      "event": {
+        "type": "response_audio"
+      },
+      "actions": [
+        {
+          "type": "arm_watchdog",
+          "stage": "responding"
+        }
+      ],
+      "state": {
+        "activity": "responding",
+        "playing": true
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [],
+      "state": {
+        "activity": "responding",
+        "playing": false,
+        "serverDone": false
+      }
+    },
+    {
+      "event": {
+        "type": "response_end",
+        "reason": "completed"
+      },
+      "actions": [
+        {
+          "type": "start_capture"
+        },
+        {
+          "type": "send_audio_start",
+          "trigger": "follow_up",
+          "simulated": false
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "listening"
+        }
+      ],
+      "state": {
+        "activity": "listening",
+        "trigger": "follow_up"
+      }
+    },
+    {
+      "event": {
+        "type": "stop"
+      },
+      "actions": [
+        {
+          "type": "send_cancel",
+          "reason": "user"
+        },
+        {
+          "type": "stop_capture"
+        },
+        {
+          "type": "clear_watchdog"
+        }
+      ],
+      "state": {
+        "activity": "idle",
+        "trigger": null
+      }
+    },
+    {
+      "event": {
+        "type": "wake_word"
+      },
+      "actions": [
+        {
+          "type": "play_sound",
+          "sound": "listening"
+        }
+      ],
+      "state": {
+        "activity": "activating",
+        "trigger": "wake_word",
+        "simulated": false,
+        "playing": true
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [
+        {
+          "type": "start_capture"
+        },
+        {
+          "type": "send_audio_start",
+          "trigger": "wake_word",
+          "simulated": false
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "listening"
+        }
+      ],
+      "state": {
+        "activity": "listening"
+      }
+    },
+    {
+      "event": {
+        "type": "silence"
+      },
+      "actions": [
+        {
+          "type": "stop_capture"
+        },
+        {
+          "type": "send_audio_end",
+          "reason": "silence"
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "processing"
+        }
+      ],
+      "state": {
+        "activity": "processing"
+      }
+    },
+    {
+      "event": {
+        "type": "response_audio"
+      },
+      "actions": [
+        {
+          "type": "arm_watchdog",
+          "stage": "responding"
+        }
+      ],
+      "state": {
+        "activity": "responding",
+        "playing": true
+      }
+    },
+    {
+      "event": {
+        "type": "response_end",
+        "reason": "completed"
+      },
+      "actions": [],
+      "state": {
+        "serverDone": true
+      }
+    },
+    {
+      "event": {
+        "type": "network_standby"
+      },
+      "actions": [],
+      "state": {
+        "activity": "responding",
+        "network": "standby"
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [
+        {
+          "type": "connect"
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "connecting"
+        }
+      ],
+      "state": {
+        "activity": "activating",
+        "network": "standby",
+        "trigger": "follow_up",
+        "playing": false,
+        "serverDone": false
+      }
+    },
+    {
+      "event": {
+        "type": "network_up"
+      },
+      "actions": [
+        {
+          "type": "start_capture"
+        },
+        {
+          "type": "send_audio_start",
+          "trigger": "follow_up",
+          "simulated": false
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "listening"
+        }
+      ],
+      "state": {
+        "activity": "listening",
+        "network": "online",
+        "trigger": "follow_up"
+      }
+    },
+    {
+      "event": {
+        "type": "no_speech"
+      },
+      "actions": [
+        {
+          "type": "send_cancel",
+          "reason": "no_speech"
+        },
+        {
+          "type": "stop_capture"
+        },
+        {
+          "type": "clear_watchdog"
+        },
+        {
+          "type": "play_sound",
+          "sound": "squeak"
+        }
+      ],
+      "state": {
+        "activity": "reacting",
+        "playing": true
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [],
+      "state": {
+        "activity": "idle"
+      }
+    },
+    {
+      "event": {
+        "type": "wake_word"
+      },
+      "actions": [
+        {
+          "type": "play_sound",
+          "sound": "listening"
+        }
+      ],
+      "state": {
+        "activity": "activating"
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [
+        {
+          "type": "start_capture"
+        },
+        {
+          "type": "send_audio_start",
+          "trigger": "wake_word",
+          "simulated": false
+        },
+        {
+          "type": "arm_watchdog",
+          "stage": "listening"
+        }
+      ],
+      "state": {
+        "activity": "listening"
+      }
+    },
+    {
+      "event": {
+        "type": "no_speech"
+      },
+      "actions": [
+        {
+          "type": "send_cancel",
+          "reason": "no_speech"
+        },
+        {
+          "type": "stop_capture"
+        },
+        {
+          "type": "clear_watchdog"
+        },
+        {
+          "type": "play_sound",
+          "sound": "squeak"
+        }
+      ],
+      "state": {
+        "activity": "reacting",
+        "trigger": null
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [],
+      "state": {
+        "activity": "idle"
+      }
+    }
+  ]
+}

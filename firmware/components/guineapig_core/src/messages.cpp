@@ -9,11 +9,12 @@ namespace guineapig {
 
 namespace {
 constexpr std::array<std::string_view, 2> kClientKindNames = {"simulator", "device"};
-constexpr std::array<std::string_view, 4> kAudioTriggerNames = {"button", "wake_word", "ptt",
-                                                                "file"};
+constexpr std::array<std::string_view, 5> kAudioTriggerNames = {"button", "wake_word", "ptt",
+                                                                "file", "follow_up"};
 constexpr std::array<std::string_view, 4> kAudioEndReasonNames = {"released", "silence",
                                                                   "max_length", "file_end"};
-constexpr std::array<std::string_view, 3> kCancelReasonNames = {"button", "user", "client_error"};
+constexpr std::array<std::string_view, 4> kCancelReasonNames = {"button", "user", "client_error",
+                                                                "no_speech"};
 constexpr std::array<std::string_view, 3> kResponseEndReasonNames = {"completed", "cancelled",
                                                                      "error"};
 constexpr std::array<std::string_view, 2> kServerModeNames = {"mock", "live"};

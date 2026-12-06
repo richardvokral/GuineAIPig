@@ -50,9 +50,9 @@ describe('derivePigState', () => {
 describe('SilenceDetector', () => {
   it('ends after 1 s of silence following speech', () => {
     const d = new SilenceDetector();
-    expect(d.push(0.1, 100)).toBe(false);
-    for (let i = 0; i < 9; i++) expect(d.push(0.001, 100)).toBe(false);
-    expect(d.push(0.001, 100)).toBe(true);
+    expect(d.push(0.1, 100)).toBeUndefined();
+    for (let i = 0; i < 9; i++) expect(d.push(0.001, 100)).toBeUndefined();
+    expect(d.push(0.001, 100)).toBe('silence');
   });
 
   it('resets the silence timer when speech resumes', () => {
@@ -60,14 +60,22 @@ describe('SilenceDetector', () => {
     d.push(0.1, 100);
     d.push(0, 200);
     d.push(0.1, 100);
-    expect(d.push(0, 200)).toBe(false);
-    expect(d.push(0, 100)).toBe(true);
+    expect(d.push(0, 200)).toBeUndefined();
+    expect(d.push(0, 100)).toBe('silence');
   });
 
   it('gives up when nobody speaks', () => {
     const d = new SilenceDetector({ noSpeechTimeoutMs: 500 });
-    expect(d.push(0, 400)).toBe(false);
-    expect(d.push(0, 100)).toBe(true);
+    expect(d.push(0, 400)).toBeUndefined();
+    expect(d.push(0, 100)).toBe('no_speech');
+  });
+
+  it('waits 5 s for speech by default, then only silence after speech ends it', () => {
+    const d = new SilenceDetector();
+    expect(d.push(0, 4900)).toBeUndefined();
+    expect(d.push(0.1, 100)).toBeUndefined();
+    expect(d.push(0, 900)).toBeUndefined();
+    expect(d.push(0, 100)).toBe('silence');
   });
 });
 
@@ -189,16 +197,15 @@ describe('simulator settings', () => {
   });
 
   it('clamps values to their bounds', () => {
-    expect(sanitizeSettings({ volume: 3, silenceMs: 10, speechThreshold: 0.5 })).toEqual({
-      volume: 1,
-      silenceMs: 500,
-      speechThreshold: 0.1,
-    });
+    expect(
+      sanitizeSettings({ volume: 3, silenceMs: 10, speechThreshold: 0.5, followUpMs: 60_000 }),
+    ).toEqual({ volume: 1, silenceMs: 500, speechThreshold: 0.1, followUpMs: 10_000 });
+    expect(sanitizeSettings({ followUpMs: -1 }).followUpMs).toBe(0);
   });
 
   it('round-trips through storage', () => {
     const storage = memoryStorage();
-    const settings = { volume: 0.3, silenceMs: 1500, speechThreshold: 0.04 };
+    const settings = { volume: 0.3, silenceMs: 1500, speechThreshold: 0.04, followUpMs: 0 };
     saveSettings(storage, settings);
     expect(loadSettings(storage)).toEqual(settings);
   });

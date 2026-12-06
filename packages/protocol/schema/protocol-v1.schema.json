@@ -77,7 +77,8 @@
                 "button",
                 "wake_word",
                 "ptt",
-                "file"
+                "file",
+                "follow_up"
               ]
             },
             "simulated": {
@@ -137,7 +138,8 @@
               "enum": [
                 "button",
                 "user",
-                "client_error"
+                "client_error",
+                "no_speech"
               ]
             }
           },

@@ -16,6 +16,7 @@ const TRIGGER_LABELS: Record<ExchangeRecord['trigger'], string> = {
   button: 'tlačítko zařízení',
   wake_word: 'wake-up slovo',
   file: 'soubor',
+  follow_up: 'další otázka',
 };
 
 const RESULT_LABELS: Record<NonNullable<ExchangeRecord['result']>, string> = {
@@ -353,10 +354,29 @@ export function Simulator() {
             />
             {snapshot.settings.speechThreshold.toFixed(3)}
           </dd>
+          <dt>
+            <label htmlFor="follow-up">Čekání na další otázku</label>
+          </dt>
+          <dd className="range">
+            <input
+              id="follow-up"
+              type="range"
+              min={SETTINGS_BOUNDS.followUpMs[0]}
+              max={SETTINGS_BOUNDS.followUpMs[1]}
+              step={500}
+              value={snapshot.settings.followUpMs}
+              onChange={(e) => controller.updateSettings({ followUpMs: Number(e.target.value) })}
+              data-testid="follow-up"
+            />
+            {snapshot.settings.followUpMs === 0
+              ? 'vypnuto'
+              : `${(snapshot.settings.followUpMs / 1000).toLocaleString('cs-CZ')} s`}
+          </dd>
         </dl>
         <p className="hint">
-          Ticho a práh platí pro wake-up slovo a tlačítko zařízení; push-to-talk končí ručně. Limity
-          backendu ukazuje <a href="/admin">administrace</a>.
+          Ticho a práh platí pro wake-up slovo a tlačítko zařízení; push-to-talk končí ručně. Po
+          odpovědi morče poslouchá další otázku; když nikdo nepromluví, krátce kvíkne a přestane.
+          Limity backendu ukazuje <a href="/admin">administrace</a>.
         </p>
       </section>
 

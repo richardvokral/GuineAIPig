@@ -194,6 +194,9 @@ extern "C" void app_main(void) {
   config.clientId = clientId();
   config.clientVersion = esp_app_get_description()->version;
   config.getToken = [&settings] { return settings.getString(settings_key::kDeviceToken); };
+  config.followUpMs = CONFIG_GUINEAPIG_FOLLOW_UP_MS;
+  config.silenceMs = CONFIG_GUINEAPIG_SILENCE_MS;
+  config.speechThreshold = CONFIG_GUINEAPIG_SPEECH_THRESHOLD_PERMILLE / 1000.0;
   DeviceController controller(std::move(config), transport, audio, sounds, &nowMs, &randomUnit,
                               [](std::string_view line) {
                                 ESP_LOGI(kTag, "%.*s", static_cast<int>(line.size()),

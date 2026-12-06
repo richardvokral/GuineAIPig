@@ -8,6 +8,7 @@ import {
   type ConnectionState,
   type DeviceAction,
   type DeviceEvent,
+  type DeviceOptions,
   type DeviceState,
   type ExchangeEvent,
   type WatchdogStage,
@@ -34,7 +35,7 @@ import {
   type SimulatorSettings,
 } from './settings';
 import type { TokenResponse } from './web-config';
-import { SilenceDetector } from './vad';
+import { NO_SPEECH_TIMEOUT_MS, SilenceDetector } from './vad';
 
 export const SIMULATOR_VERSION = '0.2.0';
 const MAX_LOG = 300;
@@ -348,7 +349,7 @@ export class SimulatorController {
     try {
       for (let next = this.queue.shift(); next; next = this.queue.shift()) {
         const before = this.device;
-        const { state, actions } = deviceStep(before, next);
+        const { state, actions } = deviceStep(before, next, this.deviceOptions());
         this.device = state;
         if (state !== before) this.update({ device: state });
         if (state.activity !== before.activity || state.network !== before.network) {
@@ -362,6 +363,10 @@ export class SimulatorController {
     } finally {
       this.dispatching = false;
     }
+  }
+
+  private deviceOptions(): DeviceOptions {
+    return { followUp: this.snapshot.settings.followUpMs > 0 };
   }
 
   private run(action: DeviceAction): void {
@@ -492,8 +497,11 @@ export class SimulatorController {
 
   private async startCapture(): Promise<void> {
     const seq = ++this.captureSeq;
-    const { silenceMs, speechThreshold } = this.snapshot.settings;
-    const detector = new SilenceDetector({ silenceMs, speechThreshold });
+    const { silenceMs, speechThreshold, followUpMs } = this.snapshot.settings;
+    // Další otázka čeká na řeč podle nastavení, poslech po aktivaci výchozích 5 s.
+    const noSpeechTimeoutMs =
+      this.device.trigger === 'follow_up' ? followUpMs : NO_SPEECH_TIMEOUT_MS;
+    const detector = new SilenceDetector({ silenceMs, speechThreshold, noSpeechTimeoutMs });
     this.update({ micActive: true });
     try {
       await this.capture.start((chunk) => this.onChunk(seq, detector, chunk));
@@ -524,7 +532,11 @@ export class SimulatorController {
       this.update({ micLevel: chunk.rms });
     }
     // Při dosažení maxUtteranceMs klient promluvu ukončil sám (audio_ended max_length).
-    if (sent && detector.push(chunk.rms, chunk.durationMs)) this.dispatch({ type: 'silence' });
+    // Push-to-talk končí ručně: detektor jen u promluvy ukončené tichem.
+    if (!sent || !this.device.autoEnd) return;
+    const end = detector.push(chunk.rms, chunk.durationMs);
+    if (end === 'no_speech') this.log('sys', 'Řeč nezazněla, poslech končí');
+    if (end) this.dispatch({ type: end });
   }
 
   private stopCapture(): void {

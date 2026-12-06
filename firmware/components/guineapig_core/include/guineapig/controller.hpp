@@ -17,6 +17,7 @@
 #include "guineapig/client.hpp"
 #include "guineapig/device.hpp"
 #include "guineapig/ports.hpp"
+#include "guineapig/vad.hpp"
 #include "guineapig/wav.hpp"
 
 namespace guineapig {
@@ -34,6 +35,17 @@ struct ControllerConfig {
   std::string clientId;
   std::string clientVersion;
   std::function<std::optional<std::string>()> getToken;
+  /**
+   * Konverzace (DEVICE.md oddíl 6): jak dlouho morče po odpovědi poslouchá další otázku.
+   * 0 = vypnuto, po odpovědi rovnou čeká na wake-up slovo nebo tlačítko.
+   */
+  int64_t followUpMs = 5000;
+  /** Ticho po řeči, které ukončí promluvu (PRD 3.3: zhruba 1 s). */
+  int64_t silenceMs = kDefaultSilenceMs;
+  /** Hlasitost mikrofonu (RMS 0–1), od které se blok počítá jako řeč. */
+  double speechThreshold = kDefaultSpeechThreshold;
+  /** Jak dlouho čekat na řeč po aktivaci (wake-up slovo, tlačítko). */
+  int64_t noSpeechMs = kNoSpeechTimeoutMs;
 };
 
 using LogFn = std::function<void(std::string_view)>;
@@ -75,6 +87,7 @@ class DeviceController : private ClientListener {
   void playSound(LocalSound sound);
   void armWatchdog(WatchdogStage stage);
   void sendAudioStart(ActivationTrigger trigger, bool simulated);
+  void resetDetector();
   void log(const std::string& message) const;
 
   ControllerConfig config_;
@@ -91,6 +104,8 @@ class DeviceController : private ClientListener {
   ConnectionState connection_ = ConnectionState::disconnected;
   std::optional<int64_t> watchdogDeadline_;
   std::optional<WatchdogStage> watchdogStage_;
+  /** Detektor ticha aktuálního poslechu (nový při každém start_capture). */
+  SilenceDetector detector_;
   /** Výměna, kterou začal tento řadič (zprávy k jiným výměnám se ignorují). */
   std::optional<std::string> exchangeId_;
 };
