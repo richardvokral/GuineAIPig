@@ -85,7 +85,8 @@ openssl rand -base64 48
 2. **Root Directory: `apps/backend`**, Framework Preset: Other. Nech zapnuté „Include files
    outside the root directory in the Build Step“ (výchozí). Install, build, region `fra1`,
    délku funkce 300 s a přepisy `/ws`, `/healthz`, `/status` → `/api/ws` nastavuje
-   `apps/backend/vercel.json`.
+   `apps/backend/vercel.json`; Node.js 22 bere Vercel z `engines` v `apps/backend/package.json`
+   (novější výchozí verze by instalaci kvůli `engine-strict` shodila).
 3. Settings → Functions: **Fluid compute zapnuté** (u nových projektů výchozí; bez něj
    WebSockety nefungují).
 4. Environment Variables (Production):

@@ -4,6 +4,9 @@
   "private": true,
   "description": "Backend AI morčete: HTTP + WebSocket, STT → LLM → TTS (výchozí mock režim)",
   "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
   "main": "./dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
