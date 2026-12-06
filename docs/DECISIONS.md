@@ -2,6 +2,16 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 6. 12. 2026 — Backend na Vercelu (vedle Railway)
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Celý backend jako jedna Vercel Function `apps/backend/api/ws.js` (výchozí export `http.Server` s `ws`), přepisy `/ws`, `/healthz`, `/status` → `/api/ws?route=…` | Postup z dokumentace Vercelu (WebSockets ve Functions, Fluid compute). Stejný kód jako na Railway; směrování podle posledního segmentu cesty nebo `route` funguje před přepisem i po něm. |
+| Funkce importuje zkompilované `dist/` (build z kořene monorepa), `outputDirectory: public` s `robots.txt` | Deterministický JS bez spoléhání na překlad TypeScriptu Vercelem; preset Other potřebuje výstupní adresář. Lokální `vercel build` (CLI 68.6.0) prošel a funkce obsahuje `packages/protocol` i `ws`. |
+| Region `fra1` pro backend i web, `maxDuration` 300 s | Nejbližší region pro Česko; 300 s je maximum Hobby. |
+| Pojistka nasazení i podle `VERCEL_ENV` (`production`, `preview`) | Stejně jako na Railway: bez tajemství tokenů a originů backend nenaběhne. `vercel dev` (`development`) ji nespouští. |
+| Railway zůstává jako alternativa (IaC zachovává proměnné AI přes `preserve()`) | Richard chce mít obě možnosti; Railway nemá limit délky spojení. |
+
 ## 6. 12. 2026 — Skuteční poskytovatelé AI
 
 API ověřené v oficiální dokumentaci 6. 12. 2026 (OpenAI developers.openai.com/api, ElevenLabs

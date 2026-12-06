@@ -1,116 +1,163 @@
 # Nasazení
 
 > **Stav:** připraveno, **nenasazeno**. Skutečné nasazení spouští Richard (nebo agent s jeho
-> výslovným souhlasem). Postup níže nikdo zatím neprošel naostro; `railway config plan` ani
-> build na Vercelu neběžely, protože k tomu je potřeba účet.
+> výslovným souhlasem). Ověřeno jen lokálně: `vercel build` (Vercel CLI 68.6.0) backendu prošel
+> a zabalená funkce lokálně obsloužila `/healthz`, `/status` i WebSocket (`hello` → `welcome`).
+> Na skutečném Vercelu ani Railway zatím nic neběželo.
 
 ## Přehled
 
+Výchozí varianta (Richardova volba): **všechno na Vercelu**, hlas ElevenLabs, odpovědi OpenAI.
+Railway zůstává jako alternativa pro backend (oddíl 6).
+
 | Část | Kde | Konfigurace v repozitáři |
 | --- | --- | --- |
-| Backend (`apps/backend`), WebSocket `/ws`, `/healthz` | Railway, služba `backend`, region Amsterdam | `.railway/railway.ts` |
-| Web (`apps/web`): `/simulator`, `/admin`, `/api/token` | Vercel, Root Directory `apps/web` | `apps/web/vercel.json`, `engines` v `apps/web/package.json` |
+| Backend (`apps/backend`): WebSocket `/ws`, `/healthz`, `/status` | Vercel, projekt s Root Directory `apps/backend`, jedna funkce `api/ws.js`, region Frankfurt (`fra1`) | `apps/backend/vercel.json`, `apps/backend/api/ws.js` |
+| Web (`apps/web`): `/simulator`, `/admin`, `/api/token` | Vercel, projekt s Root Directory `apps/web`, region `fra1` | `apps/web/vercel.json` |
+| Backend – alternativa | Railway, služba `backend`, Amsterdam | `.railway/railway.ts` |
 
-Obě části běží zatím jen v režimu **mock** (žádné AI, žádné náklady za AI). Platí se jen hosting:
-Railway účtuje podle spotřeby, Vercel má bezplatný Hobby tarif pro osobní projekty. Aktuální
-ceníky ověř před nasazením.
+## 1. Co stojí peníze a jaké jsou limity
 
-## Pojistky v kódu
+- **Vercel Hobby** je zdarma, ale jen pro osobní nekomerční použití. WebSocket drží funkci
+  (instanci s 2 GB paměti) po celou dobu spojení a to se počítá do *Provisioned Memory*
+  (Hobby 360 GB-h měsíčně). Funkce smí běžet nejvýš 300 s. Po překročení limitů Hobby Vercel
+  **pozastaví všechna nasazení týmu**. Proto backend na Vercelu ve výchozím stavu zavře spojení
+  po 120 s bez výměny (`IDLE_DISCONNECT_MS`, kód 4005; simulátor se připojí při další aktivaci)
+  a otevřené spojení obnoví po 200 s mezi výměnami (`MAX_CONNECTION_MS`, kód 4006). Hrubý odhad:
+  jedna krátká konverzace ≈ 3 minuty spojení ≈ 0,1 GB-h, tedy řádově tisíce konverzací měsíčně.
+  Spotřebu sleduj ve Vercelu (Usage).
+- **ElevenLabs** (hlas `eleven_flash_v2_5`, přepis `scribe_v3`): Free tarif má 20 000 znaků
+  hlasu Flash a několik hodin přepisu měsíčně a **nezahrnuje komerční licenci**. Placeně
+  přibližně 0,04 $ za 1 000 znaků hlasu a 0,20 $ za hodinu přepisu.
+- **OpenAI** (`gpt-6-luna`): 0,10 $ za 1M vstupních a 0,50 $ za 1M výstupních tokenů, jedna
+  odpověď stojí zlomek centu.
+- **Pojistky v kódu:** `DAILY_EXCHANGE_LIMIT` (výchozí 200 výměn za den),
+  `MAX_EXCHANGES_PER_MINUTE` (10 na klienta), délka promluvy 15 s, odpověď nejvýš
+  `REPLY_MAX_CHARS` znaků (400). **Pozor:** na Vercelu se limity a statistiky počítají zvlášť
+  v každé instanci funkce; při více instancích naráz může skutečný strop být vyšší. Proto nastav
+  limit útraty i přímo u OpenAI a ElevenLabs.
 
-- Backend na Railway (pozná podle `RAILWAY_ENVIRONMENT_ID`) **odmítne start** bez
-  `SESSION_TOKEN_SECRET` a `ALLOWED_ORIGINS`. Healthcheck pak selže a nasazení se neaktivuje.
-- Web na Vercelu (pozná podle `VERCEL_ENV`) bez `WEB_ACCESS_PASSWORD` vrací na všechno **503**.
-  Nasazený web tedy nikdy není otevřený bez hesla.
-- `/api/token` s tajemstvím vydá token jen tehdy, když je nastavené heslo webu.
+Ceny a limity jsou z dokumentace k 6. 12. 2026, před nasazením je ověř.
 
-## Tajemství a proměnné
+## 2. Pojistky proti otevřenému nasazení
 
-Nic z tohoto nepatří do repozitáře ani do chatu. Tajemství vygeneruj lokálně:
+- Backend na Vercelu (pozná podle `VERCEL_ENV` = `production` nebo `preview`) a na Railway
+  (`RAILWAY_ENVIRONMENT_ID`) **odmítne start** bez `SESSION_TOKEN_SECRET` a `ALLOWED_ORIGINS`.
+- `AI_MODE=live` bez `SESSION_TOKEN_SECRET` a bez klíčů vybraných poskytovatelů nenastartuje.
+- Web na Vercelu bez `WEB_ACCESS_PASSWORD` vrací na všechno **503**. `/api/token` vydá token jen
+  za heslem webu, takže backend není veřejný placený endpoint (PRD 5).
+- `/status` backendu chce token `admin`, který si podepisuje jen server webu.
+
+## 3. Klíče a hlas (jen pro `AI_MODE=live`)
+
+Nic z tohoto nepatří do repozitáře ani do chatu; hodnoty vkládej jen do Vercelu (Sensitive).
+
+1. **OpenAI:** v platform.openai.com založ projekt jen pro morče, v něm API klíč, a nastav
+   rozpočet / limit útraty projektu. Klíč → `OPENAI_API_KEY`.
+2. **ElevenLabs:** API klíč → `ELEVENLABS_API_KEY`. V nastavení účtu (Terms and privacy →
+   Data use) vypni použití dat ke zlepšování modelů.
+3. **Hlas ElevenLabs → `TTS_VOICE`:** výchozí (premade) hlasy ElevenLabs končí 31. 12. 2026
+   a hlasy z Voice Library nejdou na Free tarifu přes API. Vytvoř vlastní hlas ve **Voice
+   Design** (na Free 3 sloty), například popisem „veselé roztomilé morče, vysoký dětský hlas,
+   česky“, a zkopíruj jeho **Voice ID**.
+
+Výchozí poskytovatelé a modely (vše jde změnit proměnnými, viz `.env.example`):
+
+| Krok | Výchozí | Alternativa |
+| --- | --- | --- |
+| Přepis | `STT_PROVIDER=elevenlabs`, `scribe_v3` | `openai`, `gpt-transcribe` (čeština v dokumentaci neuvedená) |
+| Odpověď | `openai`, `LLM_MODEL=gpt-6-luna`, `LLM_REASONING_EFFORT=none` | `gpt-6.1-terra` (dražší) |
+| Hlas | `TTS_PROVIDER=elevenlabs`, `eleven_flash_v2_5`, `TTS_VOICE` povinné | `openai`, `gpt-4o-mini-tts`, hlas `marin` (OpenAI ho vypíná 6. 1. 2027) |
+
+Jen OpenAI (bez ElevenLabs): `STT_PROVIDER=openai`, `TTS_PROVIDER=openai`.
+
+## 4. Vercel krok za krokem
+
+Tajemství tokenů vygeneruj lokálně a ulož si ho (stejná hodnota pro oba projekty):
 
 ```bash
 openssl rand -base64 48
 ```
 
-| Proměnná | Railway (backend) | Vercel (web) | Poznámka |
-| --- | --- | --- | --- |
-| `SESSION_TOKEN_SECRET` | ano, jako *sealed* | ano, *Sensitive* | **Stejná hodnota** na obou místech, min. 32 znaků. |
-| `ALLOWED_ORIGINS` | `https://<projekt>.vercel.app` | – | Přesná shoda, bez lomítka na konci. Více hodnot oddělit čárkou. |
-| `WEB_ACCESS_PASSWORD` | – | ano, *Sensitive* | Heslo na celý web; uživatelské jméno libovolné. |
-| `BACKEND_WS_URL` | – | `wss://<backend>.up.railway.app/ws` | Adresa z Railway → Settings → Networking. |
-| `AI_MODE` a limity | z `.railway/railway.ts` | – | Výchozí `mock`, denní limit 200 výměn, 10 za minutu, promluva 15 s, odpověď 30 s. |
-
-`PORT` nastavuje Railway sám; backend na něm poslouchá.
-
-## 1. Backend na Railway
-
-Railway nově konfiguruje projekty přes Infrastructure as Code (`.railway/railway.ts`).
-Starší `railway.json` / `railway.toml` jsou zastaralé a nové služby je už nepodporují.
-Dokumentace: <https://docs.railway.com/infrastructure-as-code>.
-
-1. Nainstaluj Railway CLI (verze 5.42.1 nebo novější) podle
-   <https://docs.railway.com/cli#installing-the-cli> a přihlas se: `railway login`.
-2. V kořeni repozitáře: `npm ci`, potom `railway link` a vyber (nebo vytvoř) prázdný projekt.
-3. `railway config plan` a **přečti plán**. Má vytvořit jen službu `backend` z GitHub repozitáře
-   (větev `main`) s build příkazem, start příkazem, healthcheckem `/healthz`, watch paths
-   a proměnnými. Nesmí nic mazat.
-4. `railway config apply`.
-5. V Railway u služby `backend` nastav proměnné `SESSION_TOKEN_SECRET` (sealed) a
-   `ALLOWED_ORIGINS` (doplníš po kroku 2. části Vercel; do té doby tam dej dočasně
-   `https://example.invalid`). První nasazení bez nich podle očekávání selže.
-6. Settings → Networking → **Generate Domain**. Výsledná adresa je `BACKEND_WS_URL` pro web
-   (`wss://…/ws`).
-7. Ověř: `https://<backend>.up.railway.app/healthz` vrací `"status":"ok"`, `"mode":"mock"`
-   a `"authRequired":true`.
-   `https://<backend>.up.railway.app/status` bez tokenu vrací 401; spotřebu a limity ukáže
-   `/admin` na webu (podepisuje si token sám).
-
-Neověřené chování: `preserve()` u proměnné, která v Railway ještě neexistuje. Pokud plán v kroku 3
-hlásí chybu, dočasně odeber řádky `SESSION_TOKEN_SECRET` a `ALLOWED_ORIGINS` z
-`.railway/railway.ts`, proveď apply, nastav proměnné v Railway, vrať řádky zpět a ověř, že
-`railway config plan` nehlásí žádné změny.
-
-Co dělá konfigurace:
-
-- Railpack nainstaluje celé monorepo (`npm ci`), Node.js 22 bere z `engines` v `package.json`.
-- Build: `npm run build:packages && npm run build -w @guineaipig/backend`.
-- Start: `npm run start -w @guineaipig/backend` (`node dist/main.js`).
-- Nové nasazení jen při změně backendu, protokolu, závislostí nebo `.railway/`.
-- Při pádu restart (max. 5 pokusů). Railway WebSocket spojení neukončuje; klient přesto pinguje
-  a umí reconnect.
-
-## 2. Web na Vercelu
-
-Dokumentace: <https://vercel.com/docs/monorepos>.
+### 4.1 Backend
 
 1. Vercel → Add New → Project → importuj repozitář `GuineAIPig`.
-2. **Root Directory: `apps/web`** (Framework Preset: Next.js se zvolí sám). Nech zapnuté
-   „Include files outside the root directory in the Build Step“ (výchozí).
-3. Install a build příkazy nastavuje `apps/web/vercel.json` (instalace a build z kořene monorepa,
-   nejdřív sdílené balíčky). Node.js 22 bere Vercel z `engines` v `apps/web/package.json`;
-   bez toho by použil novější verzi a instalace by kvůli `engine-strict` selhala.
-4. Environment Variables (Production): `BACKEND_WS_URL`, `SESSION_TOKEN_SECRET`,
-   `WEB_ACCESS_PASSWORD`.
-5. Deploy. Produkční adresu (`https://<projekt>.vercel.app`) dej do `ALLOWED_ORIGINS` na Railway
+2. **Root Directory: `apps/backend`**, Framework Preset: Other. Nech zapnuté „Include files
+   outside the root directory in the Build Step“ (výchozí). Install, build, region `fra1`,
+   délku funkce 300 s a přepisy `/ws`, `/healthz`, `/status` → `/api/ws` nastavuje
+   `apps/backend/vercel.json`.
+3. Settings → Functions: **Fluid compute zapnuté** (u nových projektů výchozí; bez něj
+   WebSockety nefungují).
+4. Environment Variables (Production):
+
+   | Proměnná | Hodnota |
+   | --- | --- |
+   | `SESSION_TOKEN_SECRET` | tajemství výše (Sensitive) |
+   | `ALLOWED_ORIGINS` | zatím `https://example.invalid`, po kroku 4.2 adresa webu |
+   | `AI_MODE` | `mock` pro první zkoušku, pak `live` |
+   | `DAILY_EXCHANGE_LIMIT` | na začátek třeba `50` |
+   | `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `TTS_VOICE` | až pro `live` (Sensitive) |
+
+5. Deploy. Ověř `https://<backend>.vercel.app/healthz`: `"status":"ok"`, `"authRequired":true`.
+
+### 4.2 Web
+
+1. Znovu Add New → Project → stejný repozitář, **Root Directory: `apps/web`** (Next.js).
+2. Environment Variables (Production): `BACKEND_WS_URL` = `wss://<backend>.vercel.app/ws`,
+   `SESSION_TOKEN_SECRET` (stejné), `WEB_ACCESS_PASSWORD` (Sensitive).
+3. Deploy. Produkční adresu `https://<web>.vercel.app` dej do `ALLOWED_ORIGINS` backendu
    a backend znovu nasaď (Redeploy).
 
-Commitujeme jen do `main`, takže každý push nasadí produkci. Preview adresy jiných větví by
-backend kvůli `ALLOWED_ORIGINS` odmítl.
+Používej **produkční adresy** (`*.vercel.app` projektu). Preview adresy chrání Vercel
+Authentication (Deployment Protection) a backend by je navíc odmítl kvůli `ALLOWED_ORIGINS`.
+Commitujeme jen do `main`, takže každý push nasadí produkci obou projektů.
 
-## 3. Ověření (podmínka fáze 1)
+## 5. Ověření (podmínka fáze 1)
 
-1. Otevři `https://<projekt>.vercel.app/admin`: prohlížeč chce heslo; backend je „online“, režim MOCK.
-2. `/simulator` → **Zapnout**: spojení `connected`, žlutý pruh MOCK.
-3. **Poslat testovací tón**: v konverzaci přepis, odpověď, pískání a latence.
+1. `https://<web>.vercel.app/admin`: prohlížeč chce heslo; backend „online“, režim MOCK,
+   úsporný režim „odpojit po 120 s bez výměny“, obnova „po 200 s“.
+2. `/simulator` → **Zapnout**: spojení `connected`, žlutý pruh MOCK. Po 2 minutách bez výměny
+   `standby`; wake-up slovo nebo tlačítko se znovu připojí.
+3. **Poslat testovací tón**: přepis, odpověď, pískání a latence.
 4. **Mluvit**: prohlížeč se zeptá na mikrofon; řekni něco, **Domluvil jsem**, ozve se odpověď.
 5. Během odpovědi **Stop**: zvuk hned skončí.
-6. Výsledek zapiš do `docs/STATUS.md` (co se skutečně ověřilo, prohlížeč, zařízení).
+6. Pro skutečnou AI nastav na backendu `AI_MODE=live`, klíče a `TTS_VOICE`, Redeploy, a zopakuj
+   body 2–5. V `/admin` jsou vidět modely (`elevenlabs:scribe_v3` …).
+7. Výsledek zapiš do `docs/STATUS.md` (co se skutečně ověřilo, prohlížeč, zařízení).
 
-## Změna tajemství
+Na Vercelu může nové spojení skončit v jiné instanci: krátkodobý kontext konverzace (5 minut)
+a `/status` jsou pro každou instanci zvlášť.
 
-Vygeneruj nové `SESSION_TOKEN_SECRET`, nastav ho v Railway i ve Vercelu a obě služby znovu nasaď.
-Platné tokeny (max. 10 minut) přestanou fungovat; simulátor si při reconnectu vezme nový.
+## 6. Alternativa: backend na Railway
+
+Railway nechává WebSocket otevřený bez limitu délky, úsporný režim je tam ve výchozím stavu
+vypnutý. Platí se podle spotřeby. Konfigurace přes Infrastructure as Code (`.railway/railway.ts`);
+`railway.json` / `railway.toml` jsou zastaralé. Dokumentace:
+<https://docs.railway.com/infrastructure-as-code>.
+
+1. Nainstaluj Railway CLI (5.42.1 nebo novější) a přihlas se: `railway login`.
+2. V kořeni repozitáře: `npm ci`, potom `railway link` a vyber (nebo vytvoř) prázdný projekt.
+3. `railway config plan` a **přečti plán**: má vytvořit jen službu `backend` (větev `main`,
+   build, start, healthcheck `/healthz`, watch paths, proměnné). Nesmí nic mazat.
+4. `railway config apply`.
+5. V Railway nastav proměnné jako v tabulce 4.1 (`SESSION_TOKEN_SECRET` jako *sealed*).
+   Proměnné AI a klíče IaC jen zachovává (`preserve()`), nastavuje se v Railway.
+6. Settings → Networking → **Generate Domain**; `BACKEND_WS_URL` webu je pak
+   `wss://<backend>.up.railway.app/ws`.
+7. Ověř `/healthz` jako v 4.1.
+
+Neověřené chování: `preserve()` u proměnné, která v Railway ještě neexistuje. Pokud plán
+v kroku 3 hlásí chybu, dočasně odeber řádky s `preserve()`, proveď apply, nastav proměnné
+v Railway, vrať řádky zpět a ověř, že `railway config plan` nehlásí žádné změny.
+
+## Změna tajemství a klíčů
+
+Nové `SESSION_TOKEN_SECRET` nastav v obou projektech a obojí znovu nasaď; platné tokeny
+(max. 10 minut) přestanou fungovat a simulátor si vezme nové. Uniklý API klíč hned zneplatni
+u poskytovatele, vytvoř nový a nastav ho jen na backendu.
 
 ## Vypnutí
 
-Railway: smaž službu `backend` (nebo celý projekt). Vercel: Settings → Delete Project.
-Pokud zůstane `.railway/railway.ts`, další `railway config apply` by službu vytvořil znovu.
+Vercel: Settings → Delete Project (u obou projektů). Railway: smaž službu `backend` nebo celý
+projekt. Pokud zůstane `.railway/railway.ts`, další `railway config apply` by službu vytvořil
+znovu. Klíče u poskytovatelů zneplatni.

@@ -5,6 +5,7 @@ import { ConversationStore } from '../src/history.js';
 import { DailyBudget, RateLimiter } from '../src/limits.js';
 import { MockSpeechToText, MockTextToSpeech, synthesizeSqueaks } from '../src/providers/mock.js';
 import { sleep } from '../src/providers/types.js';
+import { resolveRoute } from '../src/server.js';
 
 describe('RateLimiter', () => {
   it('allows max events per window per key', () => {
@@ -100,6 +101,15 @@ describe('loadConfig', () => {
 
   it('refuses live mode without a token secret (no anonymous paid endpoint)', () => {
     expect(() => loadConfig({ AI_MODE: 'live' })).toThrow(/SESSION_TOKEN_SECRET/);
+  });
+
+  it('refuses to run deployed on Vercel (production or preview) without auth and origins', () => {
+    for (const VERCEL_ENV of ['production', 'preview']) {
+      expect(() => loadConfig({ VERCEL: '1', VERCEL_ENV })).toThrow(
+        /Deployed backend \(VERCEL_ENV\) requires SESSION_TOKEN_SECRET/,
+      );
+    }
+    expect(loadConfig({ VERCEL: '1', VERCEL_ENV: 'development' }).mode).toBe('mock');
   });
 
   it('refuses to run deployed on Railway without a token secret and allowed origins', () => {
@@ -219,5 +229,20 @@ describe('UsageStats', () => {
     expect(percentile([1, 2, 3, 4], 50)).toBe(2);
     expect(percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 90)).toBe(9);
     expect(percentile([7], 90)).toBe(7);
+  });
+});
+
+describe('resolveRoute', () => {
+  it('routes by the last path segment or the `route` parameter (Vercel rewrites)', () => {
+    expect(resolveRoute('/ws')).toBe('ws');
+    expect(resolveRoute('/api/ws')).toBe('ws');
+    expect(resolveRoute('/api/ws?route=healthz')).toBe('healthz');
+    expect(resolveRoute('/healthz?x=1')).toBe('healthz');
+    expect(resolveRoute('/status/')).toBe('status');
+    expect(resolveRoute('/')).toBe('root');
+    expect(resolveRoute(undefined)).toBe('root');
+    expect(resolveRoute('/api/ws?route=root')).toBe('root');
+    expect(resolveRoute('/other')).toBeUndefined();
+    expect(resolveRoute('/api/ws?route=nope')).toBeUndefined();
   });
 });

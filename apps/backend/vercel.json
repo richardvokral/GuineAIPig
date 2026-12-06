@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "cd ../.. && npm ci",
+  "buildCommand": "cd ../.. && npm run build:packages && npm run build -w @guineaipig/backend",
+  "outputDirectory": "public",
+  "regions": ["fra1"],
+  "functions": {
+    "api/ws.js": { "maxDuration": 300 }
+  },
+  "rewrites": [
+    { "source": "/ws", "destination": "/api/ws?route=ws" },
+    { "source": "/healthz", "destination": "/api/ws?route=healthz" },
+    { "source": "/status", "destination": "/api/ws?route=status" },
+    { "source": "/", "destination": "/api/ws?route=root" }
+  ]
+}

@@ -24,11 +24,30 @@ import { SERVER_VERSION } from './version.js';
 
 export const WS_PATH = '/ws';
 
-export interface RunningServer {
+export interface Backend {
   readonly http: Server;
-  readonly port: number;
   readonly sessions: ReadonlySet<Session>;
   close(): Promise<void>;
+}
+
+export interface RunningServer extends Backend {
+  readonly port: number;
+}
+
+export type Route = 'ws' | 'healthz' | 'status' | 'root' | undefined;
+
+/**
+ * Cesta → obsluha. Rozhoduje poslední segment cesty, takže stejný server funguje na
+ * `/ws` (Railway, lokálně) i za přepisem na Vercelu (`/api/ws`, případně `?route=…`).
+ */
+export function resolveRoute(url: string | undefined): Route {
+  const parsed = new URL(url ?? '/', 'http://backend.invalid');
+  const named = parsed.searchParams.get('route');
+  const segment = parsed.pathname.replace(/\/+$/, '').split('/').pop() ?? '';
+  const name = named ?? (segment === '' ? 'root' : segment);
+  return name === 'ws' || name === 'healthz' || name === 'status' || name === 'root'
+    ? name
+    : undefined;
 }
 
 export interface ServerDeps {
@@ -82,11 +101,8 @@ function rejectUpgrade(socket: Duplex, status: number, text: string): void {
   socket.destroy();
 }
 
-export async function startServer({
-  config,
-  providers,
-  logger,
-}: ServerDeps): Promise<RunningServer> {
+/** HTTP + WebSocket server bez `listen` (na Vercelu ho spouští platforma). */
+export function createBackend({ config, providers, logger }: ServerDeps): Backend {
   const sessions = new Set<Session>();
   const history = new ConversationStore(config.historyTtlMs, config.historyMaxTurns);
   const rateLimiter = new RateLimiter(config.limits.maxExchangesPerMinute, 60_000);
@@ -115,8 +131,8 @@ export async function startServer({
   }
 
   const http = createHttpServer((req, res) => {
-    const path = (req.url ?? '/').split('?')[0];
-    if (req.method === 'GET' && path === '/healthz') {
+    const route = resolveRoute(req.url);
+    if (req.method === 'GET' && route === 'healthz') {
       const body: HealthResponse = {
         status: 'ok',
         mode: providers.mode,
@@ -128,14 +144,14 @@ export async function startServer({
       sendJson(res, 200, body);
       return;
     }
-    if (req.method === 'GET' && path === '/status') {
+    if (req.method === 'GET' && route === 'status') {
       handleStatus(req, res).catch((error: unknown) => {
         logger.error('status_failed', { error: String(error) });
         if (!res.headersSent) sendJson(res, 500, { error: 'internal error' });
       });
       return;
     }
-    if (req.method === 'GET' && path === '/') {
+    if (req.method === 'GET' && route === 'root') {
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
       res.end(`GuineAIPig backend ${SERVER_VERSION} (${providers.mode}). WebSocket: ${WS_PATH}\n`);
       return;
@@ -147,8 +163,7 @@ export async function startServer({
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
 
   http.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const path = (req.url ?? '/').split('?')[0];
-    if (path !== WS_PATH) {
+    if (resolveRoute(req.url) !== 'ws') {
       rejectUpgrade(socket, 404, 'Not Found');
       return;
     }
@@ -186,18 +201,8 @@ export async function startServer({
     );
   });
 
-  await new Promise<void>((resolve) => http.listen(config.port, config.host, resolve));
-  const port = (http.address() as AddressInfo).port;
-  logger.info('server_listening', {
-    port,
-    mode: providers.mode,
-    authRequired: config.tokenSecret !== undefined,
-    version: SERVER_VERSION,
-  });
-
   return {
     http,
-    port,
     sessions,
     async close() {
       for (const session of sessions) session.shutdown();
@@ -209,4 +214,18 @@ export async function startServer({
       });
     },
   };
+}
+
+export async function startServer(deps: ServerDeps): Promise<RunningServer> {
+  const backend = createBackend(deps);
+  const { config, providers, logger } = deps;
+  await new Promise<void>((resolve) => backend.http.listen(config.port, config.host, resolve));
+  const port = (backend.http.address() as AddressInfo).port;
+  logger.info('server_listening', {
+    port,
+    mode: providers.mode,
+    authRequired: config.tokenSecret !== undefined,
+    version: SERVER_VERSION,
+  });
+  return { ...backend, port, close: () => backend.close() };
 }

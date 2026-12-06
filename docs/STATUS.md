@@ -76,6 +76,10 @@
   (`*_MODEL`). Systémový prompt s pevnými pravidly pro děti a volitelnou osobností
   (`PERSONA`, `PIG_NAME`), odpověď bez formátování a nejvýš `REPLY_MAX_CHARS` znaků. Bez
   klíčů backend v režimu live nenastartuje. `/admin` ukazuje použité modely.
+- **Backend na Vercelu (připraveno, nenasazeno):** `apps/backend/api/ws.js` + `vercel.json`
+  (region `fra1`, 300 s, přepisy `/ws`, `/healthz`, `/status`), pojistka podle `VERCEL_ENV`.
+  Railway zůstává jako alternativa. Návod `docs/DEPLOYMENT.md` je nově Vercel-first
+  s ElevenLabs a OpenAI.
 
 **Podmínka dokončení fáze 2 (PRD 6) je splněná v simulátoru (mock):** „Pískej“ online vrátí
 `play_local_sound` a zahraje se lokální zvuk; bez sítě wake-up slovo přehraje lokální zvuk;
@@ -96,7 +100,7 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
 ## Skutečně otestováno
 
 - Automatické testy (lokálně v cloudovém prostředí, 6. 12. 2026): protokol 85, klient 35
-  (včetně 8 scénářů automatu), backend 113, web 44, integrace 7, e2e v Chromiu 11. Nově úsporný
+  (včetně 8 scénářů automatu), backend 115, web 44, integrace 7, e2e v Chromiu 11. Nově úsporný
   režim: backend zavře nečinné spojení (4005) a obnoví dlouhé (4006) až po konci výměny,
   klient se po 4005 připojí až na `connect()`, po 4006 hned; e2e: po 4005 wake-up slovo spojení
   obnoví a výměna proběhne. E2e dříve:
@@ -119,6 +123,10 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
 - Poskytovatelé AI jen proti falešnému `fetch` (tvar požadavků podle dokumentace, streamované
   PCM přes liché hranice bloků, chyby HTTP, zrušení, celá výměna backendem). **Žádné skutečné
   AI volání zatím neproběhlo;** čeština `gpt-transcribe` a hlas ElevenLabs nikdo neslyšel.
+- Lokální `vercel build` backendu (Vercel CLI 68.6.0, bez účtu) prošel; zabalená funkce
+  spuštěná lokálně jako `http.Server` obsloužila `/healthz`, `/status` a WebSocket
+  `hello` → `welcome` a s `VERCEL_ENV=production` bez tajemství odmítla start. Na skutečném
+  Vercelu nic neběželo (přepisy cest a Fluid compute neověřené).
 - Nic na hardwaru.
 
 ## Blokováno
@@ -128,12 +136,13 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
 | Zkouška mikrofonu, reproduktoru a AEC | Hardware není objednaný ani doručený |
 | České wake-up slovo na zařízení | Hardware; natrénovaný model |
 | Skutečná AI konverzace (`AI_MODE=live`) | Implementace hotová; chybí klíče OpenAI a ElevenLabs s limitem útraty a ID hlasu ElevenLabs (Voice Design) |
-| Nasazení (HTTPS preview, podmínka fáze 1) | Richard souhlasil s Vercelem (backend i web). Chybí konfigurace backendu pro Vercel (další krok), pak účet a tajemství |
+| Nasazení (HTTPS preview, podmínka fáze 1) | Konfigurace hotová; Richard musí importovat dva projekty na Vercelu a nastavit proměnné (`docs/DEPLOYMENT.md` 4) |
 
 ## Další krok
 
 1. Živý test poskytovatelů, až Richard dodá klíče s limitem útraty a ID hlasu.
-2. Backend na Vercelu vedle Railway (`api/ws`, `vercel.json`, pojistky nasazení), návod.
+2. Richard: nasadit na Vercel podle `docs/DEPLOYMENT.md` (nejdřív mock) a ověřit simulátor
+   se skutečným mikrofonem na HTTPS (podmínka fáze 1).
 3. Fáze 3: ESP-IDF projekt pro Atom, C++ jádro (protokol, automat) s hostovými testy nad
    sdílenými scénáři, build v CI s flashovatelnými artefakty (rozpracováno).
 
@@ -152,3 +161,4 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
 | 6. 12. 2026 | Fáze 2: nastavitelné limity, `/status` se spotřebou a latencí, administrace, nastavení simulátoru. |
 | 6. 12. 2026 | Úsporný režim spojení (4005/4006, stav `standby` v automatu), protokol 1.3.0. |
 | 6. 12. 2026 | Skuteční poskytovatelé AI (ElevenLabs, OpenAI) za proměnnými, testy bez sítě. |
+| 6. 12. 2026 | Backend na Vercelu (jedna funkce s WebSocketem) vedle Railway, návod Vercel-first. |
