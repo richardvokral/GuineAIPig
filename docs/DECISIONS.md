@@ -1,0 +1,61 @@
+# Rozhodnutí a ověřená fakta
+
+Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
+
+## 6. 12. 2026 — Kontrola zadání proti dokumentaci
+
+### Rozhodnutí
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Stavy zařízení signalizovat zvukem, ne LED | Deska nemá uživatelskou RGB LED. Richard: LED není důležitá. |
+| Lokálně běží jen wake-up slovo | Každý další český příkaz je samostatný model; ESP-SR češtinu neumí. |
+| Příkazy („pískej“) rozpoznává backend z přepisu a posílá pokyn `play_local_sound` | Žádný další model na čipu, rychlá reakce, bez TTS. |
+| Zastavení přehrávání tlačítkem | Hlasové „stop“ potřebuje funkční AEC. |
+| Bez sítě po wake-up slovu náhodné písknutí | Nepotřebuje příkazový model. |
+| Wake-up model: microWakeWord, pracovní fráze „Hej morče“ | Jde trénovat na syntetických českých vzorcích; „Morče“ je krátké. |
+| Backend na Railway | WebSocket spojení bez limitu délky; Vercel je ukončuje s maximální délkou běhu funkce. |
+| Commit vždy do `main`, bez PR | Jeden vývojář, rychlost. |
+
+### Ověřená fakta
+
+**Deska M5Stack Atom VoiceS3R (C126-ECHO)**
+
+- ESP32-S3-PICO-1-N8R8, 8 MB flash, 8 MB PSRAM (octal), Wi-Fi 2,4 GHz.
+- Kodek ES8311 (mono), MEMS mikrofon SNR 65 dB, zesilovač NS4150B, reproduktor 1 W / 8 Ω.
+- Bez RGB LED (předchůdce Atom Echo měl jednu). Uvnitř je jen zelená LED pro režim stahování.
+- Pin mapa: I2C SDA G45, SCL G0; I2S MCLK G11, BCLK G17, WS G3, DIN G4, DOUT G48; zesilovač G18; tlačítko G41; IR G47; port G1/G2.
+- Rozměry 24 × 24 × 16,8 mm, 9,3 g. Odběr proudu výrobce neuvádí.
+- Cena: 14,50 USD u výrobce, zhruba 16 € v EU.
+- Zdroj: https://docs.m5stack.com/en/core/Atom_VoiceS3R
+
+**XiaoZhi**
+
+- Má hotovou konfiguraci této desky (`m5stack/atom-echos3r`): 24 kHz vstup i výstup, zapnutý referenční vstup pro AEC, LED pin nepřipojený.
+- Výrobce nabízí hotový firmware XiaoZhi přes M5Burner; vhodné jako první test hardwaru.
+- Licence uváděná jako MIT. **Před převzetím kódu ověřit přímo v repozitáři.**
+- Zdroj: https://github.com/78/xiaozhi-esp32
+
+**Rozpoznávání řeči na čipu**
+
+- ESP-SR MultiNet: jen čínština a angličtina. Vlastní WakeNet: zakázkové trénování u Espressifu (řádově 20 000 nahrávek).
+- ESP-SR AFE podporuje jeden mikrofon plus referenční kanál pro AEC, vstup 16 kHz.
+- microWakeWord: běží na ESP32-S3 s PSRAM, existují komunitní notebooky pro trénování v jazycích, které pokrývá Piper TTS. Primárně komponenta ESPHome; port do čistého ESP-IDF je vlastní práce.
+- **Neověřeno:** kvalita českého modelu, dostupnost a kvalita českých hlasů Piper pro generování vzorků.
+
+**Hosting**
+
+- Railway: WebSocket spojení jsou podle dokumentace vyňatá z timeoutů. Uživatelé přesto hlásí občasné výpadky, proto ping a reconnect.
+- Vercel: WebSockety ve Functions podporuje, spojení končí při dosažení maximální délky běhu funkce.
+- Zdroje: https://docs.railway.com/guides/sse-vs-websockets, https://vercel.com/docs/functions/websockets
+
+**Wokwi**
+
+- Simuluje ESP32-S3 a Wi-Fi. Pro audio této desky nepoužitelné jako důkaz funkčnosti.
+
+### Otevřené
+
+- Vlastní firmware, nebo fork XiaoZhi s vlastním backendem (rozhodnout po zkoušce na desce).
+- Heslo hotspotu na štítku, nebo BLE provisioning.
+- Poskytovatel STT / LLM / TTS a český hlas.
+- Má repozitář zůstat veřejný?
