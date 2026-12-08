@@ -34,7 +34,7 @@ Windows (PowerShell), ve složce `wakeword` staženého repozitáře:
 py --version                    # musí být 3.12 nebo novější
 py -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python listen.py --show
+.venv\Scripts\python listen.py
 ```
 
 macOS, Linux:
@@ -43,13 +43,23 @@ macOS, Linux:
 cd wakeword
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python listen.py --show
+.venv/bin/python listen.py
 ```
 
-Řekni „Ahoj morče“ normálně, ze vzdálenosti jako k hračce. Při detekci se vypíše
-`DETEKCE #n` s pravděpodobností. `--show` průběžně ukazuje pravděpodobnost a hlasitost
-mikrofonu: když hlasitost při mluvení nepřesáhne asi 0,01, je mikrofon moc potichu nebo
-je vybraný jiný (`--list-devices`, pak `--device ČÍSLO`).
+Na začátku se vypíše název mikrofonu. Dole se pak pořád přepisuje řádek:
+
+```
+hlasitost 0.035 [##############      ]  p=0.02 [                    ]
+```
+
+- **hlasitost** reaguje na jakýkoli zvuk. Když při mluvení zůstává kolem 0,000, mikrofon nic
+  neposílá: ve Windows povol mikrofon desktopovým aplikacím (Nastavení → Ochrana osobních
+  údajů → Mikrofon) nebo zvol jiný (`--list-devices`, pak `--device ČÍSLO`).
+- **p** je pravděpodobnost, že zaznělo „Ahoj morče“. U jiné řeči má zůstat u nuly.
+- Po „Ahoj morče“ se vypíše `DETEKCE #n`. Když p vyskočí aspoň na 0,5, ale detekce nenastane,
+  vypíše se `skoro, ale ne` s nejvyšší hodnotou.
+
+Řekni „Ahoj morče“ normálně, ze vzdálenosti jako k hračce. `--quiet` vypne průběžný řádek.
 
 Práh jde zkusmo změnit bez přetrénování: `--cutoff 0.9` spouští ochotněji (výchozí je
 0,97), `--window 10` méně. Na zařízení platí hodnoty z `models/ahoj_morce.json`.

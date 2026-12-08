@@ -1,6 +1,6 @@
 # Stav projektu
 
-**Poslední aktualizace:** 6. 12. 2026  
+**Poslední aktualizace:** 8. 12. 2026  
 **Aktuální fáze:** 3 — Firmware v cloudu **hotová** (CI build a artefakty, firmware neběžel na desce). Fáze 2 hotová v simulátoru. **Fáze 1 hotová:** nasazeno na Vercelu, simulátor se skutečným mikrofonem a skutečnou AI (`AI_MODE=live`) funguje (ověřil Richard). Fáze 4+ potřebují desku. **Wake-up slovo „Ahoj morče“:** první model microWakeWord natrénovaný jen na syntetických hlasech, změřený a připravený k testu na PC; skutečnými hlasy ani na desce neověřený.
 
 ## Hotovo
@@ -192,9 +192,10 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 
 1. **Do 31. 12. 2026** vytvořit vlastní hlas ve Voice Design a dát ho do `TTS_VOICE`;
    výchozí hlas Jessica pak přestane fungovat.
-2. **Richard:** vyzkoušet „Ahoj morče“ na PC (`wakeword/README.md`: `pip install -r
-   requirements.txt`, `python listen.py --show`), ideálně i s dětmi, a napsat, jak často se
-   spustí a nespustí. Podle toho: doladit práh, případně vlastní nahrávky (jen lokálně)
+2. **Richard:** vyzkoušet „Ahoj morče“ na PC (`wakeword/README.md`, `listen.py`), ideálně
+   i s dětmi, a napsat, jak často se spustí a nespustí. 8. 12. už `listen.py` na svém PC
+   spustil; jestli rozpoznává, zatím nevěděl, proto nově ukazuje mikrofon, hlasitost,
+   pravděpodobnost a hlášku „skoro“. Podle toho: doladit práh, případně vlastní nahrávky (jen lokálně)
    a nový trénink. Simulátor v prohlížeči s modelem zatím ne (Richard neschválil).
 3. Fáze 4 (s deskou): nahrát artefakt z CI, inicializace kodeku ES8311, ověřit piny,
    tlačítko, mikrofon, reproduktor, Wi-Fi a spojení s backendem; provisioning Wi-Fi.
