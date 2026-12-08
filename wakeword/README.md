@@ -53,13 +53,20 @@ hlasitost 0.035 [##############      ]  p=0.02 [                    ]
 ```
 
 - **hlasitost** reaguje na jakýkoli zvuk. Když při mluvení zůstává kolem 0,000, mikrofon nic
-  neposílá: ve Windows povol mikrofon desktopovým aplikacím (Nastavení → Ochrana osobních
-  údajů → Mikrofon) nebo zvol jiný (`--list-devices`, pak `--device ČÍSLO`).
+  neposílá, viz níže.
 - **p** je pravděpodobnost, že zaznělo „Ahoj morče“. U jiné řeči má zůstat u nuly.
 - Po „Ahoj morče“ se vypíše `DETEKCE #n`. Když p vyskočí aspoň na 0,5, ale detekce nenastane,
   vypíše se `skoro, ale ne` s nejvyšší hodnotou.
 
 Řekni „Ahoj morče“ normálně, ze vzdálenosti jako k hračce. `--quiet` vypne průběžný řádek.
+
+**Když se hlasitost nehýbe:**
+
+1. Ve Windows: Nastavení → Ochrana osobních údajů (a zabezpečení) → Mikrofon → zapnout
+   přístup k mikrofonu i „povolit desktopovým aplikacím“.
+2. `.venv\Scripts\python listen.py --test-mic` a během testu nahlas mluvit. Vyzkouší každý
+   mikrofon 1,5 s a ukáže jeho hlasitost.
+3. Spustit s číslem toho, který slyšel: `.venv\Scripts\python listen.py --device ČÍSLO`.
 
 Práh jde zkusmo změnit bez přetrénování: `--cutoff 0.9` spouští ochotněji (výchozí je
 0,97), `--window 10` méně. Na zařízení platí hodnoty z `models/ahoj_morce.json`.

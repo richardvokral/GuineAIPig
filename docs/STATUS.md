@@ -194,8 +194,9 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
    výchozí hlas Jessica pak přestane fungovat.
 2. **Richard:** vyzkoušet „Ahoj morče“ na PC (`wakeword/README.md`, `listen.py`), ideálně
    i s dětmi, a napsat, jak často se spustí a nespustí. 8. 12. už `listen.py` na svém PC
-   spustil; jestli rozpoznává, zatím nevěděl, proto nově ukazuje mikrofon, hlasitost,
-   pravděpodobnost a hlášku „skoro“. Podle toho: doladit práh, případně vlastní nahrávky (jen lokálně)
+   spustil, ale hlasitost se neměnila (do skriptu nešel zvuk, zřejmě oprávnění nebo jiný
+   mikrofon). `listen.py` proto nově ukazuje mikrofon, hlasitost, pravděpodobnost a hlášku
+   „skoro“ a umí `--test-mic` (vyzkouší všechny mikrofony). Podle toho: doladit práh, případně vlastní nahrávky (jen lokálně)
    a nový trénink. Simulátor v prohlížeči s modelem zatím ne (Richard neschválil).
 3. Fáze 4 (s deskou): nahrát artefakt z CI, inicializace kodeku ES8311, ověřit piny,
    tlačítko, mikrofon, reproduktor, Wi-Fi a spojení s backendem; provisioning Wi-Fi.
