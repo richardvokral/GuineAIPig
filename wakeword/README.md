@@ -25,13 +25,25 @@ Potřeba Python 3.12–3.14 a mikrofon. Knihovna pymicro-wakeword má hotové ba
 Windows x64, macOS 15+ a Linux s glibc 2.35+ (Ubuntu 22.04+). Na Linuxu je navíc potřeba
 PortAudio (`sudo apt install libportaudio2`).
 
+Příkazy se píšou do terminálu (Windows: PowerShell nebo Příkazový řádek), **ne do Pythonu**.
+Když řádek začíná `>>>`, běží Python a hlásí `invalid syntax`; ukončí ho `exit()`.
+
+Windows (PowerShell), ve složce `wakeword` staženého repozitáře:
+
+```powershell
+py --version                    # musí být 3.12 nebo novější
+py -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python listen.py --show
+```
+
+macOS, Linux:
+
 ```sh
 cd wakeword
-python -m venv .venv
-.venv\Scripts\activate          # Windows
-source .venv/bin/activate       # macOS, Linux
-pip install -r requirements.txt
-python listen.py --show
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python listen.py --show
 ```
 
 Řekni „Ahoj morče“ normálně, ze vzdálenosti jako k hračce. Při detekci se vypíše
@@ -43,10 +55,10 @@ Práh jde zkusmo změnit bez přetrénování: `--cutoff 0.9` spouští ochotně
 0,97), `--window 10` méně. Na zařízení platí hodnoty z `models/ahoj_morce.json`.
 
 Hotovou nahrávku (WAV 16 kHz, mono, 16 bit, s chvílí ticha před slovem i po něm) jde
-otestovat i bez mikrofonu:
+otestovat i bez mikrofonu (na macOS a Linuxu `.venv/bin/python`):
 
 ```sh
-python -m pymicro_wakeword --config models/ahoj_morce.json nahravka.wav
+.venv\Scripts\python -m pymicro_wakeword --config models/ahoj_morce.json nahravka.wav
 ```
 
 ## Naměřené výsledky
