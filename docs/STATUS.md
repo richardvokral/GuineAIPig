@@ -155,8 +155,12 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
   3 (2× „Malé morče spí“, 1× „Ahoj, můžeš mi pomoct?“); 0 falešných spuštění za 2,45 h
   české řeči. Vestavěný přísnější test microWakeWord (silný hluk, ozvěna, 7,75 h): práh 0,90
   → 9,7 % nespuštěno, 0,26 falešného spuštění za hodinu. `listen.py` ověřený jen na
-  simulovaném mikrofonu (syntetické nahrávky místo zvukové karty); **se skutečným mikrofonem
-  a hlasem zatím nikdo nezkoušel.** Na Atomu nic.
+  simulovaném mikrofonu (syntetické nahrávky místo zvukové karty). Na Atomu nic.
+- **Richard (8. 12. 2026, podle zpráv v chatu): `listen.py` na svém notebooku s Windows**
+  (vestavěný mikrofon Intel Smart Sound; přes výchozí vstup MME nešel zvuk, po úpravě
+  `listen.py` na všechna rozhraní Windows a převzorkování funguje; použitý vstup nezapsaný). Rozpoznávání „Ahoj morče“ jeho hlasem „celkem jde“,
+  falešných spuštění minimum s prahem 0,7 (výchozí 0,97). Počty detekcí nezapsané,
+  děti nezkoušené.
 - Ruční smoke test backendu přes WebSocket z Node.js (mock).
 - CI na GitHubu: běhy pro fázi 0 (58850a4) i fázi 1 (be55839) prošly, včetně jobu e2e v Chromiu.
 - Konfigurace Railway: `.railway/railway.ts` prochází typovou kontrolou a lokálně se vyhodnotí na
@@ -192,14 +196,10 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 
 1. **Do 31. 12. 2026** vytvořit vlastní hlas ve Voice Design a dát ho do `TTS_VOICE`;
    výchozí hlas Jessica pak přestane fungovat.
-2. **Richard:** vyzkoušet „Ahoj morče“ na PC (`wakeword/README.md`, `listen.py`), ideálně
-   i s dětmi, a napsat, jak často se spustí a nespustí. 8. 12. už `listen.py` na svém PC
-   spustil, ale hlasitost se neměnila (do skriptu nešel zvuk, zřejmě oprávnění nebo jiný
-   mikrofon). `listen.py` proto nově ukazuje mikrofon, hlasitost, pravděpodobnost a hlášku
-   „skoro“ a umí `--test-mic` (vyzkouší všechny vstupy přes všechna rozhraní Windows;
-   Richardův notebook má mikrofon Intel Smart Sound pod MME, DirectSound, WASAPI i WDM-KS).
-   Vstupy bez 16 kHz se převzorkují (ověřeno jen na simulovaném zařízení). Podle toho: doladit práh, případně vlastní nahrávky (jen lokálně)
-   a nový trénink. Simulátor v prohlížeči s modelem zatím ne (Richard neschválil).
+2. Wake-up slovo zůstává do příchodu desky jako testovací (Richard, 8. 12. 2026). Na desce
+   doladit práh s mikrofonem Atomu (výchozí v manifestu 0,97, Richard na PC používá 0,7);
+   případně vlastní nahrávky (jen lokálně) a nový trénink. Simulátor v prohlížeči s modelem
+   zatím ne (Richard neschválil).
 3. Fáze 4 (s deskou): nahrát artefakt z CI, inicializace kodeku ES8311, ověřit piny,
    tlačítko, mikrofon, reproduktor, Wi-Fi a spojení s backendem; provisioning Wi-Fi.
    Bez desky už další fáze nejde posunout dál (kromě živého testu AI a nasazení).
