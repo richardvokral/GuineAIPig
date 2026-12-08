@@ -8,7 +8,7 @@ zesílení a hluk se od Atomu liší: úspěch tady není důkaz, že model fung
   python listen.py --quiet             jen detekce, bez průběžné hlasitosti
   python listen.py --test-mic          najde mikrofon, který slyší (mluv při testu)
   python listen.py --list-devices      seznam mikrofonů
-  python listen.py --device 3 --cutoff 0.9
+  python listen.py --device 5 --cutoff 0.9
 """
 
 from __future__ import annotations
@@ -33,29 +33,101 @@ def level_of(pcm: np.ndarray) -> float:
     return float(np.sqrt(np.mean(pcm.astype(np.float32) ** 2)) / 32768) if pcm.size else 0.0
 
 
+def level_bar(level: float, width: int = 20) -> str:
+    """Logaritmický ukazatel od −70 dB (ticho) do −10 dB (hlasitá řeč), aby byl vidět i tichý mikrofon."""
+    if level <= 0:
+        return " " * width
+    filled = int((20 * np.log10(level) + 70) / 60 * width)
+    return ("#" * max(0, min(width, filled))).ljust(width)
+
+
+class Resampler:
+    """Převzorkování po blocích na 16 kHz: dolní propust (okénkovaný sinc) a lineární interpolace."""
+
+    def __init__(self, rate: int) -> None:
+        self.step = rate / SAMPLE_RATE
+        cutoff = 7600 / rate
+        taps = np.arange(63) - 31
+        kernel = 2 * cutoff * np.sinc(2 * cutoff * taps) * np.hamming(63)
+        self.kernel = (kernel / kernel.sum()).astype(np.float32)
+        self.history = np.zeros(62, dtype=np.float32)
+        self.tail = np.zeros(0, dtype=np.float32)
+        self.pos = 0.0
+
+    def process(self, samples: np.ndarray) -> np.ndarray:
+        buffer = np.concatenate([self.history, samples.astype(np.float32)])
+        self.history = buffer[-62:]
+        filtered = np.concatenate([self.tail, np.convolve(buffer, self.kernel, mode="valid")])
+        last = filtered.size - 1
+        count = int((last - self.pos) // self.step) + 1 if last >= self.pos else 0
+        positions = self.pos + self.step * np.arange(count)
+        out = np.interp(positions, np.arange(filtered.size), filtered)
+        following = self.pos + self.step * count
+        drop = min(int(following), filtered.size)
+        self.tail = filtered[drop:]
+        self.pos = following - drop
+        return out
+
+
+class Microphone:
+    """Vstup jako 16 kHz mono int16 po 100 ms. Zařízení, které 16 kHz neumí, se převzorkuje."""
+
+    def __init__(self, device, on_block) -> None:
+        info = sd.query_devices(device, "input")
+        api = sd.query_hostapis(info["hostapi"])["name"]
+        self.name = f"{info['name']} ({api})"
+        # WASAPI ve sdíleném režimu umí převod formátu sám, jen se o něj musí požádat.
+        extra = sd.WasapiSettings(auto_convert=True) if "WASAPI" in api else None
+        self.resampler: Resampler | None = None
+
+        def callback(indata, _frames, _time, status) -> None:
+            if status:
+                print(status, file=sys.stderr)
+            mono = indata.mean(axis=1) if indata.shape[1] > 1 else indata[:, 0]
+            if self.resampler is not None:
+                mono = self.resampler.process(mono)
+            on_block(np.clip(np.round(mono * 32767), -32768, 32767).astype("<i2").tobytes())
+
+        try:
+            self.stream = sd.InputStream(
+                samplerate=SAMPLE_RATE, blocksize=BLOCK, dtype="float32", channels=1,
+                device=device, callback=callback, extra_settings=extra,
+            )  # fmt: skip
+        except sd.PortAudioError:
+            rate = int(info["default_samplerate"])
+            self.resampler = Resampler(rate)
+            self.name += f", převzorkováno z {rate} Hz"
+            self.stream = sd.InputStream(
+                samplerate=rate, blocksize=rate // 10, dtype="float32",
+                channels=min(int(info["max_input_channels"]), 2),
+                device=device, callback=callback, extra_settings=extra,
+            )  # fmt: skip
+
+
 def test_microphones() -> None:
-    """Nahraje 1,5 s z každého mikrofonu výchozího zvukového rozhraní a ukáže hlasitost."""
-    api = sd.default.hostapi
-    print(f"Zvukové rozhraní: {sd.query_hostapis(api)['name']}")
+    """Nahraje 1,5 s z každého vstupu přes všechna zvuková rozhraní a ukáže hlasitost."""
     print("Mluv nahlas (třeba počítej), dokud test neskončí.\n")
     found = False
     for index, info in enumerate(sd.query_devices()):
-        if info["max_input_channels"] < 1 or info["hostapi"] != api:
+        if info["max_input_channels"] < 1:
             continue
         found = True
+        api = sd.query_hostapis(info["hostapi"])["name"]
+        blocks: list[bytes] = []
         try:
-            recording = sd.rec(int(1.5 * SAMPLE_RATE), samplerate=SAMPLE_RATE, channels=1, dtype="int16", device=index)
-            sd.wait()
-            level = level_of(recording)
-            print(f"{index:>3}  hlasitost {level:.3f} [{'#' * min(20, int(level * 400)):<20}]  {info['name']}")
-        except Exception as error:  # zařízení nejde otevřít (odpojené, obsazené, jiný formát)
-            print(f"{index:>3}  nejde otevřít: {error}  {info['name']}")
+            mic = Microphone(index, blocks.append)
+            with mic.stream:
+                time.sleep(1.5)
+            level = level_of(np.frombuffer(b"".join(blocks), dtype="<i2"))
+            print(f"{index:>3}  hlasitost {level:.4f} [{level_bar(level)}]  {info['name']} ({api})")
+        except Exception as error:  # zařízení nejde otevřít (odpojené, obsazené, nepodporované)
+            print(f"{index:>3}  nejde otevřít  {info['name']} ({api}): {str(error).splitlines()[0]}")
     if not found:
         print("Žádný mikrofon nenalezen. Je připojený a povolený v nastavení systému?")
         return
-    print("\nSpusť s číslem mikrofonu, který měl při mluvení nejvyšší hlasitost:")
-    print("  python listen.py --device ČÍSLO")
-    print("Když mají všechny hlasitost 0,000, systém mikrofon aplikacím nepovoluje (viz README).")
+    print("\nSpusť s číslem vstupu, který měl při mluvení nejvyšší hlasitost, například:")
+    print("  python listen.py --device 5")
+    print("Když mají všechny hlasitost 0,0000, systém mikrofon aplikacím nepovoluje (viz README).")
 
 
 def main() -> None:
@@ -87,17 +159,11 @@ def main() -> None:
     device = int(args.device) if args.device and args.device.isdigit() else args.device
 
     blocks: queue.Queue[bytes] = queue.Queue()
-
-    def on_audio(data, _frames, _time, status) -> None:
-        if status:
-            print(status, file=sys.stderr)
-        blocks.put(bytes(data))
-
     try:
-        mic = sd.query_devices(device, "input")["name"]
+        mic = Microphone(device, blocks.put)
     except (ValueError, sd.PortAudioError) as error:
-        sys.exit(f"Mikrofon nenalezen ({error}). Zkus: python listen.py --test-mic")
-    print(f"Mikrofon: {mic}  (jiný najde --test-mic)")
+        sys.exit(f"Mikrofon nejde otevřít ({error}). Zkus: python listen.py --test-mic")
+    print(f"Mikrofon: {mic.name}  (jiný najde --test-mic)")
     print(
         f"Poslouchám „{model.wake_word}“ (práh {model.probability_cutoff:.2f}, "
         f"okno {model.sliding_window_size}). Ctrl+C ukončí."
@@ -107,12 +173,7 @@ def main() -> None:
     detections = 0
     episode = 0.0  # nejvyšší pravděpodobnost od chvíle, kdy začala růst
     silent_blocks = 0
-    try:
-        stream = sd.RawInputStream(
-            samplerate=SAMPLE_RATE, blocksize=BLOCK, dtype="int16", channels=1, device=device, callback=on_audio
-        )
-    except sd.PortAudioError as error:
-        sys.exit(f"Mikrofon nejde otevřít na 16 kHz ({error}). Zkus jiné číslo z: python listen.py --test-mic")
+    stream = mic.stream
     with stream:
         try:
             while True:
@@ -144,16 +205,15 @@ def main() -> None:
                     if episode >= 0.5:
                         print(f"\r{now}  skoro, ale ne (nejvýš p = {episode:.2f})".ljust(79))
                     episode = 0.0
-                silent_blocks = silent_blocks + 1 if level < 0.0005 else 0
+                silent_blocks = silent_blocks + 1 if level < 0.00002 else 0
                 if silent_blocks == 30:
                     print(
                         "\rMikrofon posílá ticho. Ve Windows: Nastavení → Ochrana osobních údajů (a zabezpečení)"
                         " → Mikrofon → povolit přístup i desktopovým aplikacím. Nebo najdi jiný: --test-mic"
                     )
                 if not args.quiet:
-                    loud = "#" * min(20, int(level * 400))
                     prob = "#" * int(peak * 20)
-                    print(f"\rhlasitost {level:.3f} [{loud:<20}]  p={peak:.2f} [{prob:<20}]", end="", flush=True)
+                    print(f"\rhlasitost {level:.4f} [{level_bar(level)}]  p={peak:.2f} [{prob:<20}]", end="", flush=True)
         except KeyboardInterrupt:
             print(f"\nKonec, detekcí: {detections}")
 

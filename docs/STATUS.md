@@ -196,7 +196,9 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
    i s dětmi, a napsat, jak často se spustí a nespustí. 8. 12. už `listen.py` na svém PC
    spustil, ale hlasitost se neměnila (do skriptu nešel zvuk, zřejmě oprávnění nebo jiný
    mikrofon). `listen.py` proto nově ukazuje mikrofon, hlasitost, pravděpodobnost a hlášku
-   „skoro“ a umí `--test-mic` (vyzkouší všechny mikrofony). Podle toho: doladit práh, případně vlastní nahrávky (jen lokálně)
+   „skoro“ a umí `--test-mic` (vyzkouší všechny vstupy přes všechna rozhraní Windows;
+   Richardův notebook má mikrofon Intel Smart Sound pod MME, DirectSound, WASAPI i WDM-KS).
+   Vstupy bez 16 kHz se převzorkují (ověřeno jen na simulovaném zařízení). Podle toho: doladit práh, případně vlastní nahrávky (jen lokálně)
    a nový trénink. Simulátor v prohlížeči s modelem zatím ne (Richard neschválil).
 3. Fáze 4 (s deskou): nahrát artefakt z CI, inicializace kodeku ES8311, ověřit piny,
    tlačítko, mikrofon, reproduktor, Wi-Fi a spojení s backendem; provisioning Wi-Fi.

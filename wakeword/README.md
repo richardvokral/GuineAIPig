@@ -65,8 +65,11 @@ hlasitost 0.035 [##############      ]  p=0.02 [                    ]
 1. Ve Windows: Nastavení → Ochrana osobních údajů (a zabezpečení) → Mikrofon → zapnout
    přístup k mikrofonu i „povolit desktopovým aplikacím“.
 2. `.venv\Scripts\python listen.py --test-mic` a během testu nahlas mluvit. Vyzkouší každý
-   mikrofon 1,5 s a ukáže jeho hlasitost.
-3. Spustit s číslem toho, který slyšel: `.venv\Scripts\python listen.py --device ČÍSLO`.
+   vstup 1,5 s přes všechna zvuková rozhraní Windows (MME, DirectSound, WASAPI, WDM-KS) a ukáže
+   hlasitost. Vestavěné mikrofony notebooků (třeba Intel Smart Sound) často fungují jen přes
+   některé z nich.
+3. Spustit s číslem toho, který slyšel, např. `.venv\Scripts\python listen.py --device 5`.
+   Zařízení, které neumí 16 kHz, skript převzorkuje sám (vypíše „převzorkováno z … Hz“).
 
 Práh jde zkusmo změnit bez přetrénování: `--cutoff 0.9` spouští ochotněji (výchozí je
 0,97), `--window 10` méně. Na zařízení platí hodnoty z `models/ahoj_morce.json`.
