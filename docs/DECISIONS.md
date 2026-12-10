@@ -2,6 +2,19 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 10. 12. 2026 — Wake-up slovo ve firmwaru (předstih fáze 5)
+
+Richard po prvním povídání s deskou: „můžeme zkusit ten wake-up word“.
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Model běží přes `espressif/esp-tflite-micro` 1.4.4 a příznaky počítá `esphome/esp-micro-speech-features` 1.2.3 (obojí Apache-2.0, ověřeno v souborech `LICENSE` stažených balíků; s tflite-micro přichází `espressif/esp-nn` 1.6.0, Apache-2.0) | Stejné knihovny jako komponenta micro_wake_word v ESPHome, pro kterou je formát modelu určený. Kód detektoru je vlastní (`components/guineapig_wakeword`), z ESPHome je převzatý jen postup: nastavení příznaků, škálování na int8, seznam operací, okno pravděpodobností. |
+| Detektor nezná ESP-IDF a překládá se i v hostových testech proti stejným balíkům (TFLM s referenčními jádry) | Jde ověřit na nahrávkách z `wakeword/fixtures` bez desky; na PC dává stejné výsledky jako `check_model.py`. |
+| Mikrofon běží v klidu pořád a zvuk jde detektoru v úloze mikrofonu; během přehrávání a 300 ms po něm ne | AEC není, morče se nesmí spustit vlastním hlasem. Automat wake-up slovo mimo `idle` stejně ignoruje. |
+| Výchozí práh na desce 0,70 (Kconfig `GUINEAPIG_WAKE_WORD_CUTOFF_PERMILLE`), manifest modelu dál 0,97 | Jediné měření skutečným hlasem je Richardovo na PC, kde fungovalo 0,7. Firmware loguje „skoro“ od 0,3, aby šel práh doladit. |
+| Zesílení mikrofonu výchozí 36 dB (dřív 24) | Změřeno na desce: řeč z 30 cm dávala bloky 30–40 ‰, těsně nad prahem řeči 20 ‰. |
+| Čtení z I2S se bere jako dva prokládané kanály (mikrofon, reference přehrávání), i když je slot nastavený mono | Změřeno na desce; příčinu v ovladači jsem nedohledal. Řádek `mikrofon:` v logu by změnu chování ukázal. |
+
 ## 10. 12. 2026 — Přihlášení zařízení: roční token (protokol 1.5.0)
 
 Richard: „udělej to co nejjednodušší“.

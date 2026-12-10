@@ -32,7 +32,51 @@ FetchContent_Declare(
   SOURCE_SUBDIR do-not-build
 )
 
-FetchContent_MakeAvailable(doctest cjson_src)
+# Detektor wake-up slova: stejné balíky jako ve firmwaru (registr komponent ESP-IDF, verze
+# z components/guineapig_wakeword/idf_component.yml), obojí Apache-2.0. Na PC se TensorFlow
+# Lite Micro překládá s referenčními jádry místo optimalizovaných pro ESP (esp-nn).
+FetchContent_Declare(
+  tflite_micro_src
+  URL https://components-file.espressif.com/components/espressif/esp-tflite-micro/1.4.4/espressif__esp-tflite-micro-v1.4.4.zip
+  URL_HASH SHA256=ffe90fa9cabceb1143d5b5759dca5e4af376978030700bb0c0232fea9fa5abc2
+  SOURCE_SUBDIR do-not-build
+)
+FetchContent_Declare(
+  speech_features_src
+  URL https://components-file.espressif.com/components/esphome/esp-micro-speech-features/1.2.3/esphome__esp-micro-speech-features-v1.2.3.zip
+  URL_HASH SHA256=052a8f32e7a82f49593bfdc067638a8cee6542443726d1a7e5b01b3bd9d67eac
+  SOURCE_SUBDIR do-not-build
+)
+
+FetchContent_MakeAvailable(doctest cjson_src tflite_micro_src speech_features_src)
+
+set(TFLM ${tflite_micro_src_SOURCE_DIR})
+file(GLOB TFLM_KERNELS ${TFLM}/tensorflow/lite/micro/kernels/*.cc)
+list(FILTER TFLM_KERNELS EXCLUDE REGEX "(_test|kernel_runner|ethosu)")
+file(GLOB TFLM_CORE
+  ${TFLM}/tensorflow/lite/micro/*.cc
+  ${TFLM}/tensorflow/lite/micro/memory_planner/*.cc
+  ${TFLM}/tensorflow/lite/micro/arena_allocator/*.cc
+  ${TFLM}/tensorflow/lite/micro/kernels/internal/*.cc
+)
+list(FILTER TFLM_CORE EXCLUDE REGEX "(_test|test_helper|fake_micro|mock_micro|hexdump)")
+add_library(tflite_micro STATIC ${TFLM_KERNELS} ${TFLM_CORE})
+target_include_directories(tflite_micro SYSTEM PUBLIC
+  ${TFLM} ${TFLM}/third_party/flatbuffers/include ${TFLM}/third_party/kissfft)
+target_compile_definitions(tflite_micro PUBLIC TF_LITE_STATIC_MEMORY)
+target_compile_options(tflite_micro PRIVATE -w -O2)
+
+file(GLOB SPEECH_FEATURES ${speech_features_src_SOURCE_DIR}/src/*.c)
+add_library(speech_features STATIC ${SPEECH_FEATURES})
+target_include_directories(speech_features SYSTEM PUBLIC ${speech_features_src_SOURCE_DIR}/include)
+target_include_directories(speech_features PRIVATE ${speech_features_src_SOURCE_DIR}/src)
+target_compile_options(speech_features PRIVATE -w -O2)
+
+add_library(guineapig_wakeword STATIC ../components/guineapig_wakeword/src/wake_word.cpp)
+target_include_directories(guineapig_wakeword PUBLIC ../components/guineapig_wakeword/include)
+target_link_libraries(guineapig_wakeword PRIVATE tflite_micro speech_features)
+target_compile_options(guineapig_wakeword PRIVATE
+  -fno-exceptions -fno-rtti -Wall -Wextra -Wpedantic -Wshadow -Werror)
 
 add_library(cjson STATIC ${cjson_src_SOURCE_DIR}/cJSON.c)
 target_include_directories(cjson SYSTEM PUBLIC ${cjson_src_SOURCE_DIR})
@@ -50,12 +94,15 @@ add_executable(guineapig_host_tests
   test_controller.cpp
   test_device.cpp
   test_vad.cpp
+  test_wake_word.cpp
 )
-target_link_libraries(guineapig_host_tests PRIVATE guineapig_core cjson doctest::doctest)
+target_link_libraries(guineapig_host_tests PRIVATE
+  guineapig_core guineapig_wakeword cjson doctest::doctest)
 target_compile_options(guineapig_host_tests PRIVATE -Wall -Wextra -Werror)
 target_compile_definitions(guineapig_host_tests PRIVATE
   GUINEAPIG_FIXTURES_DIR="${REPO_ROOT}/packages/protocol/fixtures"
   GUINEAPIG_SOUNDS_DIR="${REPO_ROOT}/assets/sounds"
+  GUINEAPIG_WAKEWORD_DIR="${REPO_ROOT}/wakeword"
 )
 
 enable_testing()

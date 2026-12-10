@@ -196,7 +196,7 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 | Co | Čím |
 | --- | --- |
 | Zkouška mikrofonu a AEC | Richard musí zapsat Wi-Fi a token do desky (`docs/FIRST_FLASH.md` oddíl 8) |
-| České wake-up slovo na zařízení | Hardware; ověření modelu skutečnými hlasy |
+| České wake-up slovo na zařízení | Zkouška na desce (Richard); ověření modelu dětskými hlasy |
 
 ## Další krok
 
@@ -229,11 +229,19 @@ dvakrát rychleji, než odpovídá 16 kHz (prokládané kanály?), nebo špatná
 po každém poslechu loguje počet vzorků, skutečnou rychlost, RMS, špičku a 16 surových vzorků
 (`audio: mikrofon: …`).
 Diagnostika to potvrdila (Richard, log): ~33 000 vzorků za sekundu místo 16 000, sudé vzorky
-mikrofon, liché přehrávaný zvuk (reference kodeku). Firmware teď bere jen mikrofonní kanál
-a zahazuje prvních 150 ms poslechu; **oprava ověřená jen překladem**. Úroveň mikrofonu zatím
-neznámá (v ukázkách desítky až stovky z 32 768).
-Další krok fáze 4: Richard nahraje jen aplikaci (0x10000, nastavení zůstane) a pošle log;
-podle řádků `mikrofon` doladit zesílení mikrofonu a práh řeči.
+mikrofon, liché přehrávaný zvuk (reference kodeku). Firmware bere jen mikrofonní kanál
+a zahazuje prvních 150 ms poslechu.
+**Richard (10. 12. 2026, log v chatu): povídání na desce funguje.** Tlačítko → poslech →
+odpověď hlasem → další otázka bez tlačítka (4 výměny za sebou), mlčení skončí po 5 s kviknutím.
+„Povídání je celkem ok.“ Řeč z mikrofonu byla slabá (nejhlasitější blok 29–43 ‰ při prahu
+20 ‰, zesílení 24 dB), výchozí zesílení je proto nově 36 dB (nevyzkoušeno).
+**Wake-up slovo ve firmwaru** (`components/guineapig_wakeword`, TensorFlow Lite Micro,
+výchozí práh 0,70): mikrofon běží v klidu pořád, mimo přehrávání. Ověřeno hostovými testy
+na syntetických nahrávkách (65/65: „Ahoj morče“ ano, „Ahoj mami“, ticho a zvuky morčete ne)
+a překladem (aplikace 1,5 MB, 51 % oddílu volných). **Na desce nevyzkoušeno.**
+Další krok fáze 4/5: Richard nahraje jen aplikaci (0x10000) a vyzkouší „Ahoj morče“; podle
+řádků `wake-up slovo:` a `mikrofon:` doladit práh, zesílení a práh řeči. Potom úklid
+diagnostiky, log od startu, provisioning Wi-Fi.
 
 ## Historie
 
@@ -261,3 +269,4 @@ podle řádků `mikrofon` doladit zesílení mikrofonu a práh řeči.
 | 10. 12. 2026 | Roční token zařízení z administrace webu, protokol 1.5.0. |
 | 10. 12. 2026 | Morče na desce online (Wi-Fi, TLS, token); mikrofon vrací `no_speech`, přidaná diagnostika. |
 | 10. 12. 2026 | Mikrofon: čtení z I2S vrací dva kanály, firmware bere jen mikrofonní. |
+| 10. 12. 2026 | Povídání na desce funguje (Richard). Wake-up slovo ve firmwaru, ověřené jen na PC. |

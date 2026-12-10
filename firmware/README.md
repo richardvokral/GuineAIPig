@@ -20,6 +20,7 @@ s hostovými testy proti sdíleným fixtures a oddělené adaptéry pro audio, s
 | `components/guineapig_core/`    | **Jádro: čisté C++17 bez ESP-IDF.** Konstanty protokolu, kodek všech zpráv z `PROTOCOL.md` (cJSON), port `deviceStep`, `watchdogMs`, `networkEvent` a počátečního stavu, prodleva reconnectu a politika kódů zavření, klient protokolu (port `GuineaPigClient`), řadič zařízení, detektor ticha (port `SilenceDetector`) a čtení WAV. Rozhraní adaptérů v `ports.hpp`. |
 | `components/guineapig_network/` | Adaptér sítě: Wi-Fi stanice a `WebSocketTransport` nad `esp_websocket_client`. **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                                                                                  |
 | `components/guineapig_audio/`   | Adaptér audia: I2S (mikrofon i reproduktor přes ES8311), pin zesilovače, nastavení kodeku ES8311 přes I2C (`espressif/esp_codec_dev`). Přehrávání na desce hrálo; nastavení kodeku a mikrofon **na desce nevyzkoušené**. |
+| `components/guineapig_wakeword/` | Detektor wake-up slova „Ahoj morče“ (microWakeWord): model z `wakeword/models` vložený do firmwaru, TensorFlow Lite Micro a příznaky microfrontend. Zdroják detektoru nezná ESP-IDF a běží i v hostových testech. **Na desce nevyzkoušeno.** |
 | `components/guineapig_storage/` | Nastavení v NVS (Wi-Fi, adresa backendu, token). **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                                                                                                                |
 | `main/`                         | `app_main`: zapojení jádra a adaptérů, jedna smyčka událostí, tlačítko, piny desky (`board.hpp`), lokální zvuky z `assets/sounds/` vložené do firmwaru, `Kconfig.projbuild` s adresou backendu a nastavením poslechu.                                                                                                |
 | `host_tests/`                   | Samostatný CMake projekt bez ESP-IDF: testy jádra (doctest) proti `packages/protocol/fixtures`.                                                                                                                                                                                                                        |
@@ -62,6 +63,8 @@ M5Stack Atom VoiceS3R (SKU C126-ECHO) s modulem **ESP32-S3-PICO-1-N8R8**:
 | `espressif/esp-idf-ci-action`                       | `v1.2.0`                                                                    | `.github/workflows/ci.yml`                         | MIT        |
 | `espressif/cjson` (registr komponent)               | `==1.7.19~2` (cJSON 1.7.19)                                                 | `components/guineapig_core/idf_component.yml`      | MIT        |
 | `espressif/esp_codec_dev` (registr komponent)        | `==1.6.2`                                                                   | `components/guineapig_audio/idf_component.yml`     | Apache-2.0 |
+| `espressif/esp-tflite-micro` (registr komponent, s ním `espressif/esp-nn` 1.6.0) | `==1.4.4` | `components/guineapig_wakeword/idf_component.yml` | Apache-2.0 |
+| `esphome/esp-micro-speech-features` (registr komponent) | `==1.2.3` | `components/guineapig_wakeword/idf_component.yml` | Apache-2.0 |
 | `espressif/esp_websocket_client` (registr komponent) | `==1.8.0`                                                                   | `components/guineapig_network/idf_component.yml`   | Apache-2.0 |
 | doctest (jen hostové testy)                         | `v2.5.3`                                                                    | `host_tests/CMakeLists.txt` (FetchContent, Git tag) | MIT        |
 | cJSON (jen hostové testy)                           | `v1.7.19`                                                                   | `host_tests/CMakeLists.txt` (FetchContent, Git tag) | MIT        |
@@ -136,8 +139,13 @@ lokálními zvuky). Na konkrétní desce ji přepíše klíč `backend_url` v NV
 je v `.gitignore`; adresy, SSID, hesla ani tokeny do repozitáře nepatří.
 
 Ve stejném menu je hlasitost reproduktoru (`CONFIG_GUINEAPIG_SPEAKER_VOLUME_DB`, −40 až 12 dB,
-výchozí 0) a zesílení mikrofonu (`CONFIG_GUINEAPIG_MIC_GAIN_DB`, 0–42 dB, výchozí 24); obojí
-na desce nevyzkoušené.
+výchozí 0) a zesílení mikrofonu (`CONFIG_GUINEAPIG_MIC_GAIN_DB`, 0–42 dB, výchozí 36;
+s 24 dB byla řeč na desce těsně nad prahem).
+
+Wake-up slovo: `CONFIG_GUINEAPIG_WAKE_WORD` (výchozí zapnuto) a práh
+`CONFIG_GUINEAPIG_WAKE_WORD_CUTOFF_PERMILLE` (300–995, výchozí 700). V logu se objevuje
+`wake-up slovo: DETEKCE`, `skoro, p=…` (nejvýš jednou za sekundu, od 0,3) a jednou po startu
+nejdelší doba zpracování bloku.
 
 Ve stejném menu je nastavení poslechu (stejné jako v simulátoru):
 
@@ -244,7 +252,9 @@ implementace rozhraní z `ports.hpp`. Testy ověřují logiku jádra, ne hardwar
   Práh řeči, délka ticha a čekání na řeč nejsou vyzkoušené se skutečným mikrofonem; konverzace
   (poslech další otázky po odpovědi) běží jen v hostových testech. Bez AEC by morče mohlo
   slyšet dozvuk vlastní odpovědi jako řeč.
-- Není wake-up slovo, AEC, OTA ani tokeny zařízení.
+- Wake-up slovo (od 10. 12. 2026) je ověřené jen v hostových testech na syntetických
+  nahrávkách a překladem; na desce ne (rychlost inference, práh, falešná spuštění).
+- Není AEC ani OTA.
 
 **Známé odchylky kodeku od TypeScriptu:** escape `\u0000` v řetězci, osamocené surrogate
 escapy (`\ud800`) a zanoření JSON hlubší než 1000 úrovní C++ odmítne, `JSON.parse` je přijme.

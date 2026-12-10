@@ -64,6 +64,13 @@ struct AudioCallbacks {
   std::function<void(const int16_t* samples, std::size_t count)> captured;
   /** Fronta přehrávání dohrála. `generation` porovnej s I2sAudio::isCurrent(). */
   std::function<void(uint32_t generation)> playbackDone;
+  /**
+   * Zvuk z mikrofonu mimo výměnu (pro detektor wake-up slova); volá se z úlohy mikrofonu.
+   * Nevolá se během přehrávání a 300 ms po něm. `resumed` = před tímto blokem byla pauza
+   * (výměna, přehrávání), detektor má zahodit rozpracovaný stav. Bez callbacku mikrofon
+   * mimo výměnu neběží.
+   */
+  std::function<void(const int16_t* samples, std::size_t count, bool resumed)> idleAudio;
   /** Čtení z mikrofonu opakovaně selhalo. */
   std::function<void()> captureFailed;
 };
@@ -82,6 +89,9 @@ class I2sAudio final : public AudioPort {
   void stopCapture() override;
   bool play(const int16_t* samples, std::size_t count) override;
   void stopPlayback() override;
+
+  /** Probudí úlohu mikrofonu po begin(), když je nastavený callback idleAudio. */
+  void startIdleListening();
 
   /** true = hlášení playbackDone patří k aktuálnímu přehrávání (ne k přerušenému). */
   bool isCurrent(uint32_t generation) const { return generation == generation_.load(); }
@@ -103,6 +113,7 @@ class I2sAudio final : public AudioPort {
   TaskHandle_t playbackTask_ = nullptr;
   std::atomic<bool> capturing_{false};
   std::atomic<uint32_t> generation_{0};
+  std::atomic<int64_t> idleMutedUntilUs_{0};
 };
 
 }  // namespace guineapig

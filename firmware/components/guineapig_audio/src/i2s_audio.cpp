@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 
@@ -36,6 +37,8 @@ constexpr UBaseType_t kPlayQueueLength = 512;
 /** Bez dalšího bloku po tuto dobu se fronta považuje za dohranou. */
 constexpr TickType_t kDrainedAfter = pdMS_TO_TICKS(30);
 constexpr int kMaxCaptureErrors = 5;
+/** Jak dlouho po dohrání se zvuk ještě nedává detektoru wake-up slova (dozvuk). */
+constexpr int64_t kIdleMuteAfterPlaybackUs = 300 * 1000;
 
 }  // namespace
 
@@ -156,7 +159,7 @@ bool I2sAudio::begin() {
 
   playQueue_ = xQueueCreate(kPlayQueueLength, sizeof(Chunk*));
   if (playQueue_ == nullptr ||
-      xTaskCreate(&I2sAudio::captureTask, "mic", 4096, this, 5, &captureTask_) != pdPASS ||
+      xTaskCreate(&I2sAudio::captureTask, "mic", 12288, this, 5, &captureTask_) != pdPASS ||
       xTaskCreate(&I2sAudio::playbackTask, "speaker", 4096, this, 6, &playbackTask_) != pdPASS) {
     ESP_LOGE(kTag, "nelze založit frontu nebo úlohy audia");
     return false;
@@ -172,6 +175,10 @@ bool I2sAudio::startCapture() {
 }
 
 void I2sAudio::stopCapture() { capturing_ = false; }
+
+void I2sAudio::startIdleListening() {
+  if (captureTask_ != nullptr) xTaskNotifyGive(captureTask_);
+}
 
 bool I2sAudio::play(const int16_t* samples, std::size_t count) {
   if (playQueue_ == nullptr || count == 0) return false;
@@ -217,79 +224,89 @@ void I2sAudio::captureTask(void* arg) {
   int16_t buffer[kCaptureSamples * kCaptureChannels];
   std::size_t skip = 0;
   int errors = 0;
+  bool wasCapturing = false;
+  bool idleResumed = true;
   // Diagnostika pro ladění na desce: po každém poslechu jeden řádek se skutečnou rychlostí
-  // dat a hlasitostí a ukázka surových vzorků (odhalí špatnou frekvenci i prokládané kanály).
+  // dat a hlasitostí mikrofonu.
   int64_t startedUs = 0;
   std::size_t total = 0;
   int64_t sumSquares = 0;
   int peak = 0;
   int blockPeakRmsPermille = 0;
-  int16_t sample[16] = {};
-  bool sampleTaken = false;
   for (;;) {
-    if (!self->capturing_.load()) {
-      if (total > 0) {
-        const int64_t elapsedMs = (esp_timer_get_time() - startedUs) / 1000;
-        const double rms = std::sqrt(static_cast<double>(sumSquares) / static_cast<double>(total));
-        ESP_LOGI(kTag,
-                 "mikrofon: %u vzorku za %d ms (%d Hz), RMS %d promile, nejhlasitejsi blok %d "
-                 "promile, spicka %d",
-                 static_cast<unsigned>(total), static_cast<int>(elapsedMs),
-                 elapsedMs > 0 ? static_cast<int>(static_cast<int64_t>(total) * 1000 / elapsedMs) : 0,
-                 static_cast<int>(rms * 1000.0 / 32768.0), blockPeakRmsPermille, peak);
-        ESP_LOGI(kTag, "mikrofon vzorky: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
-                 sample[0], sample[1], sample[2], sample[3], sample[4], sample[5], sample[6],
-                 sample[7], sample[8], sample[9], sample[10], sample[11], sample[12], sample[13],
-                 sample[14], sample[15]);
-      }
-      ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    const bool capturing = self->capturing_.load();
+    if (capturing && !wasCapturing) {
       errors = 0;
       startedUs = esp_timer_get_time();
-      skip = kCaptureSkipSamples;
       total = 0;
       sumSquares = 0;
       peak = 0;
       blockPeakRmsPermille = 0;
-      sampleTaken = false;
+      skip = kCaptureSkipSamples;
+    }
+    if (!capturing && wasCapturing) {
+      idleResumed = true;
+      if (total > 0) {
+        const int64_t elapsedMs = (esp_timer_get_time() - startedUs) / 1000;
+        const double rms = std::sqrt(static_cast<double>(sumSquares) / static_cast<double>(total));
+        ESP_LOGI(kTag,
+                 "mikrofon: %u vzorku za %d ms, RMS %d promile, nejhlasitejsi blok %d promile, "
+                 "spicka %d",
+                 static_cast<unsigned>(total), static_cast<int>(elapsedMs),
+                 static_cast<int>(rms * 1000.0 / 32768.0), blockPeakRmsPermille, peak);
+      }
+    }
+    wasCapturing = capturing;
+    if (!capturing && !self->callbacks_.idleAudio) {
+      ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
       continue;
     }
+
     std::size_t bytes = 0;
     const esp_err_t err =
         i2s_channel_read(self->rx_, buffer, sizeof buffer, &bytes, pdMS_TO_TICKS(200));
     if (err != ESP_OK) {
-      if (++errors >= kMaxCaptureErrors && self->capturing_.exchange(false)) {
+      if (capturing && ++errors >= kMaxCaptureErrors && self->capturing_.exchange(false)) {
         ESP_LOGE(kTag, "čtení z mikrofonu selhává: %s", esp_err_to_name(err));
         if (self->callbacks_.captureFailed) self->callbacks_.captureFailed();
       }
       continue;
     }
     errors = 0;
-    std::size_t count = bytes / sizeof(int16_t) / kCaptureChannels;
+    const std::size_t count = bytes / sizeof(int16_t) / kCaptureChannels;
     for (std::size_t i = 0; i < count; ++i) buffer[i] = buffer[i * kCaptureChannels];
+    if (count == 0) continue;
+
+    if (!capturing) {
+      // Klid: zvuk jde detektoru wake-up slova. Během přehrávání a chvíli po něm ne, aby
+      // morče neslyšelo samo sebe (AEC není).
+      if (esp_timer_get_time() < self->idleMutedUntilUs_.load()) {
+        idleResumed = true;
+        continue;
+      }
+      self->callbacks_.idleAudio(buffer, count, idleResumed);
+      idleResumed = false;
+      continue;
+    }
+
     if (skip > 0) {
       skip -= std::min(skip, count);
       continue;
     }
-    if (count > 0) {
-      int64_t blockSquares = 0;
-      for (std::size_t i = 0; i < count; ++i) {
-        const int value = buffer[i];
-        blockSquares += static_cast<int64_t>(value) * value;
-        peak = std::max(peak, std::abs(value));
-      }
-      sumSquares += blockSquares;
-      total += count;
-      const int blockRms = static_cast<int>(
-          std::sqrt(static_cast<double>(blockSquares) / static_cast<double>(count)) * 1000.0 /
-          32768.0);
-      // Ukázka z nejhlasitějšího bloku (po prvních 100 ms, ať to není náběh kodeku).
-      if (total > 1600 && (blockRms > blockPeakRmsPermille || !sampleTaken) && count >= 16) {
-        std::memcpy(sample, buffer, sizeof sample);
-        sampleTaken = true;
-      }
-      blockPeakRmsPermille = std::max(blockPeakRmsPermille, blockRms);
+    int64_t blockSquares = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+      const int value = buffer[i];
+      blockSquares += static_cast<int64_t>(value) * value;
+      peak = std::max(peak, std::abs(value));
     }
-    if (self->capturing_.load() && count > 0 && self->callbacks_.captured) {
+    sumSquares += blockSquares;
+    total += count;
+    blockPeakRmsPermille = std::max(
+        blockPeakRmsPermille,
+        static_cast<int>(std::sqrt(static_cast<double>(blockSquares) /
+                                   static_cast<double>(count)) *
+                         1000.0 / 32768.0));
+    if (self->capturing_.load() && self->callbacks_.captured) {
       self->callbacks_.captured(buffer, count);
     }
   }
@@ -306,6 +323,7 @@ void I2sAudio::playbackTask(void* arg) {
       // Fronta je prázdná: dohráno (časování PA a doznění DMA nejsou doladěné).
       active = false;
       self->setAmplifier(false);
+      self->idleMutedUntilUs_ = esp_timer_get_time() + kIdleMuteAfterPlaybackUs;
       if (self->callbacks_.playbackDone) self->callbacks_.playbackDone(activeGeneration);
       continue;
     }
@@ -317,6 +335,7 @@ void I2sAudio::playbackTask(void* arg) {
       active = true;
       self->setAmplifier(true);
     }
+    self->idleMutedUntilUs_ = INT64_MAX;
     activeGeneration = chunk->generation;
     std::size_t written = 0;
     i2s_channel_write(self->tx_, chunk->samples, chunk->count * sizeof(int16_t), &written,

@@ -47,9 +47,28 @@ menu "GuineAIPig"
     config GUINEAPIG_MIC_GAIN_DB
         int "Zesílení mikrofonu (dB)"
         range 0 42
-        default 24
+        default 36
         help
             Analogové zesílení mikrofonu v kodeku ES8311, kroky po 6 dB.
-            Na desce zatím nevyzkoušeno; souvisí s prahem řeči výše.
+            Změřeno na desce: s 24 dB dávala řeč z 30 cm bloky jen 30-40 promile plného
+            rozsahu (těsně nad prahem řeči), proto výchozích 36 dB. Souvisí s prahem řeči výše.
+
+    config GUINEAPIG_WAKE_WORD
+        bool "Wake-up slovo „Ahoj morče“"
+        default y
+        help
+            Morče v klidu poslouchá mikrofon a na „Ahoj morče“ se aktivuje jako po stisku
+            tlačítka. Model wakeword/models/ahoj_morce.tflite je natrénovaný jen na
+            syntetických hlasech; na desce zatím nevyzkoušeno.
+
+    config GUINEAPIG_WAKE_WORD_CUTOFF_PERMILLE
+        int "Práh wake-up slova (tisíciny)"
+        depends on GUINEAPIG_WAKE_WORD
+        range 300 995
+        default 700
+        help
+            Průměrná pravděpodobnost v okně, od které se „Ahoj morče“ počítá. Manifest modelu
+            doporučuje 970 (syntetické hlasy); Richardovi na PC fungovalo 700. Nižší = citlivější,
+            ale víc falešných spuštění.
 
 endmenu

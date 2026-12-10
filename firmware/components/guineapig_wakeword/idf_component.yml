@@ -1,0 +1,5 @@
+## Závislosti detektoru wake-up slova z registru komponent ESP-IDF (verze připnuté přesně).
+## Obě Apache-2.0: běh modelu (TensorFlow Lite Micro) a příznaky zvuku (microfrontend).
+dependencies:
+  espressif/esp-tflite-micro: '==1.4.4'
+  esphome/esp-micro-speech-features: '==1.2.3'

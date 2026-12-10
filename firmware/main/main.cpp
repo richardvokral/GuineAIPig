@@ -8,7 +8,9 @@
 // NELADĚNO, VYŽADUJE DESKU (fáze 4): ověřeno jen překladem a hostovými testy jádra.
 #include <algorithm>
 #include <cinttypes>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <string>
@@ -18,6 +20,7 @@
 #include "board.hpp"
 #include "driver/gpio.h"
 #include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_random.h"
@@ -26,8 +29,10 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "guineapig/controller.hpp"
+#include "guineapig/embedded_wake_word.hpp"
 #include "guineapig/i2s_audio.hpp"
 #include "guineapig/nvs_settings_store.hpp"
+#include "guineapig/wake_word.hpp"
 #include "guineapig/websocket_transport.hpp"
 #include "guineapig/wifi_station.hpp"
 #include "sdkconfig.h"
@@ -47,7 +52,14 @@ constexpr int kButtonStableReads = 3;
 
 /** Událost z jiné úlohy pro smyčku aplikace. */
 struct AppEvent {
-  enum class Kind : uint8_t { button, transport, captured, playback_done, capture_failed };
+  enum class Kind : uint8_t {
+    button,
+    wake_word,
+    transport,
+    captured,
+    playback_done,
+    capture_failed
+  };
   Kind kind = Kind::button;
   TransportEvent transport;
   std::vector<int16_t> samples;
@@ -184,10 +196,68 @@ extern "C" void app_main(void) {
     post(std::move(app));
   };
   callbacks.captureFailed = [] { post(AppEvent::Kind::capture_failed); };
+
+  // ---------- wake-up slovo ----------
+#if CONFIG_GUINEAPIG_WAKE_WORD
+  static WakeWordDetector wakeWord;
+  {
+    EmbeddedModel model = embeddedWakeWordModel();
+    // Formát modelu (FlatBuffers) čte čísla přímo z paměti a čeká zarovnání; vložený soubor
+    // ho nezaručuje, v tom případě se model zkopíruje do zarovnané paměti.
+    if (reinterpret_cast<uintptr_t>(model.data) % 16 != 0) {
+      void* copy = heap_caps_aligned_alloc(16, model.size, MALLOC_CAP_DEFAULT);
+      if (copy != nullptr) {
+        std::memcpy(copy, model.data, model.size);
+        model.data = static_cast<const uint8_t*>(copy);
+      }
+    }
+    WakeWordOptions options;
+    options.model = model.data;
+    options.modelSize = model.size;
+    options.cutoff = CONFIG_GUINEAPIG_WAKE_WORD_CUTOFF_PERMILLE / 1000.0;
+    if (wakeWord.begin(options)) {
+      ESP_LOGI(kTag, "wake-up slovo: model %u B, tenzory %u B, prah %d promile",
+               static_cast<unsigned>(model.size), static_cast<unsigned>(wakeWord.arenaUsed()),
+               CONFIG_GUINEAPIG_WAKE_WORD_CUTOFF_PERMILLE);
+      // Běží v úloze mikrofonu; smyčce jde jen událost.
+      callbacks.idleAudio = [](const int16_t* samples, std::size_t count, bool resumed) {
+        static int64_t lastReportMs = 0;
+        static int64_t slowestUs = 0;
+        static int blocks = 0;
+        if (resumed) wakeWord.reset();
+        const int64_t startedUs = esp_timer_get_time();
+        const bool detected = wakeWord.process(samples, count);
+        slowestUs = std::max(slowestUs, esp_timer_get_time() - startedUs);
+        // Jednou po startu: stíhá se zpracování? Blok má 20 ms zvuku.
+        if (++blocks == 500) {
+          ESP_LOGI(kTag, "wake-up slovo: nejpomalejsi blok %d ms z 20 ms",
+                   static_cast<int>(slowestUs / 1000));
+        }
+        if (detected) {
+          ESP_LOGI(kTag, "wake-up slovo: DETEKCE");
+          wakeWord.takePeak();
+          post(AppEvent::Kind::wake_word);
+          return;
+        }
+        // Ladění prahu: nejvýš jednou za sekundu ohlásit, že to bylo blízko.
+        if (nowMs() - lastReportMs >= 1000) {
+          lastReportMs = nowMs();
+          const double peak = wakeWord.takePeak();
+          if (peak >= 0.3) {
+            ESP_LOGI(kTag, "wake-up slovo: skoro, p=%d promile", static_cast<int>(peak * 1000));
+          }
+        }
+      };
+    } else {
+      ESP_LOGE(kTag, "wake-up slovo: model nejde načíst, funguje jen tlačítko");
+    }
+  }
+#endif
   const AudioLevels levels = {static_cast<float>(CONFIG_GUINEAPIG_SPEAKER_VOLUME_DB),
                               static_cast<float>(CONFIG_GUINEAPIG_MIC_GAIN_DB)};
   I2sAudio audio(board::kAudioPins, levels, std::move(callbacks));
   if (!audio.begin()) ESP_LOGE(kTag, "audio nejde spustit");
+  audio.startIdleListening();
   EmbeddedSoundBank sounds;
 
   // ---------- řadič ----------
@@ -219,6 +289,9 @@ extern "C" void app_main(void) {
       switch (event->kind) {
         case AppEvent::Kind::button:
           controller.dispatch(DeviceEvent::of(EventType::button));
+          break;
+        case AppEvent::Kind::wake_word:
+          controller.dispatch(DeviceEvent::wakeWord(false));
           break;
         case AppEvent::Kind::transport:
           handleTransport(event->transport, transport, controller.client());
