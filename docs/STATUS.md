@@ -1,7 +1,7 @@
 # Stav projektu
 
 **Poslední aktualizace:** 10. 12. 2026  
-**Aktuální fáze:** 3 — Firmware v cloudu **hotová** (CI build a artefakty, firmware neběžel na desce). Fáze 2 hotová v simulátoru. **Fáze 1 hotová:** nasazeno na Vercelu, simulátor se skutečným mikrofonem a skutečnou AI (`AI_MODE=live`) funguje (ověřil Richard). Fáze 4+ potřebují desku. **Wake-up slovo „Ahoj morče“:** první model microWakeWord natrénovaný jen na syntetických hlasech, změřený a připravený k testu na PC; skutečnými hlasy ani na desce neověřený.
+**Aktuální fáze:** 3 — Firmware v cloudu **hotová** (CI build a artefakty). **Fáze 4 začala:** firmware na desce startuje, tlačítko a lokální zvuk fungují. Fáze 2 hotová v simulátoru. **Fáze 1 hotová:** nasazeno na Vercelu, simulátor se skutečným mikrofonem a skutečnou AI (`AI_MODE=live`) funguje (ověřil Richard). Fáze 4+ potřebují desku. **Wake-up slovo „Ahoj morče“:** první model microWakeWord natrénovaný jen na syntetických hlasech, změřený a připravený k testu na PC; skutečnými hlasy ani na desce neověřený.
 
 ## Hotovo
 
@@ -103,7 +103,7 @@ hlasu a hlasitosti zařízení z administrace přijde až se zařízením a skut
   (`firmware/host_tests`, doctest) procházejí všech 9 scénářů automatu a fixtures zpráv.
   CI: job hostových testů a build firmwaru s artefaktem `guineapig-firmware-esp32s3`
   (bootloader, tabulka oddílů, aplikace, sloučený obraz od 0x0, `flash_args`). Návod
-  `firmware/README.md`. **Firmware nikdy neběžel na desce.**
+  `firmware/README.md`. **Na desce od 10. 12. 2026 běží jen start, tlačítko a lokální zvuk (viz Skutečně otestováno).**
 
 - **Wake-up slovo „Ahoj morče“ (`wakeword/`, předstih fáze 5, jen PC):** model microWakeWord
   (`models/ahoj_morce.tflite`, 62 kB, manifest ve formátu ESPHome v2: práh 0,97, okno 7,
@@ -182,14 +182,19 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
   (`espressif/idf:v6.1.1`) pro esp32s3 bez varování překladače, aplikace 1,2 MB (62 % oddílu
   volných), `idf.py merge-bin` vytvořil sloučený obraz. CI (běh 47663292510): hostové testy
   i build firmwaru prošly, artefakt 1,6 MB uložený na 30 dní.
-- Nic na hardwaru. Firmware nikdo nenahrál do desky; ovladač kodeku ES8311 chybí, piny
-  a tlačítko jsou převzaté z dokumentace, neověřené.
+- **Richard (10. 12. 2026, podle výpisů v chatu): firmware z CI běží na Atomu VoiceS3R.**
+  esptool 5.7.0 na Windows: čip ESP32-S3-PICO-1 rev. v0.2, 8 MB flash, 8 MB PSRAM, vestavěné
+  USB-Serial/JTAG (COM3). Záloha továrního firmwaru (8 MB) a zápis `merged-binary.bin` prošly.
+  Tlačítko G41 funguje: log `idle/offline -> reacting/offline (button)` a po ~330 ms
+  `playback_done`, z reproduktoru zní zvuk morčete. Reproduktor hraje bez inicializace ES8311,
+  nejspíš zbylé nastavení z továrního firmwaru; po odpojení napájení nezkoušeno. Log od startu
+  nezachycený (jen útržek `esp_image`). Wi-Fi, backend a mikrofon nezkoušené.
 
 ## Blokováno
 
 | Co | Čím |
 | --- | --- |
-| Zkouška mikrofonu, reproduktoru a AEC | Deska dorazila (10. 12. 2026), firmware na ní ještě neběžel; chybí ovladač ES8311 |
+| Zkouška mikrofonu a AEC | Chybí ovladač ES8311 a nastavení Wi-Fi a tokenu zařízení |
 | České wake-up slovo na zařízení | Hardware; ověření modelu skutečnými hlasy |
 
 ## Další krok
@@ -204,9 +209,10 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
    tlačítko, mikrofon, reproduktor, Wi-Fi a spojení s backendem; provisioning Wi-Fi.
    Bez desky už další fáze nejde posunout dál (kromě živého testu AI a nasazení).
 
-Úkol pro Richarda: deska M5Stack Atom VoiceS3R dorazila (10. 12. 2026). Podle
-`docs/FIRST_FLASH.md` (neověřený návod pro Windows) nahrát artefakt z CI a poslat sériový log.
-Zatím se nepodařilo najít sériový port desky.
+Deska je u Richarda a firmware na ní běží (10. 12. 2026, postup `docs/FIRST_FLASH.md`).
+Další krok fáze 4: zjistit, jestli reproduktor hraje i po odpojení napájení; doplnit
+inicializaci ES8311 (I2C G45/G0), nastavení Wi-Fi a adresy backendu v NVS, přihlášení zařízení
+k backendu (tokeny mají nejvýš 24 h, backend na Vercelu token vyžaduje) a log od startu po USB.
 
 ## Historie
 
@@ -228,3 +234,4 @@ Zatím se nepodařilo najít sériový port desky.
 | 6. 12. 2026 | Richard nasadil backend i web na Vercel s `AI_MODE=live`; fáze 1 ověřená se skutečným mikrofonem. |
 | 6. 12. 2026 | Wake-up slovo „Ahoj morče“: první model microWakeWord ze syntetických hlasů, měření, test na PC (`wakeword/`). |
 | 10. 12. 2026 | Deska dorazila. Návod na první nahrání z Windows `docs/FIRST_FLASH.md` podle dokumentace M5Stack (neověřený). |
+| 10. 12. 2026 | První nahrání firmwaru do Atomu: start, tlačítko a lokální zvuk fungují (Richard). |

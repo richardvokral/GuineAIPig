@@ -3,15 +3,17 @@
 Návod pro **M5Stack Atom VoiceS3R (SKU C126-ECHO)** a notebook s Windows. Vede od rozbalené
 desky k prvnímu sériovému logu.
 
-> **Postup zatím nikdo na desce nevyzkoušel.** Údaje o desce jsou z oficiální stránky
-> <https://docs.m5stack.com/en/core/Atom_VoiceS3R> (čteno 10. 12. 2026). Co stránka neuvádí,
-> je níže označené jako neověřené.
+> **Vyzkoušeno jednou (Richard, 10. 12. 2026, Windows, esptool 5.7.0):** port, záloha,
+> nahrání, log a tlačítko podle tohoto návodu fungovaly. Údaje o desce jsou z oficiální stránky
+> <https://docs.m5stack.com/en/core/Atom_VoiceS3R> (čteno 10. 12. 2026).
 
 ## Co první test ukáže a co ne
 
-Firmware z CI na desce jen nastartuje a píše log. **Zvuk ani mikrofon fungovat nebudou**
-(chybí ovladač kodeku ES8311) a morče se nepřipojí k Wi-Fi ani k backendu (není nastavení).
-Test ověří nahrání, start, PSRAM a tlačítko.
+Firmware z CI na desce nastartuje, píše log a na tlačítko přehraje lokální zvuk (bez sítě
+signál offline). Morče se nepřipojí k Wi-Fi ani k backendu (není nastavení). Mikrofon a
+ovladač kodeku ES8311 chybí; při prvním testu reproduktor přesto hrál, nejspíš proto, že
+kodek zůstal nastavený z továrního firmwaru (deska nebyla mezitím bez napájení). Jestli hraje
+i po odpojení od USB, není ověřené.
 
 ## 1. Co stáhnout
 
@@ -26,6 +28,8 @@ Test ověří nahrání, start, PSRAM a tlačítko.
    ```
 
    Příkazy níže jsou pro esptool v5. Ve v4 se píše `read_flash` a `write_flash`.
+   Samotný příkaz `esptool` Windows nemusí najít, proto se níže spouští přes
+   `python -m esptool`.
 
 3. **Volitelně tovární firmware od M5Stack** (Windows, obnoví původní stav desky bez zálohy):
    <https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1182/Atom_EchoS3R_Easy_Loader_for_win.exe>
@@ -55,11 +59,16 @@ python -m serial.tools.list_ports -v
 Hledaný port je ten, který přibude po připojení Atomu (spustit jednou bez desky a jednou
 s ní). U čipů Espressif s vestavěným USB bývá ve výpisu `VID:PID=303A:1001`.
 
-**Neověřeno:** stránka M5Stack neuvádí, jestli je USB-C zapojené přímo na USB čipu ESP32-S3,
-nebo přes převodník. Nastavení pro PlatformIO na stránce (`ARDUINO_USB_MODE=1`,
-`ARDUINO_USB_CDC_ON_BOOT=1`) odpovídá vestavěnému USB, pro které Windows 10 a 11 ovladač
-nepotřebují. Když port nepřibude ani v režimu stahování s jiným kabelem, ovladače M5Stack
-jsou na <https://docs.m5stack.com/en/download>.
+Ověřeno: USB-C je zapojené na vestavěné USB čipu (esptool hlásí „USB mode: USB-Serial/JTAG“),
+Windows ovladač nepotřebují. Když Windows desku nevidí vůbec, pomůže tenhle výpis všech
+USB zařízení; Atom je řádek s `VID_303A` (třída `Ports`, „USB Serial Device (COMx)“):
+
+```powershell
+Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -match '^USB' } | Sort-Object InstanceId | Format-Table Status, Class, FriendlyName, InstanceId -AutoSize
+```
+
+Když v něm řádek s `VID_303A` chybí, k notebooku nejdou data: jiný kabel, jiný port, přímo
+do notebooku (ne přes monitor nebo dock), případně režim stahování z kroku 2.
 
 Ve Správci zařízení (Device Manager) je port pod **Ports (COM & LPT)**; sekce se zobrazí, až
 když je nějaký port připojený.
@@ -69,13 +78,13 @@ když je nějaký port připojený.
 Před prvním přepsáním. Trvá několik minut, soubor má 8 MB.
 
 ```powershell
-esptool --chip esp32s3 --port COM5 read-flash 0 0x800000 C:\morce\tovarni-zaloha.bin
+python -m esptool --chip esp32s3 --port COM5 read-flash 0 0x800000 C:\morce\tovarni-zaloha.bin
 ```
 
 `COM5` nahradit skutečným portem. Zálohu neukládat do repozitáře. Návrat k továrnímu stavu:
 
 ```powershell
-esptool --chip esp32s3 --port COM5 write-flash 0x0 C:\morce\tovarni-zaloha.bin
+python -m esptool --chip esp32s3 --port COM5 write-flash 0x0 C:\morce\tovarni-zaloha.bin
 ```
 
 ## 5. Nahrání firmwaru
@@ -84,7 +93,7 @@ Ve složce s rozbaleným artefaktem:
 
 ```powershell
 cd C:\morce\fw
-esptool --chip esp32s3 --port COM5 write-flash 0x0 merged-binary.bin
+python -m esptool --chip esp32s3 --port COM5 write-flash 0x0 merged-binary.bin
 ```
 
 Když se esptool nepřipojí (`Failed to connect`), deska není v režimu stahování: zopakovat
@@ -93,14 +102,20 @@ znovu zjistit podle kroku 3.
 
 ## 6. Sériový log
 
-Po nahrání desku restartovat (krátký stisk reset, nebo odpojit a připojit USB) a otevřít log:
+Po nahrání desku restartovat (krátký stisk reset, nebo odpojit a připojit USB) a **potom**
+otevřít log:
 
 ```powershell
-python -m serial.tools.miniterm COM5 115200
+python -m serial.tools.miniterm COM5 115200 --dtr 0 --rts 0
 ```
 
-Ukončení `Ctrl+]`. Potom několikrát stisknout velké horní tlačítko (G41) a sledovat, jestli
-přibývají řádky.
+Ukončení `Ctrl+]`. Potom několikrát stisknout velké horní tlačítko (G41); každý stisk přidá
+řádky `device: idle/offline -> reacting/offline (button)` a `… (playback_done)` a zazní zvuk.
+
+Reset při otevřeném logu na okamžik odpojí USB port a miniterm spadne
+(`ClearCommError failed`); stačí ho spustit znovu. Log od úplného startu se takhle zachytit
+nedá (přepnutí RTS v minitermu desku nerestartuje) – chce to `idf.py monitor` nebo úpravu
+firmwaru.
 
 **Očekávaný výsledek:**
 
