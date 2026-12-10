@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createToken, signToken, verifyToken, MAX_TOKEN_LIFETIME_S } from '../src/index.js';
+import {
+  createToken,
+  DEVICE_TOKEN_LIFETIME_S,
+  signToken,
+  verifyToken,
+  MAX_TOKEN_LIFETIME_S,
+} from '../src/index.js';
 
 const SECRET = 'test-secret-that-is-at-least-32-chars-long';
 const NOW = 1_765_000_000;
@@ -47,10 +53,36 @@ describe('session tokens', () => {
 
   it('rejects tokens valid longer than 24 h even when correctly signed', async () => {
     const token = await signToken(
-      { kind: 'device', sub: 'x', iat: NOW, exp: NOW + MAX_TOKEN_LIFETIME_S + 1 },
+      { kind: 'simulator', sub: 'x', iat: NOW, exp: NOW + MAX_TOKEN_LIFETIME_S + 1 },
       SECRET,
     );
     expect(await verifyToken(token, SECRET, NOW)).toEqual({ ok: false, reason: 'too_long' });
+  });
+
+  it('lets device tokens live up to 366 days, not longer', async () => {
+    const { token, expiresAt } = await createToken(
+      'device',
+      'morce',
+      SECRET,
+      DEVICE_TOKEN_LIFETIME_S * 2,
+      NOW,
+    );
+    expect(expiresAt).toBe(NOW + DEVICE_TOKEN_LIFETIME_S);
+    expect(await verifyToken(token, SECRET, NOW + DEVICE_TOKEN_LIFETIME_S - 1)).toMatchObject({
+      ok: true,
+      payload: { kind: 'device', sub: 'morce' },
+    });
+    expect(await verifyToken(token, SECRET, NOW + DEVICE_TOKEN_LIFETIME_S)).toEqual({
+      ok: false,
+      reason: 'expired',
+    });
+    const tooLong = await signToken(
+      { kind: 'device', sub: 'x', iat: NOW, exp: NOW + DEVICE_TOKEN_LIFETIME_S + 1 },
+      SECRET,
+    );
+    expect(await verifyToken(tooLong, SECRET, NOW)).toEqual({ ok: false, reason: 'too_long' });
+    const simulator = await createToken('simulator', 'web', SECRET, DEVICE_TOKEN_LIFETIME_S, NOW);
+    expect(simulator.expiresAt).toBe(NOW + MAX_TOKEN_LIFETIME_S);
   });
 
   it.each(['', 'abc', 'gp1.a', 'gp2.a.b', 'gp1.!!.b', 'gp1.e30.e30'])(

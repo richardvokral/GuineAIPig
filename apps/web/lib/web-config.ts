@@ -1,6 +1,7 @@
 import {
   ADMIN_TOKEN_LIFETIME_S,
   createToken,
+  DEVICE_TOKEN_LIFETIME_S,
   SIMULATOR_TOKEN_LIFETIME_S,
 } from '@guineaipig/protocol';
 
@@ -42,6 +43,43 @@ export async function issueSimulatorToken(
     SIMULATOR_TOKEN_LIFETIME_S,
   );
   return { ok: true, body: { wsUrl, token, expiresAt, authRequired: true } };
+}
+
+export interface DeviceTokenResponse {
+  wsUrl: string;
+  token: string;
+  expiresAt: number;
+}
+
+export type DeviceTokenResult =
+  { ok: true; body: DeviceTokenResponse } | { ok: false; status: number; error: string };
+
+/**
+ * Vydá token zařízení na 366 dní (PROTOCOL.md 7) k uložení do NVS desky. Jen s tajemstvím
+ * i heslem webu; kdo token má, může rok mluvit s backendem.
+ */
+export async function issueDeviceToken(
+  env: Record<string, string | undefined>,
+): Promise<DeviceTokenResult> {
+  const secret = env.SESSION_TOKEN_SECRET || undefined;
+  if (!secret) {
+    return { ok: false, status: 409, error: 'SESSION_TOKEN_SECRET is not set; no token needed' };
+  }
+  if (!env.WEB_ACCESS_PASSWORD) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'WEB_ACCESS_PASSWORD must be set when SESSION_TOKEN_SECRET is set',
+    };
+  }
+  const wsUrl = env.BACKEND_WS_URL || DEFAULT_BACKEND_WS_URL;
+  const { token, expiresAt } = await createToken(
+    'device',
+    'device',
+    secret,
+    DEVICE_TOKEN_LIFETIME_S,
+  );
+  return { ok: true, body: { wsUrl, token, expiresAt } };
 }
 
 /** wss://host/ws → https://host (pro /healthz). */

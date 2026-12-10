@@ -11,7 +11,12 @@ import {
 } from '../lib/settings';
 import { derivePigState, ERROR_DISPLAY_MS, type UiInputs } from '../lib/ui-state';
 import { SilenceDetector } from '../lib/vad';
-import { adminStatusHeaders, backendHttpBase, issueSimulatorToken } from '../lib/web-config';
+import {
+  adminStatusHeaders,
+  backendHttpBase,
+  issueDeviceToken,
+  issueSimulatorToken,
+} from '../lib/web-config';
 
 const base: UiInputs = {
   device: { power: 'on', network: 'online', activity: 'idle' },
@@ -155,6 +160,31 @@ describe('issueSimulatorToken', () => {
     const verified = await verifyToken(result.body.token, secret);
     expect(verified).toMatchObject({ ok: true, payload: { kind: 'simulator' } });
     if (verified.ok) expect(verified.payload.exp - verified.payload.iat).toBe(600);
+  });
+});
+
+describe('issueDeviceToken', () => {
+  const secret = 'web-test-secret-that-is-32-chars-long!';
+
+  it('refuses without a secret or without a web password', async () => {
+    expect(await issueDeviceToken({})).toMatchObject({ ok: false, status: 409 });
+    expect(await issueDeviceToken({ SESSION_TOKEN_SECRET: secret })).toMatchObject({
+      ok: false,
+      status: 503,
+    });
+  });
+
+  it('issues a device token valid for 366 days', async () => {
+    const result = await issueDeviceToken({
+      SESSION_TOKEN_SECRET: secret,
+      WEB_ACCESS_PASSWORD: 'heslo',
+      BACKEND_WS_URL: 'wss://backend.example/ws',
+    });
+    if (!result.ok) throw new Error('expected token');
+    expect(result.body.wsUrl).toBe('wss://backend.example/ws');
+    const verified = await verifyToken(result.body.token, secret);
+    expect(verified).toMatchObject({ ok: true, payload: { kind: 'device' } });
+    if (verified.ok) expect(verified.payload.exp - verified.payload.iat).toBe(366 * 86_400);
   });
 });
 

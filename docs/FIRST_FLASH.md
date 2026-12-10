@@ -145,19 +145,22 @@ desky a připojení k Wi-Fi zatím ne.
    python -m pip install esp-idf-nvs-partition-gen
    ```
 
-2. V Poznámkovém bloku vytvořit `C:\morce\nastaveni.csv` (uložit jako UTF-8). Hodnoty bez
-   uvozovek; čárka v názvu sítě nebo v hesle formát rozbije:
+2. Na webu morčete otevřít **/admin** → **Nastavení zařízení** → **Vydat token pro zařízení**.
+   Stránka ukáže hotový obsah souboru s adresou backendu a tokenem (platí 366 dní). Zkopírovat
+   ho do Poznámkového bloku, přepsat `NAZEV_SITE` a `HESLO` a uložit jako
+   `C:\morce\nastaveni.csv` (UTF-8). Hodnoty bez uvozovek; čárka v názvu sítě nebo v hesle
+   formát rozbije. Vyplněný soubor vypadá takhle (smyšlené hodnoty):
 
    ```csv
    key,type,encoding,value
    guineapig,namespace,,
-   wifi_ssid,data,string,NAZEV_SITE
-   wifi_pass,data,string,HESLO
-   backend_url,data,string,wss://ADRESA-BACKENDU/ws
+   wifi_ssid,data,string,Domaci-WiFi
+   wifi_pass,data,string,TajneHeslo123
+   backend_url,data,string,wss://morce-backend.example.app/ws
+   device_token,data,string,gp1.eyJraW5kIjoiZGV2aWNlIn0.PrikladPodpisu
    ```
 
-   Síť musí být 2,4 GHz (ESP32-S3 neumí 5 GHz). Adresa backendu je adresa projektu backendu
-   na Vercelu s `wss://` na začátku a `/ws` na konci.
+   Síť musí být 2,4 GHz (ESP32-S3 neumí 5 GHz). Token je tajný stejně jako heslo.
 
 3. Vytvořit obraz a zapsat ho na adresu oddílu `nvs` (0x9000, velikost 0x6000):
 
@@ -175,9 +178,6 @@ proto nahrávat buď před nastavením, nebo jen aplikaci, která nastavení zac
 ```powershell
 python -m esptool --chip esp32s3 --port COM5 write-flash 0x10000 guineapig.bin
 ```
-
-Backend na Vercelu vyžaduje token; dokud zařízení nemá vlastní přihlášení, spojení skončí
-odmítnutím (`unauthorized`) a morče zůstane offline.
 
 ## Údaje o desce z dokumentace M5Stack
 

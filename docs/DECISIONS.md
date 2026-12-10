@@ -2,6 +2,17 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 10. 12. 2026 — Přihlášení zařízení: roční token (protokol 1.5.0)
+
+Richard: „udělej to co nejjednodušší“.
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Token `kind: "device"` smí platit 366 dní (ostatní dál nejvýš 24 h), stejný formát i tajemství `SESSION_TOKEN_SECRET` | Žádný nový mechanismus v backendu ani ve firmwaru: firmware už token z NVS (`device_token`) posílá v `hello`. |
+| Token vydává administrace webu tlačítkem (`POST /api/device-token`, za heslem webu) a rovnou ukáže obsah `nastaveni.csv` | Richard nemusí instalovat Node.js ani znát tajemství; web ho už má. |
+| Žádný seznam zakázaných zařízení ani tajemství pro každý kus; zneplatnění = výměna `SESSION_TOKEN_SECRET` | Nejjednodušší pro jedno morče doma. Kdo token z desky vyčte, může rok volat backend; škodu omezuje denní limit. Před druhým kusem nebo předáním morčete mimo domácnost přehodnotit. |
+| Token po roce vyprší a je potřeba zapsat nový | Přijatelné pro prototyp; obnova bez USB přijde s provisioningem. |
+
 ## 10. 12. 2026 — Fáze 4: ovladač kodeku ES8311
 
 První zkouška na desce: reproduktor hrál jen do odpojení napájení (nastavení kodeku zbylé

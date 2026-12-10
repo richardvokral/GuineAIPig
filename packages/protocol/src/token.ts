@@ -1,11 +1,18 @@
 import type { ClientKind } from './messages.js';
 
 /**
- * Krátkodobý podepsaný token: gp1.<payload>.<podpis>, HMAC-SHA256.
+ * Podepsaný token: gp1.<payload>.<podpis>, HMAC-SHA256.
  * Používá Web Crypto, funguje v Node.js 22 i v prohlížeči.
  */
 export const TOKEN_PREFIX = 'gp1';
 export const MAX_TOKEN_LIFETIME_S = 24 * 60 * 60;
+/** Token zařízení je uložený v desce, proto platí dlouho (366 dní). */
+export const DEVICE_TOKEN_LIFETIME_S = 366 * 24 * 60 * 60;
+
+/** Nejdelší povolená platnost tokenu daného druhu. */
+export function maxTokenLifetimeS(kind: TokenKind): number {
+  return kind === 'device' ? DEVICE_TOKEN_LIFETIME_S : MAX_TOKEN_LIFETIME_S;
+}
 export const SIMULATOR_TOKEN_LIFETIME_S = 10 * 60;
 /** Token administrace webu pro HTTP `/status` (vydává se na každý dotaz). */
 export const ADMIN_TOKEN_LIFETIME_S = 60;
@@ -77,7 +84,7 @@ export async function createToken(
   lifetimeS: number = SIMULATOR_TOKEN_LIFETIME_S,
   nowS: number = Math.floor(Date.now() / 1000),
 ): Promise<{ token: string; expiresAt: number }> {
-  const exp = nowS + Math.min(lifetimeS, MAX_TOKEN_LIFETIME_S);
+  const exp = nowS + Math.min(lifetimeS, maxTokenLifetimeS(kind));
   const token = await signToken({ kind, sub, iat: nowS, exp }, secret);
   return { token, expiresAt: exp };
 }
@@ -123,7 +130,9 @@ export async function verifyToken(
     return { ok: false, reason: 'malformed' };
   }
   if (!isPayload(payload)) return { ok: false, reason: 'malformed' };
-  if (payload.exp - payload.iat > MAX_TOKEN_LIFETIME_S) return { ok: false, reason: 'too_long' };
+  if (payload.exp - payload.iat > maxTokenLifetimeS(payload.kind)) {
+    return { ok: false, reason: 'too_long' };
+  }
   if (payload.iat > nowS + CLOCK_SKEW_S) return { ok: false, reason: 'not_yet_valid' };
   if (payload.exp <= nowS) return { ok: false, reason: 'expired' };
   return { ok: true, payload };

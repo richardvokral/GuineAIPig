@@ -195,7 +195,7 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 
 | Co | Čím |
 | --- | --- |
-| Zkouška mikrofonu a AEC | Chybí nastavení Wi-Fi a přihlášení zařízení k backendu |
+| Zkouška mikrofonu a AEC | Richard musí zapsat Wi-Fi a token do desky (`docs/FIRST_FLASH.md` oddíl 8) |
 | České wake-up slovo na zařízení | Hardware; ověření modelu skutečnými hlasy |
 
 ## Další krok
@@ -218,9 +218,11 @@ hlasitost lepší, ale pořád malá. Lokální zvuky jsou proto nově normalizo
 (dřív 0,26–0,68; generátor `assets/sounds/generate.mjs`, platí i pro simulátor); na desce
 nevyzkoušeno. Zápis Wi-Fi do NVS z Windows: `docs/FIRST_FLASH.md` oddíl 8 (generátor ověřený
 na PC, na desce ne).
-Další krok fáze 4: nastavení Wi-Fi a adresy backendu v NVS, přihlášení
-zařízení k backendu (tokeny mají nejvýš 24 h, backend na Vercelu token vyžaduje; návrh čeká na
-Richardovo schválení) a log od startu po USB.
+Přihlášení zařízení (protokol 1.5.0): token `device` na 366 dní vydává `/admin` → „Nastavení
+zařízení“ i s obsahem `nastaveni.csv`; ověřeno testy a lokálně spuštěným webem, na nasazeném
+webu a na desce ne.
+Další krok fáze 4: Richard zapíše Wi-Fi, adresu backendu a token do NVS a pošle log; potom
+ladění Wi-Fi, TLS, WebSocketu a mikrofonu podle logu, log od startu po USB.
 
 ## Historie
 
@@ -245,3 +247,4 @@ Richardovo schválení) a log od startu po USB.
 | 10. 12. 2026 | První nahrání firmwaru do Atomu: start, tlačítko a lokální zvuk fungují (Richard). |
 | 10. 12. 2026 | Inicializace kodeku ES8311 ve firmwaru (jen překlad), hlasitost a zesílení mikrofonu v Kconfig. |
 | 10. 12. 2026 | Kodek ES8311 na desce funguje (Richard); hlasitější lokální zvuky, návod na Wi-Fi přes NVS. |
+| 10. 12. 2026 | Roční token zařízení z administrace webu, protokol 1.5.0. |

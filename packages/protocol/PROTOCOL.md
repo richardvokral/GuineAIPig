@@ -215,7 +215,7 @@ události zařízení, popisuje `DEVICE.md` oddíl 2.
 
 ## 7. Autentizace
 
-`hello.token` je krátkodobý podepsaný token:
+`hello.token` je podepsaný token:
 
 ```text
 gp1.<payload>.<podpis>
@@ -225,10 +225,13 @@ podpis  = base64url(HMAC-SHA256(SESSION_TOKEN_SECRET, "gp1." + payload))
 
 - Platnost se kontroluje jen při `hello`. Simulátor dostává token s platností 10 minut
   od webu (`/api/token`), který zná stejné `SESSION_TOKEN_SECRET` jako backend.
-- `token.kind` se musí shodovat s `hello.client.kind`. Maximální platnost tokenu je 24 h.
+- `token.kind` se musí shodovat s `hello.client.kind`. Maximální platnost tokenu je 24 h,
+  pro `kind: "device"` 366 dní.
 - `kind: "admin"` platí jen pro HTTP `/status` (oddíl 9), na WebSocketu neprojde (žádný klient
   nemá `kind` `admin`). Web ho vydává sám sobě s platností 60 s.
-- Tokeny zařízení (dlouhodobé, jednotlivé pro každý kus) doplní fáze 4.
+- Token zařízení (od 1.5.0) vydává administrace webu (`POST /api/device-token`) s platností
+  366 dní; zařízení ho má uložený v NVS (`device_token`) a posílá ho při každém `hello`.
+  Jednotlivý token zneplatnit nejde; výměna `SESSION_TOKEN_SECRET` zneplatní všechny.
 - Bez nastaveného `SESSION_TOKEN_SECRET` backend autentizaci vypne, ale jen v režimu `mock`.
   V režimu `live` bez tajemství nenastartuje.
 

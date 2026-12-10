@@ -5,6 +5,7 @@ import type {
   LatencyMetric,
   LatencySummary,
 } from '@guineaipig/protocol';
+import { DeviceSetup } from '@/components/DeviceSetup';
 import { adminStatusHeaders, backendHttpBase, DEFAULT_BACKEND_WS_URL } from '@/lib/web-config';
 
 export const metadata: Metadata = { title: 'Administrace' };
@@ -284,6 +285,7 @@ export default async function AdminPage() {
           <dd>{yesNo(Boolean(process.env.SESSION_TOKEN_SECRET))}</dd>
         </dl>
       </section>
+      <DeviceSetup />
     </div>
   );
 }
