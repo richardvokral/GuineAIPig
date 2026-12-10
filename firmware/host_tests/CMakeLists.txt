@@ -39,12 +39,14 @@ FetchContent_Declare(
   tflite_micro_src
   URL https://components-file.espressif.com/components/espressif/esp-tflite-micro/1.4.4/espressif__esp-tflite-micro-v1.4.4.zip
   URL_HASH SHA256=ffe90fa9cabceb1143d5b5759dca5e4af376978030700bb0c0232fea9fa5abc2
+  DOWNLOAD_EXTRACT_TIMESTAMP FALSE
   SOURCE_SUBDIR do-not-build
 )
 FetchContent_Declare(
   speech_features_src
   URL https://components-file.espressif.com/components/esphome/esp-micro-speech-features/1.2.3/esphome__esp-micro-speech-features-v1.2.3.zip
   URL_HASH SHA256=052a8f32e7a82f49593bfdc067638a8cee6542443726d1a7e5b01b3bd9d67eac
+  DOWNLOAD_EXTRACT_TIMESTAMP FALSE
   SOURCE_SUBDIR do-not-build
 )
 
@@ -52,14 +54,15 @@ FetchContent_MakeAvailable(doctest cjson_src tflite_micro_src speech_features_sr
 
 set(TFLM ${tflite_micro_src_SOURCE_DIR})
 file(GLOB TFLM_KERNELS ${TFLM}/tensorflow/lite/micro/kernels/*.cc)
-list(FILTER TFLM_KERNELS EXCLUDE REGEX "(_test|kernel_runner|ethosu)")
+# Vzory jen na název souboru: cesta k build adresáři může obsahovat „host_tests“.
+list(FILTER TFLM_KERNELS EXCLUDE REGEX "/[^/]*(_test|kernel_runner|ethosu)[^/]*$")
 file(GLOB TFLM_CORE
   ${TFLM}/tensorflow/lite/micro/*.cc
   ${TFLM}/tensorflow/lite/micro/memory_planner/*.cc
   ${TFLM}/tensorflow/lite/micro/arena_allocator/*.cc
   ${TFLM}/tensorflow/lite/micro/kernels/internal/*.cc
 )
-list(FILTER TFLM_CORE EXCLUDE REGEX "(_test|test_helper|fake_micro|mock_micro|hexdump)")
+list(FILTER TFLM_CORE EXCLUDE REGEX "/[^/]*(_test|test_helper|fake_micro|mock_micro|hexdump)[^/]*$")
 add_library(tflite_micro STATIC ${TFLM_KERNELS} ${TFLM_CORE})
 target_include_directories(tflite_micro SYSTEM PUBLIC
   ${TFLM} ${TFLM}/third_party/flatbuffers/include ${TFLM}/third_party/kissfft)
