@@ -2,6 +2,7 @@
 #include "guineapig/i2s_audio.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -10,6 +11,7 @@
 #include "esp_codec_dev_defaults.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "guineapig/constants.hpp"
 
 namespace guineapig {
@@ -206,10 +208,39 @@ void I2sAudio::captureTask(void* arg) {
   auto* self = static_cast<I2sAudio*>(arg);
   int16_t buffer[kCaptureSamples];
   int errors = 0;
+  // Diagnostika pro ladění na desce: po každém poslechu jeden řádek se skutečnou rychlostí
+  // dat a hlasitostí a ukázka surových vzorků (odhalí špatnou frekvenci i prokládané kanály).
+  int64_t startedUs = 0;
+  std::size_t total = 0;
+  int64_t sumSquares = 0;
+  int peak = 0;
+  int blockPeakRmsPermille = 0;
+  int16_t sample[16] = {};
+  bool sampleTaken = false;
   for (;;) {
     if (!self->capturing_.load()) {
+      if (total > 0) {
+        const int64_t elapsedMs = (esp_timer_get_time() - startedUs) / 1000;
+        const double rms = std::sqrt(static_cast<double>(sumSquares) / static_cast<double>(total));
+        ESP_LOGI(kTag,
+                 "mikrofon: %u vzorku za %d ms (%d Hz), RMS %d promile, nejhlasitejsi blok %d "
+                 "promile, spicka %d",
+                 static_cast<unsigned>(total), static_cast<int>(elapsedMs),
+                 elapsedMs > 0 ? static_cast<int>(static_cast<int64_t>(total) * 1000 / elapsedMs) : 0,
+                 static_cast<int>(rms * 1000.0 / 32768.0), blockPeakRmsPermille, peak);
+        ESP_LOGI(kTag, "mikrofon vzorky: %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
+                 sample[0], sample[1], sample[2], sample[3], sample[4], sample[5], sample[6],
+                 sample[7], sample[8], sample[9], sample[10], sample[11], sample[12], sample[13],
+                 sample[14], sample[15]);
+      }
       ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
       errors = 0;
+      startedUs = esp_timer_get_time();
+      total = 0;
+      sumSquares = 0;
+      peak = 0;
+      blockPeakRmsPermille = 0;
+      sampleTaken = false;
       continue;
     }
     std::size_t bytes = 0;
@@ -223,6 +254,26 @@ void I2sAudio::captureTask(void* arg) {
       continue;
     }
     errors = 0;
+    const std::size_t count = bytes / sizeof(int16_t);
+    if (count > 0) {
+      int64_t blockSquares = 0;
+      for (std::size_t i = 0; i < count; ++i) {
+        const int value = buffer[i];
+        blockSquares += static_cast<int64_t>(value) * value;
+        peak = std::max(peak, std::abs(value));
+      }
+      sumSquares += blockSquares;
+      total += count;
+      const int blockRms = static_cast<int>(
+          std::sqrt(static_cast<double>(blockSquares) / static_cast<double>(count)) * 1000.0 /
+          32768.0);
+      // Ukázka z nejhlasitějšího bloku (po prvních 100 ms, ať to není náběh kodeku).
+      if (total > 1600 && (blockRms > blockPeakRmsPermille || !sampleTaken) && count >= 16) {
+        std::memcpy(sample, buffer, sizeof sample);
+        sampleTaken = true;
+      }
+      blockPeakRmsPermille = std::max(blockPeakRmsPermille, blockRms);
+    }
     if (self->capturing_.load() && bytes > 0 && self->callbacks_.captured) {
       self->callbacks_.captured(buffer, bytes / sizeof(int16_t));
     }

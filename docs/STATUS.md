@@ -221,8 +221,15 @@ na PC, na desce ne).
 Přihlášení zařízení (protokol 1.5.0): token `device` na 366 dní vydává `/admin` → „Nastavení
 zařízení“ i s obsahem `nastaveni.csv`; ověřeno testy a lokálně spuštěným webem, na nasazeném
 webu a na desce ne.
-Další krok fáze 4: Richard zapíše Wi-Fi, adresu backendu a token do NVS a pošle log; potom
-ladění Wi-Fi, TLS, WebSocketu a mikrofonu podle logu, log od startu po USB.
+**Richard (10. 12. 2026, log v chatu): morče je na desce online.** Zápis NVS z Windows,
+Wi-Fi, TLS, WebSocket na backend na Vercelu a roční token fungují (`idle/online`, backend
+odpovídá). **Mikrofon nefunguje správně:** poslech po tlačítku končí „tichem“ už po 0,5–1,2 s
+(má až po 1 s ticha po řeči) a backend vrací `no_speech`. Podezření: data z mikrofonu chodí
+dvakrát rychleji, než odpovídá 16 kHz (prokládané kanály?), nebo špatná úroveň. Firmware proto
+po každém poslechu loguje počet vzorků, skutečnou rychlost, RMS, špičku a 16 surových vzorků
+(`audio: mikrofon: …`).
+Další krok fáze 4: Richard nahraje jen aplikaci (0x10000, nastavení zůstane) a pošle log
+s řádky `mikrofon`; podle nich opravit zachytávání a doladit práh řeči.
 
 ## Historie
 
@@ -248,3 +255,4 @@ ladění Wi-Fi, TLS, WebSocketu a mikrofonu podle logu, log od startu po USB.
 | 10. 12. 2026 | Inicializace kodeku ES8311 ve firmwaru (jen překlad), hlasitost a zesílení mikrofonu v Kconfig. |
 | 10. 12. 2026 | Kodek ES8311 na desce funguje (Richard); hlasitější lokální zvuky, návod na Wi-Fi přes NVS. |
 | 10. 12. 2026 | Roční token zařízení z administrace webu, protokol 1.5.0. |
+| 10. 12. 2026 | Morče na desce online (Wi-Fi, TLS, token); mikrofon vrací `no_speech`, přidaná diagnostika. |
