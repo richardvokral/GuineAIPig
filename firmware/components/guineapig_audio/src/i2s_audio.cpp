@@ -95,14 +95,29 @@ bool Es8311Codec::init(int sampleRate) {
   format.sample_rate = static_cast<uint32_t>(sampleRate);
   int result = codec->set_fs(codec, &format);
   result |= codec->enable(codec, true);
-  result |= codec->set_vol(codec, levels_.speakerDb);
   result |= codec->set_mic_gain(codec, levels_.micGainDb);
   if (result != ESP_CODEC_DEV_OK) {
     ESP_LOGE(kTag, "nastavení ES8311 selhalo (%d)", result);
     return false;
   }
-  ESP_LOGI(kTag, "ES8311 nastaven: %d Hz, hlasitost %d dB, mikrofon %d dB", sampleRate,
-           static_cast<int>(levels_.speakerDb), static_cast<int>(levels_.micGainDb));
+  codec_ = codec;
+  if (!setVolumeLevel(levels_.volumeLevel)) return false;
+  ESP_LOGI(kTag, "ES8311 nastaven: %d Hz, hlasitost %d z %d, mikrofon %d dB", sampleRate,
+           levels_.volumeLevel, kMaxVolumeLevel, static_cast<int>(levels_.micGainDb));
+  return true;
+}
+
+bool Es8311Codec::setVolumeLevel(int level) {
+  if (codec_ == nullptr) return false;
+  level = std::clamp(level, 0, kMaxVolumeLevel);
+  int result = ESP_CODEC_DEV_OK;
+  if (level > 0) result |= codec_->set_vol(codec_, static_cast<float>(volumeLevelToDb(level)));
+  result |= codec_->mute(codec_, level == 0);
+  if (result != ESP_CODEC_DEV_OK) {
+    ESP_LOGE(kTag, "hlasitost %d nejde nastavit (%d)", level, result);
+    return false;
+  }
+  levels_.volumeLevel = level;
   return true;
 }
 

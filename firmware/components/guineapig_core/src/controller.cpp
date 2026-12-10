@@ -241,6 +241,7 @@ void DeviceController::onExchange(const ExchangeEvent& event) {
       }
       return;
     case ExchangeEvent::Type::local_sound:
+      if (own && event.volume && config_.setVolume) config_.setVolume(*event.volume);
       if (own) dispatch(DeviceEvent::localSound(event.sound));
       return;
     case ExchangeEvent::Type::ended:

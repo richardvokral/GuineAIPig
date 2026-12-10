@@ -219,6 +219,14 @@ TEST_CASE("field rules follow the zod schemas") {
   CHECK(decodeServerMessage(R"({"type":"play_local_sound","exchangeId":"a","sound":"meow_2"})").ok());
   CHECK_FALSE(decodeServerMessage(R"({"type":"play_local_sound","exchangeId":"a","sound":"Meow"})")
                   .ok());
+  // Hlasitost u lokálního zvuku: celé číslo 0–10.
+  const auto loud = decodeServerMessage(
+      R"({"type":"play_local_sound","exchangeId":"a","sound":"squeak","volume":10})");
+  REQUIRE(loud.ok());
+  CHECK(std::get<PlayLocalSoundMessage>(*loud.message).volume == 10);
+  CHECK_FALSE(decodeServerMessage(
+                  R"({"type":"play_local_sound","exchangeId":"a","sound":"squeak","volume":11})")
+                  .ok());
   // welcome.protocol je literál 1.
   CHECK_FALSE(decodeServerMessage(
                   R"({"type":"welcome","protocol":2,"sessionId":"s","mode":"mock","serverVersion":"1","audio":{"format":"pcm_s16le","sampleRate":16000,"channels":1},"limits":{}})")

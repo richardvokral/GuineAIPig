@@ -413,7 +413,12 @@ export class Session {
         );
         ex.stage = 'responding';
         clearTimeout(ex.timer);
-        this.send({ type: 'play_local_sound', exchangeId: ex.id, sound: command.sound });
+        this.send({
+          type: 'play_local_sound',
+          exchangeId: ex.id,
+          sound: command.sound,
+          ...(command.volume !== undefined ? { volume: command.volume } : {}),
+        });
         ex.command = true;
         metrics.totalMs = this.now() - ex.audioEndAt;
         this.log('info', 'exchange_completed', {

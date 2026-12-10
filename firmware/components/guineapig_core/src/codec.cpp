@@ -224,11 +224,13 @@ class Fields {
     return readInteger(key, item, minimum, out);
   }
 
-  bool optionalInteger(const char* key, int64_t minimum, std::optional<int64_t>& out) {
+  bool optionalInteger(const char* key, int64_t minimum, std::optional<int64_t>& out,
+                       int64_t maximum = INT64_MAX) {
     const cJSON* item = member(json_, key);
     if (item == nullptr) return true;
     int64_t value = 0;
     if (!readInteger(key, item, minimum, value)) return false;
+    if (value > maximum) return fail(key, "too large");
     out = value;
     return true;
   }
@@ -412,7 +414,8 @@ bool readTextMessage(Fields& f, std::string& exchangeId, std::string& text) {
 
 bool readPlayLocalSound(Fields& f, PlayLocalSoundMessage& m) {
   return f.id("exchangeId", m.exchangeId) &&
-         f.string("sound", 1, 32, m.sound, Pattern::localSound);
+         f.string("sound", 1, 32, m.sound, Pattern::localSound) &&
+         f.optionalInteger("volume", 0, m.volume, kMaxVolumeLevel);
 }
 
 bool readResponseEnd(Fields& f, ResponseEndMessage& m) {
@@ -584,6 +587,7 @@ void write(Writer& w, const ResponseStartMessage& m) {
 
 void write(Writer& w, const PlayLocalSoundMessage& m) {
   w.str("type", "play_local_sound").str("exchangeId", m.exchangeId).str("sound", m.sound);
+  if (m.volume) w.num("volume", static_cast<double>(*m.volume));
 }
 
 void write(Writer& w, const ResponseEndMessage& m) {

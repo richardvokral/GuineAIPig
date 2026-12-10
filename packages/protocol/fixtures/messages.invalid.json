@@ -83,5 +83,15 @@
     "name": "play_local_sound with uppercase id",
     "direction": "server",
     "raw": "{\"type\":\"play_local_sound\",\"exchangeId\":\"a1\",\"sound\":\"Squeak\"}"
+  },
+  {
+    "name": "play_local_sound with volume out of range",
+    "direction": "server",
+    "raw": "{\"type\":\"play_local_sound\",\"exchangeId\":\"a1\",\"sound\":\"squeak\",\"volume\":11}"
+  },
+  {
+    "name": "play_local_sound with fractional volume",
+    "direction": "server",
+    "raw": "{\"type\":\"play_local_sound\",\"exchangeId\":\"a1\",\"sound\":\"squeak\",\"volume\":7.5}"
   }
 ]

@@ -303,6 +303,7 @@ void ProtocolClient::handleText(std::string_view raw) {
       event.type = ExchangeEvent::Type::local_sound;
       event.exchangeId = sound->exchangeId;
       event.sound = sound->sound;
+      if (sound->volume) event.volume = static_cast<int>(*sound->volume);
       emit(event);
     }
     return;

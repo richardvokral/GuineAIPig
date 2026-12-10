@@ -110,6 +110,13 @@ export const LOCAL_SOUNDS = [
 export type LocalSoundName = (typeof LOCAL_SOUNDS)[number];
 export const DEFAULT_LOCAL_SOUND: LocalSoundName = 'squeak';
 
+/**
+ * Hlasitost zařízení je stupeň 0–10 (0 = ticho). Příkaz „hlasitost 8“ ji posílá v
+ * `play_local_sound.volume`. Na desce je krok 3 dB a stupeň 8 odpovídá 0 dB kodeku.
+ */
+export const MAX_VOLUME_LEVEL = 10;
+export const DEFAULT_VOLUME_LEVEL = 8;
+
 /** Ze kterých zvuků zařízení náhodně vybírá reakci na wake-up slovo bez sítě (PRD 3.3). */
 export const OFFLINE_REACTION_SOUNDS = [
   'squeak',

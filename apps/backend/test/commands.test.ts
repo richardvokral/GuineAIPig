@@ -31,8 +31,29 @@ describe('detectCommand', () => {
     expect(detectCommand(text)?.sound).toBe('purr');
   });
 
+  it.each<[string, number]>([
+    ['Hlasitost osm.', 8],
+    ['Morče, hlasitost 8', 8],
+    ['Hlasitost na 10!', 10],
+    ['Nastav hlasitost na trojku, prosím.', 3],
+    ['Morčátko, dej hlasitost nula', 0],
+    ['hlasitost deset', 10],
+  ])('volume: %s', (text, volume) => {
+    expect(detectCommand(text)).toMatchObject({ sound: 'squeak', volume });
+  });
+
+  it('plain sound commands carry no volume', () => {
+    expect(detectCommand('Pískej!')?.volume).toBeUndefined();
+  });
+
   it.each([
     '',
+    'Hlasitost.',
+    'Hlasitost 11',
+    'Hlasitost 3 nebo 4',
+    'Jaká je hlasitost?',
+    'Hlasitost osm a pískej',
+    'Osm.',
     'Proč pískáš?',
     'Umíš pískat?',
     'Nepískej!',

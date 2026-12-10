@@ -172,6 +172,44 @@ desky a připojení k Wi-Fi zatím ne.
 
 4. Otevřít log (krok 6) a sledovat řádky Wi-Fi a spojení s backendem.
 
+### Ladicí hodnoty ve stejném souboru
+
+Do `nastaveni.csv` jde přidat i ladicí hodnoty, aby se kvůli nim nemusel překládat firmware.
+Všechny jsou nepovinné; chybějící řádek znamená výchozí hodnotu. Hodnota mimo rozsah se
+ignoruje a v logu je varování. Po změně souboru zopakovat krok 3 (zápis přepíše celé nastavení,
+proto v souboru musí zůstat i Wi-Fi a token).
+
+| Klíč | Rozsah | Výchozí | Význam |
+| --- | --- | --- | --- |
+| `volume` | 0–10 | 8 | Hlasitost reproduktoru. 0 = ticho, krok 3 dB, 9 a 10 mohou zkreslovat. |
+| `mic_gain_db` | 0–42 | 36 | Zesílení mikrofonu v dB (kroky po 6). |
+| `speech_thr` | 5–100 | 20 | Práh řeči v tisícinách plného rozsahu. |
+| `wake_cutoff` | 300–995 | 700 | Práh wake-up slova v tisícinách. Nižší = citlivější, víc falešných spuštění. |
+| `silence_ms` | 500–3000 | 1000 | Ticho, které ukončí promluvu. |
+| `follow_up_ms` | 0–10000 | 5000 | Čekání na další otázku, 0 = vypnuto. |
+
+Příklad řádků navíc (citlivější wake-up slovo, tišší reproduktor):
+
+```csv
+volume,data,string,6
+wake_cutoff,data,string,500
+```
+
+Hlasitost jde změnit i hlasem: „Ahoj morče“ a po signálu „hlasitost 6“. Morče ji nastaví,
+uloží do stejného klíče `volume` a kvíkne novou hlasitostí. Pozdější zápis souboru hlasem
+nastavenou hodnotu přepíše (nebo vrátí na výchozí, když v souboru řádek `volume` není).
+
+### Zvukové signály pro hledání závad
+
+| Co je slyšet | Co to znamená |
+| --- | --- |
+| Jedno kvíknutí po zapnutí | Firmware běží, kodek a reproduktor fungují. |
+| Dvě kvíknutí krátce potom | Wi-Fi je připojená (jen poprvé po zapnutí a jen v klidu). |
+| Jen jedno kvíknutí | Wi-Fi se nepřipojila: špatný název nebo heslo, síť 5 GHz, slabý signál. |
+| Ticho | Firmware neběží, nebo je `volume` 0. |
+
+Spojení s backendem signál nemá; pozná se podle řádků v logu a v administraci.
+
 **Pozor na pořadí:** `merged-binary.bin` od adresy 0x0 nastavení smaže. Novou verzi firmwaru
 proto nahrávat buď před nastavením, nebo jen aplikaci, která nastavení zachová:
 
@@ -192,4 +230,6 @@ python -m esptool --chip esp32s3 --port COM5 write-flash 0x10000 guineapig.bin
 | Napájení | 5 V přes USB-C |
 
 Schémata: `Sch_M5_AtomS3R_v0.4.1.pdf` a `Sch_M5_AtomEchoS3R_Audio_v1.0_20250716.pdf`
-(odkazy na stránce desky). GPIO tlačítka reset a zelené LED stránka neuvádí.
+(odkazy na stránce desky). Zelenou LED podle schématu neřídí ESP32, ale pomocný čip PMS150G,
+který obsluhuje tlačítko reset a režim nahrávání; firmware ji rozsvítit nemůže. Řadič RGB LED
+(LP5562) je ve schématu označený jako neosazený.

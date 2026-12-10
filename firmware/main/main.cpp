@@ -10,6 +10,7 @@
 #include <cinttypes>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -58,7 +59,8 @@ struct AppEvent {
     transport,
     captured,
     playback_done,
-    capture_failed
+    capture_failed,
+    wifi_up
   };
   Kind kind = Kind::button;
   TransportEvent transport;
@@ -139,6 +141,40 @@ void handleTransport(const TransportEvent& event, WebSocketTransport& transport,
   }
 }
 
+/**
+ * Ladicí hodnota z NVS (celé číslo zapsané jako text). Bez klíče nebo s hodnotou mimo rozsah
+ * platí výchozí hodnota z Kconfig.
+ */
+int intSetting(SettingsStore& settings, std::string_view key, int fallback, int minimum,
+               int maximum) {
+  const std::optional<std::string> stored = settings.getString(key);
+  if (!stored) return fallback;
+  char* end = nullptr;
+  const long value = std::strtol(stored->c_str(), &end, 10);
+  if (stored->empty() || *end != '\0' || value < minimum || value > maximum) {
+    ESP_LOGW(kTag, "nastavení %.*s=\"%s\" není číslo %d až %d, platí výchozí %d",
+             static_cast<int>(key.size()), key.data(), stored->c_str(), minimum, maximum,
+             fallback);
+    return fallback;
+  }
+  ESP_LOGI(kTag, "nastavení z NVS: %.*s=%ld", static_cast<int>(key.size()), key.data(), value);
+  return static_cast<int>(value);
+}
+
+/** Stavový signál pro hledání závad: `count` základních kvíknutí za sebou. */
+void playStatusSqueaks(AudioPort& audio, SoundBank& sounds, int count) {
+  const std::optional<PcmView> pcm = sounds.sound(LocalSound::squeak);
+  if (!pcm || pcm->samples == 0) return;
+  const std::size_t gap = kAudioSampleRate / 5;  // 200 ms ticha mezi kvíknutími
+  std::vector<int16_t> samples;
+  samples.reserve(static_cast<std::size_t>(count) * (pcm->samples + gap));
+  for (int i = 0; i < count; ++i) {
+    if (i > 0) samples.insert(samples.end(), gap, 0);
+    for (std::size_t s = 0; s < pcm->samples; ++s) samples.push_back(pcm->sample(s));
+  }
+  audio.play(samples.data(), samples.size());
+}
+
 TickType_t waitTicks(const std::optional<int64_t>& deadline) {
   int64_t waitMs = kMaxIdleMs;
   if (deadline) waitMs = std::clamp<int64_t>(*deadline - nowMs(), 0, kMaxIdleMs);
@@ -167,7 +203,11 @@ extern "C" void app_main(void) {
   WifiStation wifi;
   if (auto ssid = settings.getString(settings_key::kWifiSsid)) {
     const std::string password = settings.getString(settings_key::kWifiPassword).value_or("");
-    if (!wifi.start(*ssid, password, {})) ESP_LOGE(kTag, "Wi-Fi nejde spustit");
+    if (!wifi.start(*ssid, password, [](bool connected) {
+          if (connected) post(AppEvent::Kind::wifi_up);
+        })) {
+      ESP_LOGE(kTag, "Wi-Fi nejde spustit");
+    }
   } else {
     ESP_LOGW(kTag, "Wi-Fi není nastavené (NVS \"%s\"); provisioning doplní fáze 4",
              std::string(settings_key::kWifiSsid).c_str());
@@ -214,11 +254,13 @@ extern "C" void app_main(void) {
     WakeWordOptions options;
     options.model = model.data;
     options.modelSize = model.size;
-    options.cutoff = CONFIG_GUINEAPIG_WAKE_WORD_CUTOFF_PERMILLE / 1000.0;
+    const int cutoff = intSetting(settings, settings_key::kWakeCutoff,
+                                  CONFIG_GUINEAPIG_WAKE_WORD_CUTOFF_PERMILLE, 300, 995);
+    options.cutoff = cutoff / 1000.0;
     if (wakeWord.begin(options)) {
       ESP_LOGI(kTag, "wake-up slovo: model %u B, tenzory %u B, prah %d promile",
                static_cast<unsigned>(model.size), static_cast<unsigned>(wakeWord.arenaUsed()),
-               CONFIG_GUINEAPIG_WAKE_WORD_CUTOFF_PERMILLE);
+               cutoff);
       // Běží v úloze mikrofonu; smyčce jde jen událost.
       callbacks.idleAudio = [](const int16_t* samples, std::size_t count, bool resumed) {
         static int64_t lastReportMs = 0;
@@ -253,12 +295,17 @@ extern "C" void app_main(void) {
     }
   }
 #endif
-  const AudioLevels levels = {static_cast<float>(CONFIG_GUINEAPIG_SPEAKER_VOLUME_DB),
-                              static_cast<float>(CONFIG_GUINEAPIG_MIC_GAIN_DB)};
+  AudioLevels levels;
+  levels.volumeLevel = intSetting(settings, settings_key::kVolume, CONFIG_GUINEAPIG_VOLUME_LEVEL,
+                                  0, kMaxVolumeLevel);
+  levels.micGainDb = static_cast<float>(
+      intSetting(settings, settings_key::kMicGainDb, CONFIG_GUINEAPIG_MIC_GAIN_DB, 0, 42));
   I2sAudio audio(board::kAudioPins, levels, std::move(callbacks));
   if (!audio.begin()) ESP_LOGE(kTag, "audio nejde spustit");
   audio.startIdleListening();
   EmbeddedSoundBank sounds;
+  // Hledání závad: jedno kvíknutí = firmware běží a zvuk funguje.
+  playStatusSqueaks(audio, sounds, 1);
 
   // ---------- řadič ----------
   ControllerConfig config;
@@ -266,9 +313,20 @@ extern "C" void app_main(void) {
   config.clientId = clientId();
   config.clientVersion = esp_app_get_description()->version;
   config.getToken = [&settings] { return settings.getString(settings_key::kDeviceToken); };
-  config.followUpMs = CONFIG_GUINEAPIG_FOLLOW_UP_MS;
-  config.silenceMs = CONFIG_GUINEAPIG_SILENCE_MS;
-  config.speechThreshold = CONFIG_GUINEAPIG_SPEECH_THRESHOLD_PERMILLE / 1000.0;
+  config.followUpMs =
+      intSetting(settings, settings_key::kFollowUpMs, CONFIG_GUINEAPIG_FOLLOW_UP_MS, 0, 10000);
+  config.silenceMs =
+      intSetting(settings, settings_key::kSilenceMs, CONFIG_GUINEAPIG_SILENCE_MS, 500, 3000);
+  config.speechThreshold = intSetting(settings, settings_key::kSpeechThreshold,
+                                      CONFIG_GUINEAPIG_SPEECH_THRESHOLD_PERMILLE, 5, 100) /
+                           1000.0;
+  // Hlasový příkaz „hlasitost 8“: nastavit hned a uložit, aby vydržel i po vypnutí.
+  config.setVolume = [&audio, &settings](int level) {
+    const bool applied = audio.setVolumeLevel(level);
+    const bool stored = settings.setString(settings_key::kVolume, std::to_string(level));
+    ESP_LOGI(kTag, "hlasitost %d: %s, %s", level, applied ? "nastavena" : "NEJDE NASTAVIT",
+             stored ? "ulozena" : "NEJDE ULOZIT");
+  };
   DeviceController controller(std::move(config), transport, audio, sounds, &nowMs, &randomUnit,
                               [](std::string_view line) {
                                 ESP_LOGI(kTag, "%.*s", static_cast<int>(line.size()),
@@ -282,6 +340,7 @@ extern "C" void app_main(void) {
   controller.dispatch(DeviceEvent::of(EventType::power_on));
 
   // ---------- smyčka událostí ----------
+  bool wifiAnnounced = false;
   for (;;) {
     AppEvent* raw = nullptr;
     if (xQueueReceive(gQueue, &raw, waitTicks(controller.nextDeadline())) == pdTRUE) {
@@ -305,6 +364,15 @@ extern "C" void app_main(void) {
           break;
         case AppEvent::Kind::capture_failed:
           controller.onCaptureFailed();
+          break;
+        case AppEvent::Kind::wifi_up:
+          // Hledání závad: dvě kvíknutí = Wi-Fi je připojená. Jen jednou po zapnutí a jen
+          // v klidu, aby signál nevstoupil do rozhovoru.
+          if (!wifiAnnounced && controller.state().activity == Activity::idle &&
+              !controller.state().playing) {
+            wifiAnnounced = true;
+            playStatusSqueaks(audio, sounds, 2);
+          }
           break;
       }
     }

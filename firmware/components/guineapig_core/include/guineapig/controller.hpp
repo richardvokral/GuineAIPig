@@ -46,6 +46,11 @@ struct ControllerConfig {
   double speechThreshold = kDefaultSpeechThreshold;
   /** Jak dlouho čekat na řeč po aktivaci (wake-up slovo, tlačítko). */
   int64_t noSpeechMs = kNoSpeechTimeoutMs;
+  /**
+   * Příkaz „hlasitost 8“ (play_local_sound.volume, 0–10): nastavit a uložit hlasitost.
+   * Volá se před přehráním potvrzujícího zvuku.
+   */
+  std::function<void(int level)> setVolume;
 };
 
 using LogFn = std::function<void(std::string_view)>;
@@ -55,6 +60,9 @@ class DeviceController : private ClientListener {
   DeviceController(ControllerConfig config, Transport& transport, AudioPort& audio,
                    SoundBank& sounds, std::function<int64_t()> now,
                    std::function<double()> random, LogFn log = {});
+
+  /** Nastavení řadiče; callbacky jde doplnit i po vytvoření. */
+  ControllerConfig& config() { return config_; }
 
   /** Předá událost automatu a provede vrácené akce. Události z akcí se zařadí do fronty. */
   void dispatch(const DeviceEvent& event);

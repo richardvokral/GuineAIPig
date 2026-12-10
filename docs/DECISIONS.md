@@ -2,6 +2,27 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 10. 12. 2026 — Ladění na desce bez nového firmwaru, příkaz hlasitosti (protokol 1.6.0)
+
+- **Ladicí hodnoty v NVS.** Hlasitost, zesílení mikrofonu, práh řeči, práh wake-up slova,
+  ticho a čekání na další otázku čte firmware při startu z NVS (text s celým číslem), Kconfig
+  dává výchozí hodnoty. Důvod: Richard ladí na desce a nechce kvůli každé hodnotě nový firmware.
+- **Hlasitost je stupeň 0–10** (0 = ticho, 8 = 0 dB kodeku, krok 3 dB) místo decibelů. Důvod:
+  stejné číslo se dá říct hlasem i napsat do souboru.
+- **Příkaz „hlasitost N“** rozpozná backend stejně jako ostatní příkazy (bez LLM) a pošle
+  `play_local_sound` s novým nepovinným polem `volume`. Zařízení hodnotu nastaví a uloží samo.
+  Důvod: backend nemá databázi a nastavení patří zařízení; staré klienty pole ignorují,
+  proto jen vedlejší verze protokolu. Richard to výslovně chtěl (PRD lokální příkazy na čipu
+  nechce; tohle je příkaz přes backend).
+- **Zvukové signály po startu** (jedno kvíknutí = firmware běží, dvě = Wi-Fi) na Richardovo
+  přání, pro hledání závad bez logu.
+- **LED nejde.** Zelenou LED řídí pomocný čip PMS150G (reset a režim nahrávání), ne GPIO
+  ESP32; řadič RGB LED LP5562 je neosazený. Zdroj: schéma `Sch_M5_AtomS3R_v0.4.1.pdf`.
+- **Práh řeči zůstává 20 ‰.** Zvýšení na 40 ‰ Richard odmítl; na desce jde změnit klíčem
+  `speech_thr`.
+- **Model LLM se dál nastavuje jen proměnnou `LLM_MODEL`.** Změna z administrace by
+  potřebovala trvalé úložiště, které projekt nemá; zatím jen návrh.
+
 ## 10. 12. 2026 — Wake-up slovo ve firmwaru (předstih fáze 5)
 
 Richard po prvním povídání s deskou: „můžeme zkusit ten wake-up word“.

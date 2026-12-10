@@ -138,9 +138,17 @@ Adresa backendu se nastavuje v `idf.py menuconfig` → **GuineAIPig** → *Adres
 lokálními zvuky). Na konkrétní desce ji přepíše klíč `backend_url` v NVS. Soubor `sdkconfig`
 je v `.gitignore`; adresy, SSID, hesla ani tokeny do repozitáře nepatří.
 
-Ve stejném menu je hlasitost reproduktoru (`CONFIG_GUINEAPIG_SPEAKER_VOLUME_DB`, −40 až 12 dB,
-výchozí 0) a zesílení mikrofonu (`CONFIG_GUINEAPIG_MIC_GAIN_DB`, 0–42 dB, výchozí 36;
-s 24 dB byla řeč na desce těsně nad prahem).
+Ve stejném menu je hlasitost reproduktoru (`CONFIG_GUINEAPIG_VOLUME_LEVEL`, 0–10, výchozí 8
+= 0 dB v kodeku, krok 3 dB, 0 = ticho) a zesílení mikrofonu (`CONFIG_GUINEAPIG_MIC_GAIN_DB`,
+0–42 dB, výchozí 36; s 24 dB byla řeč na desce těsně nad prahem).
+
+Hodnoty z menu jsou jen výchozí. Na konkrétní desce je přepisují klíče v NVS (`volume`,
+`mic_gain_db`, `speech_thr`, `wake_cutoff`, `silence_ms`, `follow_up_ms`; tabulka
+v [docs/FIRST_FLASH.md](../docs/FIRST_FLASH.md), oddíl 8), takže ladění nevyžaduje nový
+firmware. Klíč `volume` přepisuje i hlasový příkaz „hlasitost 8“ (`play_local_sound.volume`,
+protokol 1.6.0). Čtou se jednou při startu.
+
+Po startu morče jednou kvíkne (firmware a zvuk běží) a po prvním připojení k Wi-Fi dvakrát.
 
 Wake-up slovo: `CONFIG_GUINEAPIG_WAKE_WORD` (výchozí zapnuto) a práh
 `CONFIG_GUINEAPIG_WAKE_WORD_CUTOFF_PERMILLE` (300–995, výchozí 700). V logu se objevuje
@@ -154,8 +162,8 @@ Ve stejném menu je nastavení poslechu (stejné jako v simulátoru):
   poslouchá další otázku; když řeč nezazní, výměnu zruší (`cancel` s `no_speech`) a krátce
   kvíkne. 0 = vypnuto.
 - *Ticho, které ukončí promluvu* (`CONFIG_GUINEAPIG_SILENCE_MS`, 500–3000 ms, výchozí 1000).
-- *Práh řeči* (`CONFIG_GUINEAPIG_SPEECH_THRESHOLD_PERMILLE`, 5–100, výchozí 40 = RMS 0,04;
-  simulátor má 20). Podle měření na desce se zesílením mikrofonu 36 dB: řeč 84–271, ruch až 31.
+- *Práh řeči* (`CONFIG_GUINEAPIG_SPEECH_THRESHOLD_PERMILLE`, 5–100, výchozí 20 = RMS 0,02
+  jako v simulátoru). Podle měření na desce se zesílením mikrofonu 36 dB: řeč 84–271, ruch až 31.
 
 Po aktivaci (tlačítko, wake-up slovo) čeká morče na řeč 5 s; když nikdo nepromluví, skončí
 stejně jako konverzace (`no_speech`, krátké kvíknutí).

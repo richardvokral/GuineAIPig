@@ -45,7 +45,7 @@ export type ExchangeEvent =
   | { type: 'audio_ended'; exchangeId: string; reason: AudioEndReason; durationMs: number }
   | { type: 'transcript'; exchangeId: string; text: string }
   | { type: 'response_start'; exchangeId: string; text: string }
-  | { type: 'local_sound'; exchangeId: string; sound: string }
+  | { type: 'local_sound'; exchangeId: string; sound: string; volume?: number }
   | {
       type: 'ended';
       exchangeId: string;
@@ -411,6 +411,7 @@ export class GuineaPigClient {
             type: 'local_sound',
             exchangeId: message.exchangeId,
             sound: message.sound,
+            ...(message.volume !== undefined ? { volume: message.volume } : {}),
           });
         }
         return;

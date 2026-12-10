@@ -21,6 +21,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@guineaipig/protocol": "1.5.0"
+    "@guineaipig/protocol": "1.6.0"
   }
 }

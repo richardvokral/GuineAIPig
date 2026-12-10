@@ -143,6 +143,32 @@ TEST_CASE("controller: button exchange from power on to the end of the answer") 
         std::vector<std::string>{"hello", "ping", "audio_start", "audio_end"});
 }
 
+TEST_CASE("controller: volume command sets the volume before the confirming sound") {
+  Harness h;
+  std::vector<int> volumes;
+  std::size_t playedWhenSet = 0;
+  h.controller.config().setVolume = [&](int level) {
+    volumes.push_back(level);
+    playedWhenSet = h.audio.played.size();
+  };
+  h.powerOnline();
+  h.controller.dispatch(DeviceEvent::of(EventType::button));
+  h.controller.onPlaybackDone();
+  h.controller.dispatch(DeviceEvent::of(EventType::button));
+  const std::string id = h.transport.last<AudioEndMessage>()->exchangeId;
+  // Zpráva cizí výměny hlasitost nemění.
+  h.controller.client().handleText(
+      R"({"type":"play_local_sound","exchangeId":"other","sound":"squeak","volume":2})");
+  CHECK(volumes.empty());
+  h.controller.client().handleText(R"({"type":"play_local_sound","exchangeId":")" + id +
+                                   R"(","sound":"squeak","volume":8})");
+  CHECK(volumes == std::vector<int>{8});
+  CHECK(h.audio.played.size() == playedWhenSet + 1);
+  CHECK(volumeLevelToDb(8) == 0);
+  CHECK(volumeLevelToDb(10) == 6);
+  CHECK(volumeLevelToDb(1) == -21);
+}
+
 TEST_CASE("controller: command answered with a local sound") {
   Harness h;
   h.powerOnline();

@@ -100,6 +100,12 @@ inline constexpr std::array<LocalSound, 7> kLocalSounds = {
 /** Neznámý název z `play_local_sound` klient nahradí tímto zvukem. */
 inline constexpr LocalSound kDefaultLocalSound = LocalSound::squeak;
 
+/** Hlasitost zařízení je stupeň 0–10 (PROTOCOL.md 4.4): 0 = ticho, krok 3 dB, 8 = 0 dB kodeku. */
+inline constexpr int kMaxVolumeLevel = 10;
+inline constexpr int kDefaultVolumeLevel = 8;
+/** Hlasitost kodeku v dB pro stupeň 1–10; stupeň 0 je ztlumení (volající řeší zvlášť). */
+constexpr int volumeLevelToDb(int level) { return (level - kDefaultVolumeLevel) * 3; }
+
 /** Ze kterých zvuků zařízení náhodně vybírá reakci na wake-up slovo bez sítě (PRD 3.3). */
 inline constexpr std::array<LocalSound, 3> kOfflineReactionSounds = {
     LocalSound::squeak,

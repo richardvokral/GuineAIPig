@@ -330,6 +330,33 @@ describe('exchange', () => {
     expect(history).toEqual([]);
   });
 
+  it('answers a volume command with the new volume and a confirming sound', async () => {
+    await setup(
+      {},
+      {},
+      {
+        stt: { name: 'stt', transcribe: () => Promise.resolve('Morče, hlasitost osm.') },
+        chat: { name: 'chat', reply: () => Promise.reject(new Error('LLM must not be called')) },
+        tts: {
+          name: 'tts',
+          // eslint-disable-next-line require-yield
+          async *synthesize() {
+            throw new Error('TTS must not be called');
+          },
+        },
+      },
+    );
+    const client = await ready({ id: 'volume-client' });
+    client.utterance('v1', 800);
+    expect(await client.next('play_local_sound')).toEqual({
+      type: 'play_local_sound',
+      exchangeId: 'v1',
+      sound: 'squeak',
+      volume: 8,
+    });
+    expect(await client.next('response_end')).toMatchObject({ reason: 'completed' });
+  });
+
   it('rejects a too short utterance', async () => {
     await setup();
     const client = await ready();

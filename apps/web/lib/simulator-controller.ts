@@ -15,6 +15,7 @@ import {
 } from '@guineaipig/client';
 import {
   DEFAULT_LIMITS,
+  MAX_VOLUME_LEVEL,
   type AudioEndReason,
   type AudioTrigger,
   type ClientMessage,
@@ -658,6 +659,11 @@ export class SimulatorController {
         return;
       case 'local_sound':
         this.patchExchange(event.exchangeId, { localSound: event.sound });
+        // Příkaz „hlasitost 8“: nastavit a uložit dřív, než zazní potvrzující zvuk.
+        if (own && event.volume !== undefined) {
+          this.updateSettings({ volume: event.volume / MAX_VOLUME_LEVEL });
+          this.log('sys', `hlasitost ${event.volume} z ${MAX_VOLUME_LEVEL}`);
+        }
         if (own) this.dispatch({ type: 'local_sound', sound: event.sound });
         return;
       case 'ended': {

@@ -48,6 +48,8 @@ struct ExchangeEvent {
   // transcript, response_start (text), local_sound (sound)
   std::string text;
   std::string sound;
+  /** local_sound: nová hlasitost zařízení 0–10, když ji backend poslal. */
+  std::optional<int> volume;
   // ended
   ExchangeEnd end = ExchangeEnd::completed;
   std::optional<Metrics> metrics;

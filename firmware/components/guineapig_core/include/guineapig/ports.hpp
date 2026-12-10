@@ -60,6 +60,19 @@ inline constexpr std::string_view kWifiPassword = "wifi_pass";
 inline constexpr std::string_view kBackendUrl = "backend_url";
 /** Token zařízení pro `hello.token` (tokeny zařízení doplní fáze 4). */
 inline constexpr std::string_view kDeviceToken = "device_token";
+// Ladicí hodnoty: celé číslo zapsané jako text; bez klíče platí výchozí hodnota z Kconfig.
+/** Hlasitost reproduktoru 0–10. Přepisuje ji i hlasový příkaz „hlasitost 8“. */
+inline constexpr std::string_view kVolume = "volume";
+/** Zesílení mikrofonu v dB (0–42, kroky po 6). */
+inline constexpr std::string_view kMicGainDb = "mic_gain_db";
+/** Práh řeči v tisícinách plného rozsahu (5–100). */
+inline constexpr std::string_view kSpeechThreshold = "speech_thr";
+/** Práh wake-up slova v tisícinách (300–995), nižší = citlivější. */
+inline constexpr std::string_view kWakeCutoff = "wake_cutoff";
+/** Ticho, které ukončí promluvu, v ms (500–3000). */
+inline constexpr std::string_view kSilenceMs = "silence_ms";
+/** Čekání na další otázku v ms (0–10000, 0 = vypnuto). */
+inline constexpr std::string_view kFollowUpMs = "follow_up_ms";
 }  // namespace settings_key
 
 }  // namespace guineapig

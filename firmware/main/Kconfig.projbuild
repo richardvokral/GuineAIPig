@@ -18,6 +18,7 @@ menu "GuineAIPig"
             otázku. Když během té doby řeč nezazní, výměna se zruší a morče krátce kvíkne.
             0 = konverzace vypnutá, po odpovědi morče čeká na wake-up slovo nebo tlačítko.
             Stejné nastavení má simulátor („Čekání na další otázku“).
+            Na desce lze přepsat klíčem "follow_up_ms" v NVS.
 
     config GUINEAPIG_SILENCE_MS
         int "Ticho, které ukončí promluvu (ms)"
@@ -25,23 +26,26 @@ menu "GuineAIPig"
         default 1000
         help
             Kolik milisekund ticha po řeči ukončí promluvu (PRD 3.3: zhruba 1 s).
+            Na desce lze přepsat klíčem "silence_ms" v NVS.
 
     config GUINEAPIG_SPEECH_THRESHOLD_PERMILLE
         int "Práh řeči (tisíciny plného rozsahu)"
         range 5 100
-        default 40
+        default 20
         help
             Hlasitost bloku z mikrofonu (RMS v tisícinách plného rozsahu), od které se blok
-            počítá jako řeč. Simulátor má výchozích 20 (0,02). Změřeno na desce se zesílením
-            mikrofonu 36 dB: řeč dává bloky 84-271, ruch v místnosti až 31, proto 40.
+            počítá jako řeč. Stejná výchozí hodnota jako v simulátoru (0,02). Změřeno na desce
+            se zesílením mikrofonu 36 dB: řeč dává bloky 84-271, ruch v místnosti až 31.
+            Na desce lze přepsat klíčem "speech_thr" v NVS.
 
-    config GUINEAPIG_SPEAKER_VOLUME_DB
-        int "Hlasitost reproduktoru (dB)"
-        range -40 12
-        default 0
+    config GUINEAPIG_VOLUME_LEVEL
+        int "Hlasitost reproduktoru (0-10)"
+        range 0 10
+        default 8
         help
-            Hlasitost výstupu kodeku ES8311 v decibelech. 0 = bez zesílení ani zeslabení,
-            kladné hodnoty mohou hlasité zvuky zkreslit. Na desce zatím nevyzkoušeno.
+            Stupeň hlasitosti: 0 = ticho, 8 = 0 dB v kodeku ES8311, krok 3 dB (10 = +6 dB,
+            hlasité zvuky se mohou zkreslit). Na desce lze přepsat klíčem "volume" v NVS;
+            stejný klíč přepisuje hlasový příkaz „hlasitost 8“.
 
     config GUINEAPIG_MIC_GAIN_DB
         int "Zesílení mikrofonu (dB)"
@@ -51,6 +55,7 @@ menu "GuineAIPig"
             Analogové zesílení mikrofonu v kodeku ES8311, kroky po 6 dB.
             Změřeno na desce: s 24 dB dávala řeč z 30 cm bloky jen 30-40 promile plného
             rozsahu (těsně nad prahem řeči), proto výchozích 36 dB. Souvisí s prahem řeči výše.
+            Na desce lze přepsat klíčem "mic_gain_db" v NVS.
 
     config GUINEAPIG_WAKE_WORD
         bool "Wake-up slovo „Ahoj morče“"
@@ -68,6 +73,6 @@ menu "GuineAIPig"
         help
             Průměrná pravděpodobnost v okně, od které se „Ahoj morče“ počítá. Manifest modelu
             doporučuje 970 (syntetické hlasy); Richardovi na PC fungovalo 700. Nižší = citlivější,
-            ale víc falešných spuštění.
+            ale víc falešných spuštění. Na desce lze přepsat klíčem "wake_cutoff" v NVS.
 
 endmenu

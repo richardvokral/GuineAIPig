@@ -131,6 +131,8 @@ struct PlayLocalSoundMessage {
   std::string exchangeId;
   /** Název zvuku; neznámý (novější) název je platná zpráva, klient ho nahradí `squeak`. */
   std::string sound;
+  /** Nová hlasitost zařízení 0–10 (příkaz „hlasitost 8“). */
+  std::optional<int64_t> volume;
 };
 
 struct Metrics {

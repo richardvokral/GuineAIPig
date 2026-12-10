@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AUDIO_FORMAT, PROTOCOL_VERSION } from './constants.js';
+import { AUDIO_FORMAT, MAX_VOLUME_LEVEL, PROTOCOL_VERSION } from './constants.js';
 
 const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 
@@ -134,6 +134,8 @@ export const PlayLocalSoundSchema = z.object({
   type: z.literal('play_local_sound'),
   exchangeId: ExchangeIdSchema,
   sound: LocalSoundSchema,
+  /** Nová hlasitost zařízení 0–10 (příkaz „hlasitost 8“); klient ji nastaví a uloží. */
+  volume: z.number().int().min(0).max(MAX_VOLUME_LEVEL).optional(),
 });
 
 const DurationMs = z.number().int().nonnegative();

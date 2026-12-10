@@ -17,7 +17,10 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "guineapig/constants.hpp"
 #include "guineapig/ports.hpp"
+
+struct audio_codec_if_t;
 
 namespace guineapig {
 
@@ -36,10 +39,10 @@ struct AudioPins {
   gpio_num_t i2cScl;
 };
 
-/** Úrovně kodeku (hodnoty z Kconfig v main). */
+/** Úrovně kodeku (hodnoty z NVS, výchozí z Kconfig v main). */
 struct AudioLevels {
-  /** Hlasitost reproduktoru v dB (0 = bez zesílení ani zeslabení v kodeku). */
-  float speakerDb = 0.0F;
+  /** Hlasitost reproduktoru 0–10 (0 = ticho, 8 = 0 dB v kodeku, krok 3 dB). */
+  int volumeLevel = kDefaultVolumeLevel;
   /** Zesílení mikrofonu v dB, kodek umí kroky po 6 dB od 0 do 42. */
   float micGainDb = 24.0F;
 };
@@ -53,10 +56,13 @@ class Es8311Codec {
    * Hodiny I2S už musí běžet. false = kodek neodpovídá nebo nastavení selhalo.
    */
   bool init(int sampleRate);
+  /** Hlasitost reproduktoru 0–10 za běhu. false = kodek není nastavený nebo zápis selhal. */
+  bool setVolumeLevel(int level);
 
  private:
   AudioPins pins_;
   AudioLevels levels_;
+  const audio_codec_if_t* codec_ = nullptr;
 };
 
 struct AudioCallbacks {
@@ -89,6 +95,9 @@ class I2sAudio final : public AudioPort {
   void stopCapture() override;
   bool play(const int16_t* samples, std::size_t count) override;
   void stopPlayback() override;
+
+  /** Hlasitost reproduktoru 0–10 za běhu (příkaz „hlasitost 8“). */
+  bool setVolumeLevel(int level) { return codec_.setVolumeLevel(level); }
 
   /** Probudí úlohu mikrofonu po begin(), když je nastavený callback idleAudio. */
   void startIdleListening();

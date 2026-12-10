@@ -61,7 +61,7 @@ generuje ho klient a v rámci spojení má být jedinečný.
 | `welcome` | `protocol: 1`, `sessionId`, `mode: "mock" \| "live"`, `serverVersion`, `audio: { format, sampleRate, channels }`, `limits` (oddíl 5) | Spojení přijato. `mode: "mock"` = odpovědi jsou simulované, klient to musí zřetelně zobrazit. |
 | `transcript` | `exchangeId`, `text` | Přepis promluvy. |
 | `response_start` | `exchangeId`, `text` | Začátek hlasové odpovědi; `text` je celé znění. Následují binární rámce s audiem. |
-| `play_local_sound` | `exchangeId`, `sound` | Pokyn přehrát lokální zvuk (oddíl 4.4). Používá se místo TTS u příkazů („pískej“). |
+| `play_local_sound` | `exchangeId`, `sound`, `volume?` | Pokyn přehrát lokální zvuk (oddíl 4.4). Používá se místo TTS u příkazů („pískej“). |
 | `response_end` | `exchangeId`, `reason: "completed" \| "cancelled" \| "error"`, `metrics?` | Konec výměny. Viz invariant níže. |
 | `error` | `code`, `message`, `fatal: boolean`, `exchangeId?` | Chyba. Kódy v oddílu 6. `message` je pro log, ne pro dítě. |
 | `ping` | `id`, `t` | Udržení spojení. |
@@ -143,6 +143,10 @@ Zařízení má ve flash sadu krátkých zvuků. Backend ani klient neposílají
 Pravidla:
 
 1. Neznámý název v `play_local_sound` klient nahradí zvukem `squeak` (dopředná kompatibilita).
+   Nepovinné pole `volume` (od 1.6.0, celé číslo 0–10, 0 = ticho) znamená: nastav si tuto
+   hlasitost, ulož ji a zvuk přehraj už s ní. Posílá ho příkaz „hlasitost osm“ / „hlasitost na
+   8“. Na desce je krok 3 dB a stupeň 8 odpovídá 0 dB kodeku; simulátor bere `volume / 10`.
+   Starší klient pole ignoruje a jen zapíská.
 2. Příkazy rozpoznává **backend z přepisu**, ne zařízení. Příkaz je jen krátká rozkazovací věta
    („Pískej!“, „Morčátko, zapískej, prosím.“). Otázka nebo vyprávění („Proč pískáš?“) příkaz
    není a jde do LLM. U příkazu se nevolá LLM ani TTS.

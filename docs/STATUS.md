@@ -244,9 +244,19 @@ V logu 3 detekce „Ahoj morče“ a jedno „skoro“ (p=0,60) s prahem 0,70; p
 konverzace o několika výměnách, se zesílením 36 dB dává řeč bloky 84–271 ‰. Obnova spojení
 (4006) uprostřed odpovědi proběhla bez přerušení. Počet pokusů, falešná spuštění a doba
 inference nezapsané; děti nezkoušely. Dvakrát šel na backend jen ruch (bloky 23 a 31 ‰)
-a morče zahrálo zvuk chyby (`no_speech`); výchozí práh řeči je proto nově 40 ‰ (nevyzkoušeno).
-Další krok: Richard vyzkouší nový práh řeči a delší provoz (falešná spuštění); potom úklid
-diagnostiky, log od startu, provisioning Wi-Fi (fáze 4) a zkouška s dětmi (fáze 5).
+a morče zahrálo zvuk chyby (`no_speech`). Výchozí práh řeči zůstává 20 ‰ (zvýšení na 40 ‰
+Richard odmítl).
+**Ladění bez nového firmwaru (10. 12. 2026, na desce nevyzkoušeno):** hlasitost (0–10),
+zesílení mikrofonu, práh řeči, práh wake-up slova, ticho a čekání na další otázku se čtou
+z NVS (`docs/FIRST_FLASH.md`, oddíl 8), Kconfig dává jen výchozí hodnoty. Hlasový příkaz
+„hlasitost 8“ (protokol 1.6.0, `play_local_sound.volume`): backend ho pozná bez LLM, zařízení
+hlasitost nastaví a uloží do NVS; simulátor posune svůj posuvník. Po startu jedno kvíknutí,
+po prvním připojení k Wi-Fi dvě. Ověřeno testy (hostové 66/66, JS testy) a překladem firmwaru.
+Zelená LED desky není připojená k ESP32 (řídí ji pomocný čip), firmware ji rozsvítit nemůže.
+Další krok: Richard nahraje firmware, vyzkouší signály, příkaz hlasitosti a nižší
+`wake_cutoff` (falešná spuštění); potom úklid diagnostiky, log od startu, provisioning Wi-Fi
+(fáze 4) a zkouška s dětmi (fáze 5). Otevřené návrhy: rychlejší odpověď (LLM po větách do
+TTS), nové trénování wake-up slova s Richardovými nahrávkami.
 
 ## Historie
 
@@ -276,3 +286,4 @@ diagnostiky, log od startu, provisioning Wi-Fi (fáze 4) a zkouška s dětmi (f�
 | 10. 12. 2026 | Mikrofon: čtení z I2S vrací dva kanály, firmware bere jen mikrofonní. |
 | 10. 12. 2026 | Povídání na desce funguje (Richard). Wake-up slovo ve firmwaru, ověřené jen na PC. |
 | 10. 12. 2026 | Wake-up slovo na desce funguje Richardovým hlasem; práh řeči 40 ‰. |
+| 10. 12. 2026 | Ladicí hodnoty v NVS, příkaz „hlasitost N“ (protokol 1.6.0), kvíknutí po startu a po Wi-Fi; práh řeči zpět 20 ‰. |
