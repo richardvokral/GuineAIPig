@@ -228,8 +228,12 @@ odpovídá). **Mikrofon nefunguje správně:** poslech po tlačítku končí „
 dvakrát rychleji, než odpovídá 16 kHz (prokládané kanály?), nebo špatná úroveň. Firmware proto
 po každém poslechu loguje počet vzorků, skutečnou rychlost, RMS, špičku a 16 surových vzorků
 (`audio: mikrofon: …`).
-Další krok fáze 4: Richard nahraje jen aplikaci (0x10000, nastavení zůstane) a pošle log
-s řádky `mikrofon`; podle nich opravit zachytávání a doladit práh řeči.
+Diagnostika to potvrdila (Richard, log): ~33 000 vzorků za sekundu místo 16 000, sudé vzorky
+mikrofon, liché přehrávaný zvuk (reference kodeku). Firmware teď bere jen mikrofonní kanál
+a zahazuje prvních 150 ms poslechu; **oprava ověřená jen překladem**. Úroveň mikrofonu zatím
+neznámá (v ukázkách desítky až stovky z 32 768).
+Další krok fáze 4: Richard nahraje jen aplikaci (0x10000, nastavení zůstane) a pošle log;
+podle řádků `mikrofon` doladit zesílení mikrofonu a práh řeči.
 
 ## Historie
 
@@ -256,3 +260,4 @@ s řádky `mikrofon`; podle nich opravit zachytávání a doladit práh řeči.
 | 10. 12. 2026 | Kodek ES8311 na desce funguje (Richard); hlasitější lokální zvuky, návod na Wi-Fi přes NVS. |
 | 10. 12. 2026 | Roční token zařízení z administrace webu, protokol 1.5.0. |
 | 10. 12. 2026 | Morče na desce online (Wi-Fi, TLS, token); mikrofon vrací `no_speech`, přidaná diagnostika. |
+| 10. 12. 2026 | Mikrofon: čtení z I2S vrací dva kanály, firmware bere jen mikrofonní. |

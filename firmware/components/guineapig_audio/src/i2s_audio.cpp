@@ -21,6 +21,14 @@ namespace {
 constexpr const char* kTag = "audio";
 /** 20 ms mikrofonu při 16 kHz. */
 constexpr std::size_t kCaptureSamples = 320;
+/**
+ * Změřeno na desce (10. 12. 2026): čtení z I2S vrací dva prokládané kanály, i když je slot
+ * nastavený jako mono. Sudé vzorky jsou mikrofon, liché to, co kodek právě přehrává (reference
+ * pro budoucí AEC). Do protokolu jde jen mikrofon.
+ */
+constexpr std::size_t kCaptureChannels = 2;
+/** Začátek poslechu se zahazuje: stará data ve frontě I2S a doznívající signál poslechu. */
+constexpr std::size_t kCaptureSkipSamples = 2400;  // 150 ms
 /** 64 ms přehrávání v jednom bloku fronty. */
 constexpr std::size_t kPlayChunkSamples = 1024;
 /** Fronta na ~32 s audia (odpověď smí mít nejvýš maxResponseMs = 30 s). */
@@ -206,7 +214,8 @@ void I2sAudio::setAmplifier(bool on) {
 
 void I2sAudio::captureTask(void* arg) {
   auto* self = static_cast<I2sAudio*>(arg);
-  int16_t buffer[kCaptureSamples];
+  int16_t buffer[kCaptureSamples * kCaptureChannels];
+  std::size_t skip = 0;
   int errors = 0;
   // Diagnostika pro ladění na desce: po každém poslechu jeden řádek se skutečnou rychlostí
   // dat a hlasitostí a ukázka surových vzorků (odhalí špatnou frekvenci i prokládané kanály).
@@ -236,6 +245,7 @@ void I2sAudio::captureTask(void* arg) {
       ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
       errors = 0;
       startedUs = esp_timer_get_time();
+      skip = kCaptureSkipSamples;
       total = 0;
       sumSquares = 0;
       peak = 0;
@@ -254,7 +264,12 @@ void I2sAudio::captureTask(void* arg) {
       continue;
     }
     errors = 0;
-    const std::size_t count = bytes / sizeof(int16_t);
+    std::size_t count = bytes / sizeof(int16_t) / kCaptureChannels;
+    for (std::size_t i = 0; i < count; ++i) buffer[i] = buffer[i * kCaptureChannels];
+    if (skip > 0) {
+      skip -= std::min(skip, count);
+      continue;
+    }
     if (count > 0) {
       int64_t blockSquares = 0;
       for (std::size_t i = 0; i < count; ++i) {
@@ -274,8 +289,8 @@ void I2sAudio::captureTask(void* arg) {
       }
       blockPeakRmsPermille = std::max(blockPeakRmsPermille, blockRms);
     }
-    if (self->capturing_.load() && bytes > 0 && self->callbacks_.captured) {
-      self->callbacks_.captured(buffer, bytes / sizeof(int16_t));
+    if (self->capturing_.load() && count > 0 && self->callbacks_.captured) {
+      self->callbacks_.captured(buffer, count);
     }
   }
 }
