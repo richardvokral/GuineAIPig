@@ -187,14 +187,15 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
   USB-Serial/JTAG (COM3). Záloha továrního firmwaru (8 MB) a zápis `merged-binary.bin` prošly.
   Tlačítko G41 funguje: log `idle/offline -> reacting/offline (button)` a po ~330 ms
   `playback_done`, z reproduktoru zní zvuk morčete. Reproduktor hraje bez inicializace ES8311,
-  nejspíš zbylé nastavení z továrního firmwaru; po odpojení napájení nezkoušeno. Log od startu
+  jen díky nastavení zbylému z továrního firmwaru: po odpojení a připojení USB už nehraje
+  (Richard). Zvuk byl dost potichu. Log od startu
   nezachycený (jen útržek `esp_image`). Wi-Fi, backend a mikrofon nezkoušené.
 
 ## Blokováno
 
 | Co | Čím |
 | --- | --- |
-| Zkouška mikrofonu a AEC | Chybí ovladač ES8311 a nastavení Wi-Fi a tokenu zařízení |
+| Zkouška mikrofonu a AEC | Chybí nastavení Wi-Fi a přihlášení zařízení k backendu |
 | České wake-up slovo na zařízení | Hardware; ověření modelu skutečnými hlasy |
 
 ## Další krok
@@ -210,9 +211,12 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
    Bez desky už další fáze nejde posunout dál (kromě živého testu AI a nasazení).
 
 Deska je u Richarda a firmware na ní běží (10. 12. 2026, postup `docs/FIRST_FLASH.md`).
-Další krok fáze 4: zjistit, jestli reproduktor hraje i po odpojení napájení; doplnit
-inicializaci ES8311 (I2C G45/G0), nastavení Wi-Fi a adresy backendu v NVS, přihlášení zařízení
-k backendu (tokeny mají nejvýš 24 h, backend na Vercelu token vyžaduje) a log od startu po USB.
+Inicializace ES8311 je doplněná (`espressif/esp_codec_dev` 1.6.2, hlasitost a zesílení
+mikrofonu v Kconfig), **ověřená jen překladem** (ESP-IDF v6.1.1 v Dockeru, 10. 12. 2026).
+Další krok fáze 4: Richard nahraje nový artefakt z CI a po odpojení a připojení USB vyzkouší,
+jestli tlačítko hraje a jak hlasitě. Potom nastavení Wi-Fi a adresy backendu v NVS, přihlášení
+zařízení k backendu (tokeny mají nejvýš 24 h, backend na Vercelu token vyžaduje; návrh čeká na
+Richardovo schválení) a log od startu po USB.
 
 ## Historie
 
@@ -235,3 +239,4 @@ k backendu (tokeny mají nejvýš 24 h, backend na Vercelu token vyžaduje) a lo
 | 6. 12. 2026 | Wake-up slovo „Ahoj morče“: první model microWakeWord ze syntetických hlasů, měření, test na PC (`wakeword/`). |
 | 10. 12. 2026 | Deska dorazila. Návod na první nahrání z Windows `docs/FIRST_FLASH.md` podle dokumentace M5Stack (neověřený). |
 | 10. 12. 2026 | První nahrání firmwaru do Atomu: start, tlačítko a lokální zvuk fungují (Richard). |
+| 10. 12. 2026 | Inicializace kodeku ES8311 ve firmwaru (jen překlad), hlasitost a zesílení mikrofonu v Kconfig. |

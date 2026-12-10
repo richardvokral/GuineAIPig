@@ -184,7 +184,9 @@ extern "C" void app_main(void) {
     post(std::move(app));
   };
   callbacks.captureFailed = [] { post(AppEvent::Kind::capture_failed); };
-  I2sAudio audio(board::kAudioPins, std::move(callbacks));
+  const AudioLevels levels = {static_cast<float>(CONFIG_GUINEAPIG_SPEAKER_VOLUME_DB),
+                              static_cast<float>(CONFIG_GUINEAPIG_MIC_GAIN_DB)};
+  I2sAudio audio(board::kAudioPins, levels, std::move(callbacks));
   if (!audio.begin()) ESP_LOGE(kTag, "audio nejde spustit");
   EmbeddedSoundBank sounds;
 

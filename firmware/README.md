@@ -19,7 +19,7 @@ s hostovými testy proti sdíleným fixtures a oddělené adaptéry pro audio, s
 | `dependencies.lock`             | Zámek správce komponent: přesné verze a hashe komponent z registru.                                                                                                                                                                                                                                                    |
 | `components/guineapig_core/`    | **Jádro: čisté C++17 bez ESP-IDF.** Konstanty protokolu, kodek všech zpráv z `PROTOCOL.md` (cJSON), port `deviceStep`, `watchdogMs`, `networkEvent` a počátečního stavu, prodleva reconnectu a politika kódů zavření, klient protokolu (port `GuineaPigClient`), řadič zařízení, detektor ticha (port `SilenceDetector`) a čtení WAV. Rozhraní adaptérů v `ports.hpp`. |
 | `components/guineapig_network/` | Adaptér sítě: Wi-Fi stanice a `WebSocketTransport` nad `esp_websocket_client`. **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                                                                                  |
-| `components/guineapig_audio/`   | Adaptér audia: I2S (mikrofon i reproduktor přes ES8311), pin zesilovače. Inicializace kodeku ES8311 přes I2C **chybí** (jen varování v logu). **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                     |
+| `components/guineapig_audio/`   | Adaptér audia: I2S (mikrofon i reproduktor přes ES8311), pin zesilovače, nastavení kodeku ES8311 přes I2C (`espressif/esp_codec_dev`). Přehrávání na desce hrálo; nastavení kodeku a mikrofon **na desce nevyzkoušené**. |
 | `components/guineapig_storage/` | Nastavení v NVS (Wi-Fi, adresa backendu, token). **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                                                                                                                |
 | `main/`                         | `app_main`: zapojení jádra a adaptérů, jedna smyčka událostí, tlačítko, piny desky (`board.hpp`), lokální zvuky z `assets/sounds/` vložené do firmwaru, `Kconfig.projbuild` s adresou backendu a nastavením poslechu.                                                                                                |
 | `host_tests/`                   | Samostatný CMake projekt bez ESP-IDF: testy jádra (doctest) proti `packages/protocol/fixtures`.                                                                                                                                                                                                                        |
@@ -61,6 +61,7 @@ M5Stack Atom VoiceS3R (SKU C126-ECHO) s modulem **ESP32-S3-PICO-1-N8R8**:
 | ESP-IDF (Docker image `espressif/idf`)              | obsah `esp-idf-version.txt` (teď `v6.1.1`)                                  | `esp-idf-version.txt`                              | Apache-2.0 |
 | `espressif/esp-idf-ci-action`                       | `v1.2.0`                                                                    | `.github/workflows/ci.yml`                         | MIT        |
 | `espressif/cjson` (registr komponent)               | `==1.7.19~2` (cJSON 1.7.19)                                                 | `components/guineapig_core/idf_component.yml`      | MIT        |
+| `espressif/esp_codec_dev` (registr komponent)        | `==1.6.2`                                                                   | `components/guineapig_audio/idf_component.yml`     | Apache-2.0 |
 | `espressif/esp_websocket_client` (registr komponent) | `==1.8.0`                                                                   | `components/guineapig_network/idf_component.yml`   | Apache-2.0 |
 | doctest (jen hostové testy)                         | `v2.5.3`                                                                    | `host_tests/CMakeLists.txt` (FetchContent, Git tag) | MIT        |
 | cJSON (jen hostové testy)                           | `v1.7.19`                                                                   | `host_tests/CMakeLists.txt` (FetchContent, Git tag) | MIT        |
@@ -133,6 +134,10 @@ Adresa backendu se nastavuje v `idf.py menuconfig` → **GuineAIPig** → *Adres
 (`CONFIG_GUINEAPIG_BACKEND_URL`, výchozí prázdná = žádné připojení, morče reaguje jen
 lokálními zvuky). Na konkrétní desce ji přepíše klíč `backend_url` v NVS. Soubor `sdkconfig`
 je v `.gitignore`; adresy, SSID, hesla ani tokeny do repozitáře nepatří.
+
+Ve stejném menu je hlasitost reproduktoru (`CONFIG_GUINEAPIG_SPEAKER_VOLUME_DB`, −40 až 12 dB,
+výchozí 0) a zesílení mikrofonu (`CONFIG_GUINEAPIG_MIC_GAIN_DB`, 0–42 dB, výchozí 24); obojí
+na desce nevyzkoušené.
 
 Ve stejném menu je nastavení poslechu (stejné jako v simulátoru):
 
@@ -224,8 +229,8 @@ implementace rozhraní z `ports.hpp`. Testy ověřují logiku jádra, ne hardwar
 **Neověřené, neladěné, vyžaduje desku (fáze 4):**
 
 - Firmware vůbec neběžel na desce: start, PSRAM, oddíly, velikosti zásobníků, paměť.
-- Audio: kodek ES8311 se neinicializuje (chybí I2C ovladač), takže reproduktor ani mikrofon
-  fungovat nebudou. Formát I2S (Philips, 16 bit, mono, výchozí hodiny ESP-IDF), vzorkovací frekvence
+- Audio: nastavení kodeku ES8311 (od 10. 12. 2026) je ověřené jen překladem; výchozí hlasitost
+  0 dB a zesílení mikrofonu 24 dB jsou odhad. Mikrofon nikdo nezkoušel. Formát I2S (Philips, 16 bit, mono, výchozí hodiny ESP-IDF), vzorkovací frekvence
   16 kHz (XiaoZhi na této desce používá 24 kHz), zesílení, časování zesilovače (PA) a odhad
   konce přehrávání (30 ms bez dalších dat) jsou nevyzkoušené předpoklady.
 - Tlačítko G41: předpoklad aktivní v nule s interním pull-upem, krátký stisk = událost

@@ -1,10 +1,10 @@
 // Audio adaptér (ports.hpp: AudioPort) nad I2S v režimu std: mikrofon i reproduktor přes kodek
 // ES8311, zesilovač zapínaný pinem PA.
 //
-// NELADĚNO, VYŽADUJE DESKU (fáze 4): kostra ověřená jen překladem. Inicializace kodeku ES8311
-// přes I2C tu záměrně není (Es8311Codec::init jen hlásí, že chybí), takže na desce zatím
-// nebude slyšet nic. Vzorkovací frekvence, formát slotů, zesílení a časování PA se musí
-// doladit na skutečném hardwaru.
+// Stav (fáze 4): přehrávání přes I2S a zesilovač na desce hrálo, dokud byl kodek nastavený
+// z továrního firmwaru. Inicializace ES8311 přes I2C (Es8311Codec, ovladač z esp_codec_dev)
+// je ověřená jen překladem; mikrofon, hlasitost, zesílení a časování PA NEJSOU NA DESCE
+// VYZKOUŠENÉ.
 #pragma once
 
 #include <atomic>
@@ -36,15 +36,27 @@ struct AudioPins {
   gpio_num_t i2cScl;
 };
 
-/** Kodek ES8311 (I2C). Zatím jen zástupný objekt, viz init(). */
+/** Úrovně kodeku (hodnoty z Kconfig v main). */
+struct AudioLevels {
+  /** Hlasitost reproduktoru v dB (0 = bez zesílení ani zeslabení v kodeku). */
+  float speakerDb = 0.0F;
+  /** Zesílení mikrofonu v dB, kodek umí kroky po 6 dB od 0 do 42. */
+  float micGainDb = 24.0F;
+};
+
+/** Kodek ES8311: řízení přes I2C, ovladač z komponenty espressif/esp_codec_dev. */
 class Es8311Codec {
  public:
-  explicit Es8311Codec(const AudioPins& pins) : pins_(pins) {}
-  /** Neimplementováno (fáze 4): zaloguje varování a vrátí false. */
+  Es8311Codec(const AudioPins& pins, const AudioLevels& levels) : pins_(pins), levels_(levels) {}
+  /**
+   * Založí sběrnici I2C a nastaví kodek (slave, MCLK z ESP, 16 bitů, DAC i ADC).
+   * Hodiny I2S už musí běžet. false = kodek neodpovídá nebo nastavení selhalo.
+   */
   bool init(int sampleRate);
 
  private:
   AudioPins pins_;
+  AudioLevels levels_;
 };
 
 struct AudioCallbacks {
@@ -58,7 +70,7 @@ struct AudioCallbacks {
 
 class I2sAudio final : public AudioPort {
  public:
-  I2sAudio(const AudioPins& pins, AudioCallbacks callbacks);
+  I2sAudio(const AudioPins& pins, const AudioLevels& levels, AudioCallbacks callbacks);
   ~I2sAudio() override;
   I2sAudio(const I2sAudio&) = delete;
   I2sAudio& operator=(const I2sAudio&) = delete;

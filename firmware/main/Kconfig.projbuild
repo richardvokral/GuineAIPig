@@ -36,4 +36,20 @@ menu "GuineAIPig"
             Na desce zatím nevyzkoušeno: hodnotu bude potřeba doladit podle skutečného
             mikrofonu a zesílení kodeku ES8311.
 
+    config GUINEAPIG_SPEAKER_VOLUME_DB
+        int "Hlasitost reproduktoru (dB)"
+        range -40 12
+        default 0
+        help
+            Hlasitost výstupu kodeku ES8311 v decibelech. 0 = bez zesílení ani zeslabení,
+            kladné hodnoty mohou hlasité zvuky zkreslit. Na desce zatím nevyzkoušeno.
+
+    config GUINEAPIG_MIC_GAIN_DB
+        int "Zesílení mikrofonu (dB)"
+        range 0 42
+        default 24
+        help
+            Analogové zesílení mikrofonu v kodeku ES8311, kroky po 6 dB.
+            Na desce zatím nevyzkoušeno; souvisí s prahem řeči výše.
+
 endmenu

@@ -1,0 +1,4 @@
+## Závislosti audio adaptéru z registru komponent ESP-IDF (verze připnuté přesně).
+## esp_codec_dev: ovladač kodeku ES8311 (Apache-2.0).
+dependencies:
+  espressif/esp_codec_dev: '==1.6.2'

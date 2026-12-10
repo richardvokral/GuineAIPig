@@ -2,6 +2,17 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 10. 12. 2026 — Fáze 4: ovladač kodeku ES8311
+
+První zkouška na desce: reproduktor hrál jen do odpojení napájení (nastavení kodeku zbylé
+z továrního firmwaru), potom mlčel.
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Kodek ES8311 nastavuje komponenta `espressif/esp_codec_dev` 1.6.2 (Apache-2.0, ověřeno v souboru `LICENSE` staženého balíku; registr uvádí „Custom“) | Oficiální ovladač Espressif, podporuje ESP-IDF 6 a nový ovladač I2C; stejnou komponentu používá pro tuto desku XiaoZhi. Komponenta `espressif/es8311` ESP-IDF 6 nepodporuje. Vlastní zápis registrů naslepo by byl riskantnější. |
+| Z komponenty se používá jen ovladač kodeku (I2C); tok dat I2S a spínání zesilovače zůstávají v `guineapig_audio` | Nejmenší změna kódu, který na desce už prokazatelně hrál. |
+| Hlasitost a zesílení mikrofonu v Kconfig (`GUINEAPIG_SPEAKER_VOLUME_DB` výchozí 0 dB, `GUINEAPIG_MIC_GAIN_DB` výchozí 24 dB) | Richard hlásil tichý zvuk; hodnoty jsou odhad k doladění na desce. |
+
 ## 6. 12. 2026 — Wake-up slovo „Ahoj morče“: první model (jen syntetická data)
 
 Richard schválil trénink v cloudu s měřením, skript pro test na PC a placené vzorky OpenAI TTS

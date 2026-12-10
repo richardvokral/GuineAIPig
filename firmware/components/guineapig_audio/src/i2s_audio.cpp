@@ -1,10 +1,13 @@
-// NELADĚNO, VYŽADUJE DESKU (fáze 4). Viz i2s_audio.hpp.
+// Stav ověření na desce viz i2s_audio.hpp.
 #include "guineapig/i2s_audio.hpp"
 
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
+#include "driver/i2c_master.h"
+#include "es8311_codec.h"
+#include "esp_codec_dev_defaults.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "guineapig/constants.hpp"
@@ -33,15 +36,65 @@ struct I2sAudio::Chunk {
 };
 
 bool Es8311Codec::init(int sampleRate) {
-  ESP_LOGW(kTag,
-           "ES8311 (I2C SDA %d, SCL %d, %d Hz): inicializace kodeku není implementovaná "
-           "(fáze 4, vyžaduje desku); reproduktor ani mikrofon zatím nefungují",
-           static_cast<int>(pins_.i2cSda), static_cast<int>(pins_.i2cScl), sampleRate);
-  return false;
+  i2c_master_bus_config_t busConfig = {};
+  busConfig.i2c_port = I2C_NUM_0;
+  busConfig.sda_io_num = pins_.i2cSda;
+  busConfig.scl_io_num = pins_.i2cScl;
+  busConfig.clk_source = I2C_CLK_SRC_DEFAULT;
+  busConfig.glitch_ignore_cnt = 7;
+  busConfig.flags.enable_internal_pullup = true;
+  i2c_master_bus_handle_t bus = nullptr;
+  if (i2c_new_master_bus(&busConfig, &bus) != ESP_OK) {
+    ESP_LOGE(kTag, "I2C (SDA %d, SCL %d) nejde založit", static_cast<int>(pins_.i2cSda),
+             static_cast<int>(pins_.i2cScl));
+    return false;
+  }
+  // Adresa 0x18 (7 bitů); esp_codec_dev ji chce posunutou o bit (0x30).
+  if (i2c_master_probe(bus, ES8311_CODEC_DEFAULT_ADDR >> 1, 100) != ESP_OK) {
+    ESP_LOGE(kTag, "ES8311 na I2C neodpovídá; reproduktor ani mikrofon nebudou fungovat");
+    return false;
+  }
+
+  audio_codec_i2c_cfg_t i2cConfig = {};
+  i2cConfig.port = I2C_NUM_0;
+  i2cConfig.addr = ES8311_CODEC_DEFAULT_ADDR;
+  i2cConfig.bus_handle = bus;
+  const audio_codec_ctrl_if_t* control = audio_codec_new_i2c_ctrl(&i2cConfig);
+  if (control == nullptr) {
+    ESP_LOGE(kTag, "řídicí rozhraní kodeku nejde založit");
+    return false;
+  }
+
+  es8311_codec_cfg_t codecConfig = {};
+  codecConfig.ctrl_if = control;
+  codecConfig.codec_mode = ESP_CODEC_DEV_WORK_MODE_BOTH;
+  codecConfig.pa_pin = -1;  // zesilovač spíná I2sAudio jen po dobu přehrávání
+  codecConfig.use_mclk = true;
+  const audio_codec_if_t* codec = es8311_codec_new(&codecConfig);
+  if (codec == nullptr) {
+    ESP_LOGE(kTag, "ES8311 nejde nastavit");
+    return false;
+  }
+
+  esp_codec_dev_sample_info_t format = {};
+  format.bits_per_sample = 16;
+  format.channel = 1;
+  format.sample_rate = static_cast<uint32_t>(sampleRate);
+  int result = codec->set_fs(codec, &format);
+  result |= codec->enable(codec, true);
+  result |= codec->set_vol(codec, levels_.speakerDb);
+  result |= codec->set_mic_gain(codec, levels_.micGainDb);
+  if (result != ESP_CODEC_DEV_OK) {
+    ESP_LOGE(kTag, "nastavení ES8311 selhalo (%d)", result);
+    return false;
+  }
+  ESP_LOGI(kTag, "ES8311 nastaven: %d Hz, hlasitost %d dB, mikrofon %d dB", sampleRate,
+           static_cast<int>(levels_.speakerDb), static_cast<int>(levels_.micGainDb));
+  return true;
 }
 
-I2sAudio::I2sAudio(const AudioPins& pins, AudioCallbacks callbacks)
-    : pins_(pins), callbacks_(std::move(callbacks)), codec_(pins) {}
+I2sAudio::I2sAudio(const AudioPins& pins, const AudioLevels& levels, AudioCallbacks callbacks)
+    : pins_(pins), callbacks_(std::move(callbacks)), codec_(pins, levels) {}
 
 I2sAudio::~I2sAudio() {
   if (captureTask_ != nullptr) vTaskDelete(captureTask_);
