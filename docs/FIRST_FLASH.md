@@ -1,0 +1,134 @@
+# První nahrání firmwaru do desky (Windows)
+
+Návod pro **M5Stack Atom VoiceS3R (SKU C126-ECHO)** a notebook s Windows. Vede od rozbalené
+desky k prvnímu sériovému logu.
+
+> **Postup zatím nikdo na desce nevyzkoušel.** Údaje o desce jsou z oficiální stránky
+> <https://docs.m5stack.com/en/core/Atom_VoiceS3R> (čteno 10. 12. 2026). Co stránka neuvádí,
+> je níže označené jako neověřené.
+
+## Co první test ukáže a co ne
+
+Firmware z CI na desce jen nastartuje a píše log. **Zvuk ani mikrofon fungovat nebudou**
+(chybí ovladač kodeku ES8311) a morče se nepřipojí k Wi-Fi ani k backendu (není nastavení).
+Test ověří nahrání, start, PSRAM a tlačítko.
+
+## 1. Co stáhnout
+
+1. **Firmware:** na GitHubu otevřít **Actions** → poslední zelený běh workflow **CI** na
+   `main` → dole **Artifacts** → `guineapig-firmware-esp32s3`. Je potřeba být přihlášený.
+   ZIP rozbalit, například do `C:\morce\fw`. Artefakty se po 30 dnech mažou; nový vznikne
+   s každým commitem do `main`.
+2. **esptool** (Python 3 už je nainstalovaný kvůli `wakeword/listen.py`):
+
+   ```powershell
+   pip install esptool
+   ```
+
+   Příkazy níže jsou pro esptool v5. Ve v4 se píše `read_flash` a `write_flash`.
+
+3. **Volitelně tovární firmware od M5Stack** (Windows, obnoví původní stav desky bez zálohy):
+   <https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1182/Atom_EchoS3R_Easy_Loader_for_win.exe>
+   („Atom VoiceS3R Factory UAC Firmware Easyloader“, odkaz ze stránky desky).
+
+## 2. Připojení a režim stahování
+
+1. Připojit Atom k notebooku **datovým** kabelem USB-C. Nabíjecí kabel bez datových vodičů
+   je nejčastější důvod, proč se deska neobjeví.
+2. Přepnout desku do režimu stahování. Stránka M5Stack doslova:
+
+   > Press and hold the reset button until the internal green LED lights up, then release it.
+   > The green LED turns off, indicating that the device has entered download mode.
+
+   Tedy: podržet tlačítko **reset** (malé tlačítko na boku, ne velké horní), dokud se uvnitř
+   nerozsvítí zelená LED, a pustit. Jak dlouho držet stránka neuvádí (u příbuzných Atomů S3
+   asi 2 s).
+
+## 3. Zjištění portu
+
+Deska se ve Windows ohlásí jako sériový port (COMx), i když je připojená přes USB.
+
+```powershell
+python -m serial.tools.list_ports -v
+```
+
+Hledaný port je ten, který přibude po připojení Atomu (spustit jednou bez desky a jednou
+s ní). U čipů Espressif s vestavěným USB bývá ve výpisu `VID:PID=303A:1001`.
+
+**Neověřeno:** stránka M5Stack neuvádí, jestli je USB-C zapojené přímo na USB čipu ESP32-S3,
+nebo přes převodník. Nastavení pro PlatformIO na stránce (`ARDUINO_USB_MODE=1`,
+`ARDUINO_USB_CDC_ON_BOOT=1`) odpovídá vestavěnému USB, pro které Windows 10 a 11 ovladač
+nepotřebují. Když port nepřibude ani v režimu stahování s jiným kabelem, ovladače M5Stack
+jsou na <https://docs.m5stack.com/en/download>.
+
+Ve Správci zařízení (Device Manager) je port pod **Ports (COM & LPT)**; sekce se zobrazí, až
+když je nějaký port připojený.
+
+## 4. Záloha továrního firmwaru
+
+Před prvním přepsáním. Trvá několik minut, soubor má 8 MB.
+
+```powershell
+esptool --chip esp32s3 --port COM5 read-flash 0 0x800000 C:\morce\tovarni-zaloha.bin
+```
+
+`COM5` nahradit skutečným portem. Zálohu neukládat do repozitáře. Návrat k továrnímu stavu:
+
+```powershell
+esptool --chip esp32s3 --port COM5 write-flash 0x0 C:\morce\tovarni-zaloha.bin
+```
+
+## 5. Nahrání firmwaru
+
+Ve složce s rozbaleným artefaktem:
+
+```powershell
+cd C:\morce\fw
+esptool --chip esp32s3 --port COM5 write-flash 0x0 merged-binary.bin
+```
+
+Když se esptool nepřipojí (`Failed to connect`), deska není v režimu stahování: zopakovat
+krok 2 a příkaz spustit znovu. Číslo portu se po přepnutí režimu může změnit, případně ho
+znovu zjistit podle kroku 3.
+
+## 6. Sériový log
+
+Po nahrání desku restartovat (krátký stisk reset, nebo odpojit a připojit USB) a otevřít log:
+
+```powershell
+python -m serial.tools.miniterm COM5 115200
+```
+
+Ukončení `Ctrl+]`. Potom několikrát stisknout velké horní tlačítko (G41) a sledovat, jestli
+přibývají řádky.
+
+**Očekávaný výsledek:**
+
+- řádek `morče … (verze 0.1.0)`,
+- varování, že Wi-Fi a adresa backendu nejsou nastavené,
+- varování o chybějící inicializaci kodeku ES8311.
+
+**Chyba:** restart stále dokola (`rst:`, `Guru Meditation`), hláška o PSRAM, nebo žádný
+výstup. Žádný výstup může znamenat i to, že log jde jen na UART a ne na USB; i to je
+užitečná informace.
+
+## 7. Co poslat zpět
+
+Celý log od startu včetně stisků tlačítka (bez hesel, žádná v něm být nemají) a poznámku,
+co z kroků 2–6 fungovalo jinak, než je tu napsané. Podle toho se doplní ovladač ES8311,
+potom Wi-Fi a přihlášení zařízení k backendu (fáze 4) a tento návod se opraví.
+
+## Údaje o desce z dokumentace M5Stack
+
+| Co | Hodnota |
+| --- | --- |
+| Modul | ESP32-S3-PICO-1-N8R8, 8 MB flash, 8 MB Octal PSRAM |
+| Kodek ES8311 | I2C SDA G45, SCL G0; I2S MCLK G11, BCLK G17, WS G3, DOUT G48, DIN G4 |
+| Zesilovač NS4150B | řízení G18 |
+| Tlačítko (uživatelské) | G41 |
+| IR vysílač | G47 |
+| Konektor HY2.0-4P | žlutý G2, bílý G1, 5 V, GND |
+| Napájení | 5 V přes USB-C |
+
+Schémata: `Sch_M5_AtomS3R_v0.4.1.pdf` a `Sch_M5_AtomEchoS3R_Audio_v1.0_20250716.pdf`
+(odkazy na stránce desky). GPIO tlačítka reset a zelené LED stránka neuvádí.

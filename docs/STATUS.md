@@ -1,6 +1,6 @@
 # Stav projektu
 
-**Poslední aktualizace:** 8. 12. 2026  
+**Poslední aktualizace:** 10. 12. 2026  
 **Aktuální fáze:** 3 — Firmware v cloudu **hotová** (CI build a artefakty, firmware neběžel na desce). Fáze 2 hotová v simulátoru. **Fáze 1 hotová:** nasazeno na Vercelu, simulátor se skutečným mikrofonem a skutečnou AI (`AI_MODE=live`) funguje (ověřil Richard). Fáze 4+ potřebují desku. **Wake-up slovo „Ahoj morče“:** první model microWakeWord natrénovaný jen na syntetických hlasech, změřený a připravený k testu na PC; skutečnými hlasy ani na desce neověřený.
 
 ## Hotovo
@@ -189,7 +189,7 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 
 | Co | Čím |
 | --- | --- |
-| Zkouška mikrofonu, reproduktoru a AEC | Hardware není objednaný ani doručený |
+| Zkouška mikrofonu, reproduktoru a AEC | Deska dorazila (10. 12. 2026), firmware na ní ještě neběžel; chybí ovladač ES8311 |
 | České wake-up slovo na zařízení | Hardware; ověření modelu skutečnými hlasy |
 
 ## Další krok
@@ -204,7 +204,9 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
    tlačítko, mikrofon, reproduktor, Wi-Fi a spojení s backendem; provisioning Wi-Fi.
    Bez desky už další fáze nejde posunout dál (kromě živého testu AI a nasazení).
 
-Úkol pro Richarda: objednat M5Stack Atom VoiceS3R (C126-ECHO).
+Úkol pro Richarda: deska M5Stack Atom VoiceS3R dorazila (10. 12. 2026). Podle
+`docs/FIRST_FLASH.md` (neověřený návod pro Windows) nahrát artefakt z CI a poslat sériový log.
+Zatím se nepodařilo najít sériový port desky.
 
 ## Historie
 
@@ -225,3 +227,4 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 | 6. 12. 2026 | Konverzace: další otázka po odpovědi, bez řeči krátké kviknutí; protokol 1.4.0. |
 | 6. 12. 2026 | Richard nasadil backend i web na Vercel s `AI_MODE=live`; fáze 1 ověřená se skutečným mikrofonem. |
 | 6. 12. 2026 | Wake-up slovo „Ahoj morče“: první model microWakeWord ze syntetických hlasů, měření, test na PC (`wakeword/`). |
+| 10. 12. 2026 | Deska dorazila. Návod na první nahrání z Windows `docs/FIRST_FLASH.md` podle dokumentace M5Stack (neověřený). |

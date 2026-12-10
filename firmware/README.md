@@ -160,6 +160,9 @@ stejně jako konverzace (`no_speech`, krátké kvíknutí).
 
 ## Nahrání artefaktu z CI do desky
 
+Podrobný postup krok za krokem pro Windows včetně režimu stahování a zálohy továrního
+firmwaru: [`docs/FIRST_FLASH.md`](../docs/FIRST_FLASH.md).
+
 Potřeba: esptool (`pip install esptool`; příkazy níže jsou pro esptool v5, ve v4 se píše
 `write_flash` místo `write-flash`). Deska připojená přes USB-C.
 
