@@ -47,7 +47,7 @@ generuje ho klient a v rámci spojení má být jedinečný.
 
 | `type` | Pole | Význam |
 | --- | --- | --- |
-| `hello` | `protocol: 1`, `client: { kind: "simulator" \| "device", id, version }`, `token?` | Úvod spojení. `id` 1–64 znaků `[A-Za-z0-9_-]`, `version` 1–32 znaků. `token` viz oddíl 7. |
+| `hello` | `protocol: 1`, `client: { kind: "simulator" \| "device", id, version }`, `token?`, `persona?` | Úvod spojení. `id` 1–64 znaků `[A-Za-z0-9_-]`, `version` 1–32 znaků. `token` viz oddíl 7, `persona` oddíl 4.5. |
 | `audio_start` | `exchangeId`, `trigger: "button" \| "wake_word" \| "ptt" \| "file" \| "follow_up"`, `simulated?: boolean` | Začátek promluvy. Následují binární rámce z mikrofonu. `simulated: true` = událost vyvolaná simulátorem (např. simulované wake-up slovo). `follow_up` = morče po své odpovědi samo poslouchá další otázku (`DEVICE.md`). |
 | `audio_end` | `exchangeId`, `reason: "released" \| "silence" \| "max_length" \| "file_end"` | Konec promluvy. |
 | `cancel` | `exchangeId`, `reason: "button" \| "user" \| "client_error" \| "no_speech"` | Zrušení výměny: zastavit zpracování i přehrávání. Idempotentní. `no_speech` = klient během poslechu nezaslechl řeč (výměna skončí bez přepisu a bez placených volání). |
@@ -60,15 +60,16 @@ generuje ho klient a v rámci spojení má být jedinečný.
 | --- | --- | --- |
 | `welcome` | `protocol: 1`, `sessionId`, `mode: "mock" \| "live"`, `serverVersion`, `audio: { format, sampleRate, channels }`, `limits` (oddíl 5) | Spojení přijato. `mode: "mock"` = odpovědi jsou simulované, klient to musí zřetelně zobrazit. |
 | `transcript` | `exchangeId`, `text` | Přepis promluvy. |
-| `response_start` | `exchangeId`, `text` | Začátek hlasové odpovědi; `text` je celé znění. Následují binární rámce s audiem. |
+| `response_start` | `exchangeId`, `text`, `persona?` | Začátek hlasové odpovědi. `text` je celé znění, nebo při odpovědi po částech (oddíl 4.6) jen její začátek. Následují binární rámce s audiem. `persona` viz oddíl 4.5. |
 | `play_local_sound` | `exchangeId`, `sound`, `volume?` | Pokyn přehrát lokální zvuk (oddíl 4.4). Používá se místo TTS u příkazů („pískej“). |
-| `response_end` | `exchangeId`, `reason: "completed" \| "cancelled" \| "error"`, `metrics?` | Konec výměny. Viz invariant níže. |
+| `response_end` | `exchangeId`, `reason: "completed" \| "cancelled" \| "error"`, `metrics?`, `text?` | Konec výměny. Viz invariant níže. `text` = celé znění odpovědi, když `response_start.text` nesl jen začátek (oddíl 4.6). |
 | `error` | `code`, `message`, `fatal: boolean`, `exchangeId?` | Chyba. Kódy v oddílu 6. `message` je pro log, ne pro dítě. |
 | `ping` | `id`, `t` | Udržení spojení. |
 | `pong` | `id`, `t` | Odpověď na `ping` klienta. |
 
 `metrics` (všechna pole volitelná, celé milisekundy ≥ 0): `sttMs` (trvání STT), `llmMs`
-(trvání LLM), `ttsMs` (od začátku syntézy do prvního audia),
+(trvání LLM; při odpovědi po částech jen do konce první části), `ttsMs` (od začátku syntézy
+do prvního audia),
 `firstAudioMs` (od přijetí `audio_end` do odeslání prvního audio rámce), `totalMs`
 (od `audio_end` do `response_end`), `responseAudioMs` (délka odeslaného audia).
 
@@ -152,6 +153,31 @@ Pravidla:
    není a jde do LLM. U příkazu se nevolá LLM ani TTS.
 3. Bez sítě zařízení po wake-up slovu přehraje náhodný zvuk z `squeak`, `squeak_long`, `purr`
    (stavový automat zařízení, `DEVICE.md`).
+
+### 4.5 Osobnost morčete
+
+Backend má pojmenované osobnosti (prompty pro LLM); protokol přenáší jen jejich identifikátor
+(1–32 znaků `[a-z0-9_]`, od 1.7.0). Osobnost si pamatuje **klient**, backend ji nikam neukládá.
+
+1. Klient posílá uloženou osobnost v `hello.persona`. Bez pole nebo s neznámým identifikátorem
+   platí výchozí osobnost (`default`).
+2. Změnu rozpozná backend z přepisu: krátká věta „já jsem babička“ přepne na osobnost, která
+   má slovo „babička“ mezi spouštěči. Odpověď na tuto větu už tvoří nová osobnost a její
+   `response_start` nese pole `persona`.
+3. Klient si `response_start.persona` uloží (zařízení do NVS, klíč `persona`) a příště ji pošle
+   v `hello`. Starší klient pole ignoruje; osobnost pak platí jen do konce spojení.
+4. Při změně osobnosti backend zahodí krátkodobý kontext konverzace.
+
+### 4.6 Odpověď po částech
+
+Aby první zvuk přišel dřív, backend (výchozí chování od 1.7.0) nečeká na celou odpověď LLM:
+první větu pošle do TTS hned a zbytek dosyntetizuje za ní. Pro klienta se mění jen texty:
+
+1. `response_start.text` je první část odpovědi. Audio obou částí přijde jako jeden souvislý
+   proud binárních rámců.
+2. Když má odpověď další část, `response_end.text` nese celé znění. Bez pole platí text
+   z `response_start`. Při zrušení nebo chybě pole chybí.
+3. Proměnná backendu `REPLY_STREAMING=false` vrátí původní chování (celá odpověď najednou).
 
 ## 5. Limity a timeouty
 

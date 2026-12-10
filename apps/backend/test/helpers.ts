@@ -90,7 +90,7 @@ export class TestClient {
   /** Připojí se a projde hello → welcome. */
   static async ready(
     port: number,
-    options: { id?: string; token?: string; kind?: 'simulator' | 'device' } = {},
+    options: { id?: string; token?: string; kind?: 'simulator' | 'device'; persona?: string } = {},
   ): Promise<TestClient> {
     const client = await TestClient.connect(port);
     client.hello(options);
@@ -113,7 +113,13 @@ export class TestClient {
   }
 
   hello(
-    options: { id?: string; token?: string; kind?: 'simulator' | 'device'; protocol?: number } = {},
+    options: {
+      id?: string;
+      token?: string;
+      kind?: 'simulator' | 'device';
+      protocol?: number;
+      persona?: string;
+    } = {},
   ) {
     this.send({
       type: 'hello',
@@ -124,6 +130,7 @@ export class TestClient {
         version: 'test',
       },
       ...(options.token ? { token: options.token } : {}),
+      ...(options.persona ? { persona: options.persona } : {}),
     });
   }
 
@@ -151,6 +158,15 @@ export class TestClient {
 
   binaryBytes(): number {
     return this.received.reduce((sum, r) => sum + (r.kind === 'binary' ? r.bytes : 0), 0);
+  }
+
+  /** Počká, až podmínka platí (kontrola po každé přijaté zprávě a každých 10 ms). */
+  async waitFor(condition: () => boolean, timeoutMs = 2000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (!condition()) {
+      if (Date.now() > deadline) throw new Error('timeout waiting for a condition');
+      await delay(10);
+    }
   }
 
   /** Počká na další (dosud nevrácenou) zprávu daného typu. */

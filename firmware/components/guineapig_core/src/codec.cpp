@@ -188,11 +188,11 @@ class Fields {
   }
 
   bool optionalString(const char* key, std::size_t minLength, std::size_t maxLength,
-                      std::optional<std::string>& out) {
+                      std::optional<std::string>& out, Pattern pattern = Pattern::any) {
     const cJSON* item = member(json_, key);
     if (item == nullptr) return true;
     std::string value;
-    if (!readString(key, item, minLength, maxLength, value, Pattern::any)) return false;
+    if (!readString(key, item, minLength, maxLength, value, pattern)) return false;
     out = std::move(value);
     return true;
   }
@@ -343,6 +343,11 @@ class Fields {
 
 // ---------- klient → backend ----------
 
+/** Identifikátor osobnosti má stejný tvar jako název lokálního zvuku: 1–32 znaků [a-z0-9_]. */
+bool readPersona(Fields& f, std::optional<std::string>& out) {
+  return f.optionalString("persona", 1, 32, out, Pattern::localSound);
+}
+
 bool readHello(Fields& f, HelloMessage& m) {
   if (!f.integer("protocol", 1, m.protocol)) return false;
   const cJSON* client = f.object("client");
@@ -350,7 +355,7 @@ bool readHello(Fields& f, HelloMessage& m) {
   Fields c = f.nested(client, "client");
   return c.enumeration("kind", m.client.kind) && c.id("id", m.client.id) &&
          c.string("version", 1, 32, m.client.version) &&
-         f.optionalString("token", 1, 2048, m.token);
+         f.optionalString("token", 1, 2048, m.token) && readPersona(f, m.persona);
 }
 
 bool readAudioStart(Fields& f, AudioStartMessage& m) {
@@ -419,7 +424,10 @@ bool readPlayLocalSound(Fields& f, PlayLocalSoundMessage& m) {
 }
 
 bool readResponseEnd(Fields& f, ResponseEndMessage& m) {
-  if (!f.id("exchangeId", m.exchangeId) || !f.enumeration("reason", m.reason)) return false;
+  if (!f.id("exchangeId", m.exchangeId) || !f.enumeration("reason", m.reason) ||
+      !f.optionalString("text", 0, 4000, m.text)) {
+    return false;
+  }
   const cJSON* metrics = nullptr;
   if (!f.optionalObject("metrics", metrics)) return false;
   if (metrics == nullptr) return true;
@@ -529,6 +537,7 @@ void write(Writer& w, const HelloMessage& m) {
       .str("id", m.client.id)
       .str("version", m.client.version);
   if (m.token) w.str("token", *m.token);
+  if (m.persona) w.str("persona", *m.persona);
 }
 
 void write(Writer& w, const AudioStartMessage& m) {
@@ -583,6 +592,7 @@ void write(Writer& w, const TranscriptMessage& m) {
 
 void write(Writer& w, const ResponseStartMessage& m) {
   w.str("type", "response_start").str("exchangeId", m.exchangeId).str("text", m.text);
+  if (m.persona) w.str("persona", *m.persona);
 }
 
 void write(Writer& w, const PlayLocalSoundMessage& m) {
@@ -592,6 +602,7 @@ void write(Writer& w, const PlayLocalSoundMessage& m) {
 
 void write(Writer& w, const ResponseEndMessage& m) {
   w.str("type", "response_end").str("exchangeId", m.exchangeId).str("reason", nameOf(m.reason));
+  if (m.text) w.str("text", *m.text);
   if (!m.metrics) return;
   Writer metrics = w.object("metrics");
   const auto put = [&metrics](const char* key, const std::optional<int64_t>& value) {
@@ -664,7 +675,7 @@ DecodeResult<ServerMessage> decodeServerMessage(std::string_view raw, int64_t ma
         }
         if (type == "response_start") {
           return readAs<V, ResponseStartMessage>(f, error, [](Fields& x, ResponseStartMessage& m) {
-            return readTextMessage(x, m.exchangeId, m.text);
+            return readTextMessage(x, m.exchangeId, m.text) && readPersona(x, m.persona);
           });
         }
         if (type == "play_local_sound") {

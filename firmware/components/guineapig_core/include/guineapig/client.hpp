@@ -48,6 +48,8 @@ struct ExchangeEvent {
   // transcript, response_start (text), local_sound (sound)
   std::string text;
   std::string sound;
+  /** response_start: nová osobnost, když ji backend poslal (uložit a posílat v hello). */
+  std::optional<std::string> persona;
   /** local_sound: nová hlasitost zařízení 0–10, když ji backend poslal. */
   std::optional<int> volume;
   // ended
@@ -79,6 +81,8 @@ struct ClientOptions {
   ClientKind clientKind = ClientKind::device;
   /** Token pro `hello` před každým připojením (nullopt = bez tokenu). */
   std::function<std::optional<std::string>()> getToken;
+  /** Uložená osobnost pro `hello.persona` (nullopt = výchozí). */
+  std::function<std::optional<std::string>()> getPersona;
   /** Čas v ms (monotónní stačí). */
   std::function<int64_t()> now;
   /** Náhodné číslo z [0, 1) pro rozptyl prodlevy reconnectu. */

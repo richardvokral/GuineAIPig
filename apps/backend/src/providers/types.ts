@@ -21,12 +21,22 @@ export interface SpeechToText {
   transcribe(audio: AudioInput, options: CallOptions & { language: string }): Promise<string>;
 }
 
+export interface ChatInput {
+  history: readonly ChatTurn[];
+  userText: string;
+  /** Osobnost morčete (PROTOCOL.md 4.5); bez ní výchozí. */
+  persona?: string | undefined;
+}
+
 export interface ChatModel {
   readonly name: string;
-  reply(
-    input: { history: readonly ChatTurn[]; userText: string },
-    options: CallOptions,
-  ): Promise<string>;
+  /** Celá odpověď, už upravená pro hlas a zkrácená na limit. */
+  reply(input: ChatInput, options: CallOptions): Promise<string>;
+  /**
+   * Odpověď po kouscích tak, jak ji model píše (surový text, bez úprav a bez limitu délky).
+   * Prázdný proud = model nic použitelného nevrátil. Bez této metody relace použije `reply`.
+   */
+  replyStream?(input: ChatInput, options: CallOptions): AsyncIterable<string>;
 }
 
 export interface TextToSpeech {

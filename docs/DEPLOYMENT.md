@@ -31,6 +31,9 @@ Railway zůstává jako alternativa pro backend (oddíl 6).
   přibližně 0,04 $ za 1 000 znaků hlasu a 0,20 $ za hodinu přepisu.
 - **OpenAI** (`gpt-6-luna`): 0,10 $ za 1M vstupních a 0,50 $ za 1M výstupních tokenů, jedna
   odpověď stojí zlomek centu.
+- **Odpověď po částech** (výchozí): první věta odpovědi jde do hlasu hned, zbytek za ní,
+  takže delší odpověď začne hrát dřív. Stojí to o jedno volání TTS víc na odpověď (znaků
+  stejně). `REPLY_STREAMING=false` vrátí původní chování (celá odpověď najednou).
 - **Pojistky v kódu:** `DAILY_EXCHANGE_LIMIT` (výchozí 200 výměn za den),
   `MAX_EXCHANGES_PER_MINUTE` (10 na klienta), délka promluvy 15 s, odpověď nejvýš
   `REPLY_MAX_CHARS` znaků (400). **Pozor:** na Vercelu se limity a statistiky počítají zvlášť

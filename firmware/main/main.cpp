@@ -320,6 +320,13 @@ extern "C" void app_main(void) {
   config.speechThreshold = intSetting(settings, settings_key::kSpeechThreshold,
                                       CONFIG_GUINEAPIG_SPEECH_THRESHOLD_PERMILLE, 5, 100) /
                            1000.0;
+  // Osobnost si pamatuje zařízení: posílá ji v hello a ukládá, když ji backend změní.
+  config.getPersona = [&settings] { return settings.getString(settings_key::kPersona); };
+  config.setPersona = [&settings](std::string_view persona) {
+    const bool stored = settings.setString(settings_key::kPersona, persona);
+    ESP_LOGI(kTag, "osobnost %.*s: %s", static_cast<int>(persona.size()), persona.data(),
+             stored ? "ulozena" : "NEJDE ULOZIT");
+  };
   // Hlasový příkaz „hlasitost 8“: nastavit hned a uložit, aby vydržel i po vypnutí.
   config.setVolume = [&audio, &settings](int level) {
     const bool applied = audio.setVolumeLevel(level);

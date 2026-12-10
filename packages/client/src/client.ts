@@ -44,13 +44,15 @@ export type ExchangeEvent =
   | { type: 'started'; exchangeId: string; trigger: AudioTrigger; simulated: boolean }
   | { type: 'audio_ended'; exchangeId: string; reason: AudioEndReason; durationMs: number }
   | { type: 'transcript'; exchangeId: string; text: string }
-  | { type: 'response_start'; exchangeId: string; text: string }
+  | { type: 'response_start'; exchangeId: string; text: string; persona?: string }
   | { type: 'local_sound'; exchangeId: string; sound: string; volume?: number }
   | {
       type: 'ended';
       exchangeId: string;
       reason: ResponseEndReason | 'connection_lost';
       metrics?: Metrics;
+      /** Celý text odpovědi, když `response_start` nesl jen její začátek. */
+      text?: string;
       /** Čas od konce promluvy do prvního přijatého audia, měřený u klienta. */
       clientFirstAudioMs?: number;
     }
@@ -87,6 +89,8 @@ export interface GuineaPigClientOptions {
   clientKind?: ClientKind;
   /** Vrací čerstvý token před každým připojením (undefined = bez tokenu). */
   getToken?: () => Promise<string | undefined>;
+  /** Osobnost uložená v klientovi pro `hello.persona` (undefined = výchozí). */
+  getPersona?: () => string | undefined;
   createWebSocket?: (url: string) => WebSocketLike;
   pongTimeoutMs?: number;
   random?: () => number;
@@ -251,6 +255,7 @@ export class GuineaPigClient {
     this.ws = ws;
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => {
+      const persona = this.options.getPersona?.();
       this.send({
         type: 'hello',
         protocol: PROTOCOL_VERSION,
@@ -260,6 +265,7 @@ export class GuineaPigClient {
           version: this.options.clientVersion,
         },
         ...(token ? { token } : {}),
+        ...(persona ? { persona } : {}),
       });
     };
     ws.onmessage = (event: MessageEvent) => this.handleMessage(event.data as unknown);
@@ -400,6 +406,7 @@ export class GuineaPigClient {
             type: 'response_start',
             exchangeId: message.exchangeId,
             text: message.text,
+            ...(message.persona !== undefined ? { persona: message.persona } : {}),
           });
         } else {
           this.receivingAudioFor = undefined;
@@ -426,6 +433,7 @@ export class GuineaPigClient {
             exchangeId: message.exchangeId,
             reason: message.reason,
             ...(message.metrics ? { metrics: message.metrics } : {}),
+            ...(message.text !== undefined ? { text: message.text } : {}),
             ...(clientFirstAudioMs !== undefined ? { clientFirstAudioMs } : {}),
           });
         }

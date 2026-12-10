@@ -51,6 +51,10 @@ struct ControllerConfig {
    * Volá se před přehráním potvrzujícího zvuku.
    */
   std::function<void(int level)> setVolume;
+  /** Osobnost uložená v zařízení pro `hello.persona` (PROTOCOL.md 4.5). */
+  std::function<std::optional<std::string>()> getPersona;
+  /** „Já jsem babička“ (response_start.persona): uložit novou osobnost. */
+  std::function<void(std::string_view persona)> setPersona;
 };
 
 using LogFn = std::function<void(std::string_view)>;

@@ -5,7 +5,11 @@
     "message": {
       "type": "hello",
       "protocol": 1,
-      "client": { "kind": "simulator", "id": "sim-4f2a", "version": "0.1.0" },
+      "client": {
+        "kind": "simulator",
+        "id": "sim-4f2a",
+        "version": "0.1.0"
+      },
       "token": "gp1.e30.AAAA"
     }
   },
@@ -15,7 +19,11 @@
     "message": {
       "type": "hello",
       "protocol": 1,
-      "client": { "kind": "device", "id": "atom_01", "version": "fw-0.0.1" }
+      "client": {
+        "kind": "device",
+        "id": "atom_01",
+        "version": "fw-0.0.1"
+      }
     }
   },
   {
@@ -24,14 +32,22 @@
     "message": {
       "type": "hello",
       "protocol": 1,
-      "client": { "kind": "device", "id": "atom_01", "version": "fw-0.0.1" },
+      "client": {
+        "kind": "device",
+        "id": "atom_01",
+        "version": "fw-0.0.1"
+      },
       "future": true
     }
   },
   {
     "name": "audio_start from button",
     "direction": "client",
-    "message": { "type": "audio_start", "exchangeId": "a1", "trigger": "button" }
+    "message": {
+      "type": "audio_start",
+      "exchangeId": "a1",
+      "trigger": "button"
+    }
   },
   {
     "name": "audio_start from simulated wake word",
@@ -46,37 +62,65 @@
   {
     "name": "audio_start of a follow-up question",
     "direction": "client",
-    "message": { "type": "audio_start", "exchangeId": "ex_0003", "trigger": "follow_up" }
+    "message": {
+      "type": "audio_start",
+      "exchangeId": "ex_0003",
+      "trigger": "follow_up"
+    }
   },
   {
     "name": "audio_end released",
     "direction": "client",
-    "message": { "type": "audio_end", "exchangeId": "a1", "reason": "released" }
+    "message": {
+      "type": "audio_end",
+      "exchangeId": "a1",
+      "reason": "released"
+    }
   },
   {
     "name": "audio_end max_length",
     "direction": "client",
-    "message": { "type": "audio_end", "exchangeId": "a1", "reason": "max_length" }
+    "message": {
+      "type": "audio_end",
+      "exchangeId": "a1",
+      "reason": "max_length"
+    }
   },
   {
     "name": "cancel by button",
     "direction": "client",
-    "message": { "type": "cancel", "exchangeId": "a1", "reason": "button" }
+    "message": {
+      "type": "cancel",
+      "exchangeId": "a1",
+      "reason": "button"
+    }
   },
   {
     "name": "cancel because no speech was heard",
     "direction": "client",
-    "message": { "type": "cancel", "exchangeId": "ex_0003", "reason": "no_speech" }
+    "message": {
+      "type": "cancel",
+      "exchangeId": "ex_0003",
+      "reason": "no_speech"
+    }
   },
   {
     "name": "client ping",
     "direction": "client",
-    "message": { "type": "ping", "id": 7, "t": 1765020000000 }
+    "message": {
+      "type": "ping",
+      "id": 7,
+      "t": 1765020000000
+    }
   },
   {
     "name": "client pong",
     "direction": "client",
-    "message": { "type": "pong", "id": 3, "t": 120034.5 }
+    "message": {
+      "type": "pong",
+      "id": 3,
+      "t": 120034.5
+    }
   },
   {
     "name": "welcome in mock mode",
@@ -87,7 +131,11 @@
       "sessionId": "s_8c1d",
       "mode": "mock",
       "serverVersion": "0.1.0",
-      "audio": { "format": "pcm_s16le", "sampleRate": 16000, "channels": 1 },
+      "audio": {
+        "format": "pcm_s16le",
+        "sampleRate": 16000,
+        "channels": 1
+      },
       "limits": {
         "helloTimeoutMs": 5000,
         "maxUtteranceMs": 15000,
@@ -106,12 +154,20 @@
   {
     "name": "transcript in Czech",
     "direction": "server",
-    "message": { "type": "transcript", "exchangeId": "a1", "text": "Ahoj morčátko, jak se máš?" }
+    "message": {
+      "type": "transcript",
+      "exchangeId": "a1",
+      "text": "Ahoj morčátko, jak se máš?"
+    }
   },
   {
     "name": "empty transcript",
     "direction": "server",
-    "message": { "type": "transcript", "exchangeId": "a1", "text": "" }
+    "message": {
+      "type": "transcript",
+      "exchangeId": "a1",
+      "text": ""
+    }
   },
   {
     "name": "response_start",
@@ -125,12 +181,21 @@
   {
     "name": "play_local_sound",
     "direction": "server",
-    "message": { "type": "play_local_sound", "exchangeId": "a1", "sound": "squeak" }
+    "message": {
+      "type": "play_local_sound",
+      "exchangeId": "a1",
+      "sound": "squeak"
+    }
   },
   {
     "name": "play_local_sound with volume",
     "direction": "server",
-    "message": { "type": "play_local_sound", "exchangeId": "a1", "sound": "squeak", "volume": 8 }
+    "message": {
+      "type": "play_local_sound",
+      "exchangeId": "a1",
+      "sound": "squeak",
+      "volume": 8
+    }
   },
   {
     "name": "response_end completed with metrics",
@@ -152,7 +217,11 @@
   {
     "name": "response_end cancelled without metrics",
     "direction": "server",
-    "message": { "type": "response_end", "exchangeId": "a1", "reason": "cancelled" }
+    "message": {
+      "type": "response_end",
+      "exchangeId": "a1",
+      "reason": "cancelled"
+    }
   },
   {
     "name": "non-fatal error for exchange",
@@ -178,6 +247,44 @@
   {
     "name": "server ping",
     "direction": "server",
-    "message": { "type": "ping", "id": 0, "t": 0 }
+    "message": {
+      "type": "ping",
+      "id": 0,
+      "t": 0
+    }
+  },
+  {
+    "name": "hello with persona",
+    "direction": "client",
+    "message": {
+      "type": "hello",
+      "protocol": 1,
+      "client": {
+        "kind": "device",
+        "id": "atom_01",
+        "version": "fw-0.0.1"
+      },
+      "persona": "babicka"
+    }
+  },
+  {
+    "name": "response_start with persona",
+    "direction": "server",
+    "message": {
+      "type": "response_start",
+      "exchangeId": "a1",
+      "text": "Kvík, babičko!",
+      "persona": "babicka"
+    }
+  },
+  {
+    "name": "response_end with full text",
+    "direction": "server",
+    "message": {
+      "type": "response_end",
+      "exchangeId": "a1",
+      "reason": "completed",
+      "text": "Kvík, babičko! Jak se dnes máš?"
+    }
   }
 ]

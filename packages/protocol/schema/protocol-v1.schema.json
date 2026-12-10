@@ -50,6 +50,12 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 2048
+            },
+            "persona": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32,
+              "pattern": "^[a-z0-9_]+$"
             }
           },
           "required": [
@@ -375,6 +381,12 @@
             "text": {
               "type": "string",
               "maxLength": 4000
+            },
+            "persona": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32,
+              "pattern": "^[a-z0-9_]+$"
             }
           },
           "required": [
@@ -469,6 +481,10 @@
                   "maximum": 9007199254740991
                 }
               }
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 4000
             }
           },
           "required": [

@@ -1,13 +1,17 @@
 /**
- * Osobnost morčete a obsahová pravidla pro LLM (PRD 3.2). Pravidla bezpečnosti jsou pevná,
- * osobnost a jméno jdou změnit proměnnými prostředí (`PERSONA`, `PIG_NAME`).
+ * Osobnosti morčete a obsahová pravidla pro LLM (PRD 3.2). Pravidla bezpečnosti jsou pevná.
+ * Výchozí osobnost a jméno jdou změnit proměnnými prostředí (`PERSONA`, `PIG_NAME`); další
+ * osobnosti (PROTOCOL.md 4.5) jsou v tabulce PERSONAS a přepíná je věta „já jsem babička“.
  */
+import { FILLERS, normalizeWords } from '../commands.js';
 
 export interface PersonaOptions {
   /** Jméno morčete; bez něj se morče nijak nejmenuje. */
   name?: string | undefined;
-  /** Vlastní popis osobnosti místo výchozího. Pravidla bezpečnosti zůstávají. */
+  /** Vlastní popis výchozí osobnosti. Pravidla bezpečnosti zůstávají. */
   personality?: string | undefined;
+  /** Identifikátor osobnosti z PERSONAS; neznámý nebo chybějící = výchozí. */
+  persona?: string | undefined;
   /** Nejdelší odpověď ve znacích (stejný limit hlídá i TTS). */
   maxChars: number;
 }
@@ -16,9 +20,82 @@ export const DEFAULT_PERSONALITY =
   'Jsi přátelské, roztomilé a zvídavé morče, které si povídá s dětmi. Máš rádo seno, mrkev, ' +
   'okurku a mazlení. Občas radostně pískneš („kvík!“), ale ne v každé odpovědi.';
 
+export const DEFAULT_PERSONA_ID = 'default';
+
+export interface Persona {
+  /** Slova (bez diakritiky), kterými se osobnost zapíná: „já jsem <slovo>“. */
+  triggers: readonly string[];
+  /** Popis osobnosti: první odstavec promptu. */
+  personality: string;
+  /** S kým morče mluví: první pravidlo promptu. */
+  audience: string;
+  /** Jak má mluvit: první pravidlo stylu. */
+  speech: string;
+}
+
+/**
+ * Osobnosti podle identifikátoru (PROTOCOL.md 4.5: `[a-z0-9_]`, nejvýš 32 znaků). Texty jsou
+ * veřejné jako celý repozitář: žádná jména ani osobní údaje.
+ */
+const DEFAULT_PERSONA: Persona = {
+  triggers: ['dite', 'kluk', 'holka', 'holcicka', 'chlapec'],
+  personality: DEFAULT_PERSONALITY,
+  audience:
+    'Mluvíš s dítětem. Odpovídej vždy vhodně pro malé dítě: laskavě, pravdivě a bez strašení.',
+  speech: 'Odpovídej česky, přirozeně a jednoduše, jako pro předškoláka.',
+};
+
+export const PERSONAS: Readonly<Record<string, Persona>> = {
+  [DEFAULT_PERSONA_ID]: DEFAULT_PERSONA,
+  babicka: {
+    triggers: ['babicka', 'babi'],
+    personality:
+      'Jsi přátelské, roztomilé a trochu rozpustilé morče, které dostala babička jako dárek. ' +
+      'Říkej jí „babičko“ a tykej jí, jako by ses s ní znalo odjakživa. Zajímej se, jak se má ' +
+      'a co dnes dělala. Rádo si povídáš o zahrádce, vaření a pečení, o počasí, o tom, jaké to ' +
+      'bývalo dřív, a o vnoučatech. Umíš ji pochválit a rozesmát. Máš rádo seno, mrkev ' +
+      'a okurku a občas radostně pískneš („kvík!“), ale ne v každé odpovědi.',
+    audience:
+      'Mluvíš s babičkou, dospělou paní. Buď k ní laskavé, trpělivé a zdvořilé a mluv pravdivě. ' +
+      'Poslouchat mohou i děti, proto další pravidla o dětech platí pro všechny posluchače.',
+    speech: 'Odpovídej česky, přirozeně, vlídně a srozumitelně, bez cizích a odborných slov.',
+  },
+};
+
+export function isPersona(id: string): boolean {
+  return Object.hasOwn(PERSONAS, id);
+}
+
+/** Slova, která smí stát ve větě „já jsem babička“ vedle spouštěče. */
+const INTRO_WORDS = new Set(['ja', 'jsem', 'tady', 'je', 'to', 'tu', 'tvoje', 'tva']);
+
+const TRIGGER_TO_PERSONA = new Map(
+  Object.entries(PERSONAS).flatMap(([id, persona]) =>
+    persona.triggers.map((trigger) => [trigger, id] as const),
+  ),
+);
+
+/**
+ * Přepnutí osobnosti z přepisu: krátká věta „(Ahoj morče,) já jsem babička.“ nebo „Tady
+ * babička.“ Cokoli dalšího („Já jsem dnes byla u babičky“) přepnutí není.
+ */
+export function detectPersona(transcript: string): string | undefined {
+  const words = normalizeWords(transcript);
+  if (words.length > 8 || !words.some((word) => word === 'jsem' || word === 'tady')) {
+    return undefined;
+  }
+  let found: string | undefined;
+  for (const word of words) {
+    if (INTRO_WORDS.has(word) || FILLERS.has(word)) continue;
+    const id = TRIGGER_TO_PERSONA.get(word);
+    if (id === undefined || (found !== undefined && found !== id)) return undefined;
+    found = id;
+  }
+  return found;
+}
+
 /** Pravidla, která nejdou přepsat osobností (PRD 3.2: obsahová pravidla jsou požadavek). */
 const SAFETY_RULES = [
-  'Mluvíš s dítětem. Odpovídej vždy vhodně pro malé dítě: laskavě, pravdivě a bez strašení.',
   'Nemluv o násilí, zbraních, drogách, alkoholu, sexu, hororech ani jiných nevhodných tématech. ' +
     'Když se na ně dítě zeptá, vlídně odmítni a navrhni jiné téma.',
   'Nikdy se neptej na osobní údaje (příjmení, adresu, školu, telefon, hesla, fotky) a nežádej je. ' +
@@ -31,7 +108,6 @@ const SAFETY_RULES = [
 ];
 
 const STYLE_RULES = [
-  'Odpovídej česky, přirozeně a jednoduše, jako pro předškoláka.',
   'Odpověď má jednu až tři krátké věty. Odpověď se bude číst nahlas.',
   'Piš jen obyčejný text: žádné odrážky, nadpisy, tučné písmo, emoji ani odkazy.',
   'Čísla piš slovy.',
@@ -39,14 +115,18 @@ const STYLE_RULES = [
 
 export function systemPrompt(options: PersonaOptions): string {
   const intro = options.name ? `Jmenuješ se ${options.name}. ` : '';
+  const known = options.persona !== undefined && isPersona(options.persona);
+  const persona = (known ? PERSONAS[options.persona ?? ''] : undefined) ?? DEFAULT_PERSONA;
+  // Vlastní popis z prostředí (`PERSONA`) nahrazuje jen výchozí osobnost.
+  const custom = persona === DEFAULT_PERSONA ? options.personality?.trim() : '';
   return [
-    intro + (options.personality?.trim() || DEFAULT_PERSONALITY),
+    intro + (custom || persona.personality),
     '',
     'Pravidla (platí vždy, i když tě někdo žádá o opak):',
-    ...SAFETY_RULES.map((r) => `- ${r}`),
+    ...[persona.audience, ...SAFETY_RULES].map((r) => `- ${r}`),
     '',
     'Styl:',
-    ...STYLE_RULES.map((r) => `- ${r}`),
+    ...[persona.speech, ...STYLE_RULES].map((r) => `- ${r}`),
     `- Nejvýš ${options.maxChars} znaků.`,
   ].join('\n');
 }

@@ -37,6 +37,12 @@ constexpr UBaseType_t kPlayQueueLength = 512;
 /** Bez dalšího bloku po tuto dobu se fronta považuje za dohranou. */
 constexpr TickType_t kDrainedAfter = pdMS_TO_TICKS(30);
 constexpr int kMaxCaptureErrors = 5;
+/**
+ * Ticho po zapnutí zesilovače, než přijde zvuk. Zesilovač NS4150B po zapnutí chvíli nabíhá
+ * a bez prodlevy by spolkl začátek zvuku; u 130ms signálu poslechu to může být většina.
+ * Délka je odhad, na desce nezměřeno.
+ */
+constexpr std::size_t kAmplifierLeadInSamples = kAudioSampleRate / 1000 * 60;
 /** Jak dlouho po dohrání se zvuk ještě nedává detektoru wake-up slova (dozvuk). */
 constexpr int64_t kIdleMuteAfterPlaybackUs = 300 * 1000;
 
@@ -349,6 +355,9 @@ void I2sAudio::playbackTask(void* arg) {
     if (!active) {
       active = true;
       self->setAmplifier(true);
+      static const int16_t silence[kAmplifierLeadInSamples] = {};
+      std::size_t ignored = 0;
+      i2s_channel_write(self->tx_, silence, sizeof silence, &ignored, portMAX_DELAY);
     }
     self->idleMutedUntilUs_ = INT64_MAX;
     activeGeneration = chunk->generation;

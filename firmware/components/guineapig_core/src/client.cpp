@@ -111,6 +111,10 @@ void ProtocolClient::handleOpen() {
   hello.client.id = options_.clientId;
   hello.client.version = options_.clientVersion;
   if (pendingToken_ && !pendingToken_->empty()) hello.token = pendingToken_;
+  if (options_.getPersona) {
+    std::optional<std::string> persona = options_.getPersona();
+    if (persona && !persona->empty()) hello.persona = std::move(persona);
+  }
   send(hello);
 }
 
@@ -291,6 +295,7 @@ void ProtocolClient::handleText(std::string_view raw) {
       event.type = ExchangeEvent::Type::response_start;
       event.exchangeId = start->exchangeId;
       event.text = start->text;
+      event.persona = start->persona;
       emit(event);
     } else {
       receivingAudioFor_.reset();

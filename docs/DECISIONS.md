@@ -2,6 +2,25 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 10. 12. 2026 — Odpověď po částech a osobnosti morčete (protokol 1.7.0)
+
+- **Odpověď po částech je výchozí.** Backend čte odpověď LLM průběžně (Responses API,
+  `stream: true`), první větu (aspoň 24 znaků) pošle do TTS hned, zbytek jedním dalším voláním
+  TTS, které začíná už během odesílání první části. Důvod: Richard chce kratší čekání na první
+  zvuk. Nejvýš dvě volání TTS na odpověď, aby věty zněly souvisle. `REPLY_STREAMING=false`
+  vrací původní průběh (Richardův požadavek). `response_start.text` nese první část,
+  `response_end.text` celé znění; zařízení texty nepoužívá.
+- **Osobnosti jsou tabulka promptů na backendu**, protokol přenáší jen identifikátor. Přepíná
+  je krátká věta „já jsem babička“ (rozpozná backend z přepisu, odpoví už nová osobnost).
+  **Osobnost si pamatuje klient** (NVS `persona`, v simulátoru localStorage) a posílá ji
+  v `hello`. Důvod: backend nemá databázi; morče jako dárek jde přednastavit i souborem.
+- **Pravidla bezpečnosti platí pro všechny osobnosti.** Osobnost mění jen popis, oslovení
+  a styl řeči; u babičky zůstávají pravidla pro děti, protože poslouchat mohou i děti.
+- **Texty osobností jsou ve veřejném repozitáři**, proto bez jmen a osobních údajů.
+- **Signál po wake-up slovu se nepřidává**, už existuje (`listening`, 130 ms). Firmware nově
+  po zapnutí zesilovače hraje 60 ms ticha, aby náběh zesilovače signál nespolkl (odhad,
+  na desce nezměřeno).
+
 ## 10. 12. 2026 — Ladění na desce bez nového firmwaru, příkaz hlasitosti (protokol 1.6.0)
 
 - **Ladicí hodnoty v NVS.** Hlasitost, zesílení mikrofonu, práh řeči, práh wake-up slova,

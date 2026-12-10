@@ -60,6 +60,8 @@ inline constexpr std::string_view kWifiPassword = "wifi_pass";
 inline constexpr std::string_view kBackendUrl = "backend_url";
 /** Token zařízení pro `hello.token` (tokeny zařízení doplní fáze 4). */
 inline constexpr std::string_view kDeviceToken = "device_token";
+/** Osobnost morčete (PROTOCOL.md 4.5), např. "babicka". Přepisuje ji věta „já jsem babička“. */
+inline constexpr std::string_view kPersona = "persona";
 // Ladicí hodnoty: celé číslo zapsané jako text; bez klíče platí výchozí hodnota z Kconfig.
 /** Hlasitost reproduktoru 0–10. Přepisuje ji i hlasový příkaz „hlasitost 8“. */
 inline constexpr std::string_view kVolume = "volume";

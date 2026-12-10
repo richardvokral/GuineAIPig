@@ -40,6 +40,7 @@ ClientOptions clientOptions(const ControllerConfig& config, std::function<int64_
   options.clientVersion = config.clientVersion;
   options.clientKind = ClientKind::device;
   options.getToken = config.getToken;
+  options.getPersona = config.getPersona;
   options.now = std::move(now);
   options.random = std::move(random);
   return options;
@@ -239,6 +240,10 @@ void DeviceController::onExchange(const ExchangeEvent& event) {
       if (own && event.endReason == AudioEndReason::max_length) {
         dispatch(DeviceEvent::of(EventType::max_length));
       }
+      return;
+    case ExchangeEvent::Type::response_start:
+      // „Já jsem babička“: osobnost si pamatuje zařízení a posílá ji v hello.
+      if (own && event.persona && config_.setPersona) config_.setPersona(*event.persona);
       return;
     case ExchangeEvent::Type::local_sound:
       if (own && event.volume && config_.setVolume) config_.setVolume(*event.volume);

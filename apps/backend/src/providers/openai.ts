@@ -11,14 +11,14 @@ import {
   pcm16ToFloat,
 } from '@guineaipig/protocol';
 import type { AiConfig } from '../config.js';
-import { pcmFromBody, readJson, send, type Fetch } from './http.js';
+import { pcmFromBody, readJson, send, sseFromBody, type Fetch } from './http.js';
 import { FALLBACK_REPLY, finalizeReply, systemPrompt, truncateAtSentence } from './persona.js';
 import {
   ProviderError,
   type AudioInput,
   type CallOptions,
+  type ChatInput,
   type ChatModel,
-  type ChatTurn,
   type SpeechToText,
   type TextToSpeech,
 } from './types.js';
@@ -81,26 +81,25 @@ interface ResponsesOutput {
 
 export class OpenAiChatModel implements ChatModel {
   readonly name: string;
-  private readonly instructions: string;
 
   constructor(
     private readonly apiKey: string,
     private readonly llm: AiConfig['llm'],
-    persona: AiConfig['persona'],
+    private readonly persona: AiConfig['persona'],
     private readonly maxChars: number,
     private readonly fetchImpl: Fetch = fetch,
   ) {
     this.name = `openai:${llm.model}`;
-    this.instructions = systemPrompt({ ...persona, maxChars });
   }
 
-  async reply(
-    input: { history: readonly ChatTurn[]; userText: string },
-    options: CallOptions,
-  ): Promise<string> {
+  private request(input: ChatInput, options: CallOptions, stream: boolean): Promise<Response> {
     const body: Record<string, unknown> = {
       model: this.llm.model,
-      instructions: this.instructions,
+      instructions: systemPrompt({
+        ...this.persona,
+        persona: input.persona,
+        maxChars: this.maxChars,
+      }),
       input: [
         ...input.history.map((turn) => ({ role: turn.role, content: turn.text })),
         { role: 'user', content: input.userText },
@@ -110,12 +109,51 @@ export class OpenAiChatModel implements ChatModel {
       store: false,
     };
     if (this.llm.reasoningEffort !== 'omit') body.reasoning = { effort: this.llm.reasoningEffort };
-    const res = await send(this.fetchImpl, this.name, 'llm_failed', `${OPENAI_API}/v1/responses`, {
+    if (stream) body.stream = true;
+    return send(this.fetchImpl, this.name, 'llm_failed', `${OPENAI_API}/v1/responses`, {
       method: 'POST',
       headers: { authorization: `Bearer ${this.apiKey}`, 'content-type': 'application/json' },
       body: JSON.stringify(body),
       signal: options.signal,
     });
+  }
+
+  /**
+   * Streamování Responses API (události ověřené 10. 12. 2026 skutečným voláním):
+   * `response.output_text.delta` nese kousek textu v `delta`, konec hlásí `response.completed`,
+   * `response.incomplete` nebo `response.failed`.
+   */
+  async *replyStream(input: ChatInput, options: CallOptions): AsyncIterable<string> {
+    const res = await this.request(input, options, true);
+    let produced = false;
+    for await (const data of sseFromBody(res, this.name, 'llm_failed')) {
+      let event: {
+        type?: string;
+        delta?: unknown;
+        message?: string;
+        response?: ResponsesOutput;
+      };
+      try {
+        event = JSON.parse(data) as typeof event;
+      } catch {
+        continue;
+      }
+      if (event.type === 'response.output_text.delta' && typeof event.delta === 'string') {
+        produced ||= event.delta !== '';
+        yield event.delta;
+      } else if (event.type === 'response.failed' || event.type === 'error') {
+        const detail = event.response?.error?.message ?? event.message ?? 'failed';
+        throw new ProviderError('llm_failed', `${this.name}: ${detail}`);
+      } else if (event.type === 'response.incomplete' && !produced) {
+        // Typicky max_output_tokens spotřebované uvažováním.
+        const reason = event.response?.incomplete_details?.reason ?? 'unknown';
+        throw new ProviderError('llm_failed', `${this.name}: incomplete (${reason})`);
+      }
+    }
+  }
+
+  async reply(input: ChatInput, options: CallOptions): Promise<string> {
+    const res = await this.request(input, options, false);
     const json = await readJson<ResponsesOutput>(res, this.name, 'llm_failed');
     return finalizeReply(this.extract(json), this.maxChars) || FALLBACK_REPLY;
   }

@@ -169,6 +169,25 @@ TEST_CASE("controller: volume command sets the volume before the confirming soun
   CHECK(volumeLevelToDb(1) == -21);
 }
 
+TEST_CASE("controller: a new persona from response_start is stored") {
+  Harness h;
+  std::vector<std::string> personas;
+  h.controller.config().setPersona = [&](std::string_view persona) {
+    personas.emplace_back(persona);
+  };
+  h.powerOnline();
+  h.controller.dispatch(DeviceEvent::of(EventType::button));
+  h.controller.onPlaybackDone();
+  h.controller.dispatch(DeviceEvent::of(EventType::button));
+  const std::string id = h.transport.last<AudioEndMessage>()->exchangeId;
+  h.controller.client().handleText(
+      R"({"type":"response_start","exchangeId":"other","text":"Ahoj","persona":"babicka"})");
+  CHECK(personas.empty());
+  h.controller.client().handleText(R"({"type":"response_start","exchangeId":")" + id +
+                                   R"(","text":"Ahoj, babičko!","persona":"babicka"})");
+  CHECK(personas == std::vector<std::string>{"babicka"});
+}
+
 TEST_CASE("controller: command answered with a local sound") {
   Harness h;
   h.powerOnline();

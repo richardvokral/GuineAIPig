@@ -93,6 +93,37 @@ export async function* pcmFromBody(
   }
 }
 
+/** Události `text/event-stream`: pro každou vrací spojená pole `data`. */
+export async function* sseFromBody(
+  res: Response,
+  provider: string,
+  code: ProviderErrorCode,
+): AsyncGenerator<string> {
+  if (!res.body) throw new ProviderError(code, `${provider}: empty response body`);
+  const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      const events = buffer.split(/\r?\n\r?\n/);
+      buffer = done ? '' : (events.pop() ?? '');
+      for (const event of events) {
+        const data = event
+          .split(/\r?\n/)
+          .filter((line) => line.startsWith('data:'))
+          .map((line) => line.slice(5).replace(/^ /, ''))
+          .join('\n');
+        if (data !== '') yield data;
+      }
+      if (done) return;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
 function prepend(byte: number, rest: Uint8Array): Uint8Array {
   const out = new Uint8Array(rest.byteLength + 1);
   out[0] = byte;

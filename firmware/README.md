@@ -148,6 +148,12 @@ v [docs/FIRST_FLASH.md](../docs/FIRST_FLASH.md), oddíl 8), takže ladění nevy
 firmware. Klíč `volume` přepisuje i hlasový příkaz „hlasitost 8“ (`play_local_sound.volume`,
 protokol 1.6.0). Čtou se jednou při startu.
 
+Osobnost morčete (klíč `persona`, např. `babicka`) posílá zařízení v `hello` a přepisuje ji
+věta „já jsem babička“ (`response_start.persona`, protokol 1.7.0).
+
+Po zapnutí zesilovače se před zvukem přehraje 60 ms ticha, aby náběh zesilovače nespolkl
+začátek krátkých zvuků (signál poslechu má 130 ms). Délka je odhad, na desce nezměřeno.
+
 Po startu morče jednou kvíkne (firmware a zvuk běží) a po prvním připojení k Wi-Fi dvakrát.
 
 Wake-up slovo: `CONFIG_GUINEAPIG_WAKE_WORD` (výchozí zapnuto) a práh

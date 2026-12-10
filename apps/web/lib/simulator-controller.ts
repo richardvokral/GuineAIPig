@@ -138,6 +138,26 @@ function simulatorId(): string {
   }
 }
 
+const PERSONA_KEY = 'guineaipig-persona';
+
+/** Osobnost morčete uložená v prohlížeči (PROTOCOL.md 4.5); zařízení ji má v NVS. */
+function loadPersona(): string | undefined {
+  try {
+    const stored = localStorage.getItem(PERSONA_KEY);
+    return stored && /^[a-z0-9_]{1,32}$/.test(stored) ? stored : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function savePersona(persona: string): void {
+  try {
+    localStorage.setItem(PERSONA_KEY, persona);
+  } catch {
+    // Bez úložiště platí osobnost jen do konce spojení.
+  }
+}
+
 function describe(message: ServerMessage | ClientMessage): string {
   return JSON.stringify(message);
 }
@@ -579,6 +599,7 @@ export class SimulatorController {
       clientVersion: SIMULATOR_VERSION,
       clientKind: 'simulator',
       getToken: async () => (await fetchTokenResponse()).token ?? undefined,
+      getPersona: loadPersona,
     });
     this.client = client;
     this.wire(client);
@@ -656,6 +677,11 @@ export class SimulatorController {
         return;
       case 'response_start':
         this.patchExchange(event.exchangeId, { response: event.text });
+        // „Já jsem babička“: osobnost si pamatuje klient a posílá ji v hello.
+        if (own && event.persona !== undefined) {
+          savePersona(event.persona);
+          this.log('sys', `osobnost: ${event.persona}`);
+        }
         return;
       case 'local_sound':
         this.patchExchange(event.exchangeId, { localSound: event.sound });
@@ -671,6 +697,7 @@ export class SimulatorController {
         this.patchExchange(event.exchangeId, {
           result: record?.result === 'error' ? 'error' : event.reason,
           ...(event.metrics ? { metrics: event.metrics } : {}),
+          ...(event.text !== undefined ? { response: event.text } : {}),
           ...(event.clientFirstAudioMs !== undefined
             ? { clientFirstAudioMs: event.clientFirstAudioMs }
             : {}),

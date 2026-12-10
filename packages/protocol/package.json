@@ -1,6 +1,6 @@
 {
   "name": "@guineaipig/protocol",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
   "description": "Protokol v1 mezi klientem (simulátor, zařízení) a backendem: typy, validace, fixtures",
   "type": "module",

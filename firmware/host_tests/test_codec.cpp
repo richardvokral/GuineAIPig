@@ -227,6 +227,18 @@ TEST_CASE("field rules follow the zod schemas") {
   CHECK_FALSE(decodeServerMessage(
                   R"({"type":"play_local_sound","exchangeId":"a","sound":"squeak","volume":11})")
                   .ok());
+  // Osobnost: 1–32 znaků [a-z0-9_]; response_end může nést celý text odpovědi.
+  const auto persona = decodeServerMessage(
+      R"({"type":"response_start","exchangeId":"a","text":"Ahoj","persona":"babicka"})");
+  REQUIRE(persona.ok());
+  CHECK(std::get<ResponseStartMessage>(*persona.message).persona == "babicka");
+  CHECK_FALSE(decodeServerMessage(
+                  R"({"type":"response_start","exchangeId":"a","text":"Ahoj","persona":"Babi"})")
+                  .ok());
+  const auto full = decodeServerMessage(
+      R"({"type":"response_end","exchangeId":"a","reason":"completed","text":"Celá odpověď."})");
+  REQUIRE(full.ok());
+  CHECK(std::get<ResponseEndMessage>(*full.message).text == "Celá odpověď.");
   // welcome.protocol je literál 1.
   CHECK_FALSE(decodeServerMessage(
                   R"({"type":"welcome","protocol":2,"sessionId":"s","mode":"mock","serverVersion":"1","audio":{"format":"pcm_s16le","sampleRate":16000,"channels":1},"limits":{}})")

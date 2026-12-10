@@ -253,10 +253,21 @@ z NVS (`docs/FIRST_FLASH.md`, oddíl 8), Kconfig dává jen výchozí hodnoty. H
 hlasitost nastaví a uloží do NVS; simulátor posune svůj posuvník. Po startu jedno kvíknutí,
 po prvním připojení k Wi-Fi dvě. Ověřeno testy (hostové 66/66, JS testy) a překladem firmwaru.
 Zelená LED desky není připojená k ESP32 (řídí ji pomocný čip), firmware ji rozsvítit nemůže.
-Další krok: Richard nahraje firmware, vyzkouší signály, příkaz hlasitosti a nižší
-`wake_cutoff` (falešná spuštění); potom úklid diagnostiky, log od startu, provisioning Wi-Fi
-(fáze 4) a zkouška s dětmi (fáze 5). Otevřené návrhy: rychlejší odpověď (LLM po větách do
-TTS), nové trénování wake-up slova s Richardovými nahrávkami.
+**Odpověď po částech a osobnosti (10. 12. 2026, protokol 1.7.0, na desce nevyzkoušeno):**
+backend čte odpověď LLM průběžně, první větu pošle do TTS hned a zbytek dosyntetizuje za ní
+(`REPLY_STREAMING=false` vrátí původní chování). Zkouška proti skutečnému OpenAI
+(`gpt-6-luna`, 3 dotazy): první věta hotová 75–430 ms před koncem celé odpovědi; se
+skutečným TTS a na desce neměřeno. Osobnosti: tabulka promptů na backendu (`default`,
+`babicka`), přepíná je věta „já jsem babička“, klient si osobnost pamatuje (zařízení v NVS,
+klíč `persona`, simulátor v prohlížeči) a posílá ji v `hello`. Signál poslechu po wake-up
+slovu existoval už dřív (130 ms); Richard ho neslyšel, pravděpodobně ho spolkl náběh
+zesilovače, proto firmware po zapnutí zesilovače nejdřív hraje 60 ms ticha (odhad).
+Ověřeno testy (hostové 68/68, backend 144, e2e simulátoru 12/12) a překladem firmwaru.
+Další krok: Richard nahraje firmware, vyzkouší signály, příkaz hlasitosti, osobnost babičky
+a nižší `wake_cutoff` (falešná spuštění); potom úklid diagnostiky, log od startu,
+provisioning Wi-Fi (fáze 4) a zkouška s dětmi (fáze 5). Otevřené: další osobnosti (tchyně),
+v úsporném režimu morče po signálu poslouchá až po navázání spojení (první slova se mohou
+ztratit), nové trénování wake-up slova s Richardovými nahrávkami.
 
 ## Historie
 
@@ -286,4 +297,5 @@ TTS), nové trénování wake-up slova s Richardovými nahrávkami.
 | 10. 12. 2026 | Mikrofon: čtení z I2S vrací dva kanály, firmware bere jen mikrofonní. |
 | 10. 12. 2026 | Povídání na desce funguje (Richard). Wake-up slovo ve firmwaru, ověřené jen na PC. |
 | 10. 12. 2026 | Wake-up slovo na desce funguje Richardovým hlasem; práh řeči 40 ‰. |
+| 10. 12. 2026 | Odpověď po částech, osobnosti morčete („já jsem babička“), protokol 1.7.0. |
 | 10. 12. 2026 | Ladicí hodnoty v NVS, příkaz „hlasitost N“ (protokol 1.6.0), kvíknutí po startu a po Wi-Fi; práh řeči zpět 20 ‰. |

@@ -27,7 +27,15 @@ import type { ConversationStore } from './history.js';
 import type { UsageStats } from './stats.js';
 import type { DailyBudget, RateLimiter } from './limits.js';
 import type { Logger } from './logger.js';
-import { ProviderError, type Providers } from './providers/types.js';
+import {
+  DEFAULT_PERSONA_ID,
+  FALLBACK_REPLY,
+  detectPersona,
+  finalizeReply,
+  isPersona,
+} from './providers/persona.js';
+import { ProviderError, type ChatInput, type Providers } from './providers/types.js';
+import { firstSegmentEnd, prefetch } from './reply-stream.js';
 import { SERVER_VERSION } from './version.js';
 
 /** Minimální rozhraní spojení, aby šla relace testovat i bez skutečného WebSocketu. */
@@ -46,6 +54,10 @@ export interface SessionDeps {
   dailyBudget: DailyBudget;
   logger: Logger;
   logTranscripts: boolean;
+  /** Odpověď po částech (PROTOCOL.md 4.6); bez něj celá odpověď najednou. */
+  replyStreaming?: boolean;
+  /** Nejdelší odpověď ve znacích při odpovědi po částech. */
+  replyMaxChars?: number;
   /** Přehled spotřeby pro `/status`; bez něj se nic nepočítá. */
   stats?: UsageStats;
   /** Úsporný režim a obnova spojení; bez něj vypnuto. */
@@ -67,7 +79,16 @@ interface Exchange {
   ended: boolean;
   /** Vyřízeno jako příkaz (lokální zvuk). */
   command?: boolean;
+  /** Osobnost zvolená touto výměnou; pošle se v `response_start`. */
+  persona?: string;
+  /** Bajty audia odpovědi odeslané klientovi. */
+  sentBytes: number;
 }
+
+/** Výchozí limit délky odpovědi ve znacích (stejný jako REPLY_MAX_CHARS). */
+const DEFAULT_REPLY_MAX_CHARS = 400;
+/** Na kratší zbytek odpovědi se druhá syntéza nespouští. */
+const MIN_REST_CHARS = 20;
 
 /** Odpověď se posílá po rámcích 100 ms. */
 const RESPONSE_FRAME_BYTES = msToAudioBytes(100);
@@ -78,6 +99,8 @@ export class Session {
   private phase: Phase = 'awaiting_hello';
   private clientId = '';
   private clientKind = '';
+  /** Osobnost morčete pro toto spojení (PROTOCOL.md 4.5). */
+  private persona = DEFAULT_PERSONA_ID;
   private exchange: Exchange | undefined;
   private unexpectedAudioReported = false;
   private lastActivity: number;
@@ -225,6 +248,7 @@ export class Session {
     this.phase = 'ready';
     this.clientId = hello.client.id;
     this.clientKind = hello.client.kind;
+    if (hello.persona !== undefined && isPersona(hello.persona)) this.persona = hello.persona;
     this.send({
       type: 'welcome',
       protocol: PROTOCOL_VERSION,
@@ -238,7 +262,10 @@ export class Session {
     this.readyAt = this.lastExchangeEndAt = this.now();
     this.schedulePolicy();
     this.deps.stats?.clientConnected(hello.client.id, hello.client.kind, hello.client.version);
-    this.log('info', 'session_ready', { clientVersion: hello.client.version });
+    this.log('info', 'session_ready', {
+      clientVersion: hello.client.version,
+      persona: this.persona,
+    });
   }
 
   private keepAlive(): void {
@@ -298,6 +325,7 @@ export class Session {
       timer: undefined,
       audioEndAt: 0,
       ended: false,
+      sentBytes: 0,
     };
     this.exchange = ex;
     this.log('info', 'exchange_start', {
@@ -386,7 +414,7 @@ export class Session {
 
       const audio = concat(ex.chunks, ex.bytes);
       ex.chunks = [];
-      let t = this.now();
+      const t = this.now();
       const transcript = await this.call(ex, 'stt_failed', () =>
         providers.stt.transcribe(
           { pcm: bytesToPcm16(audio), sampleRate: AUDIO_FORMAT.sampleRate },
@@ -430,56 +458,30 @@ export class Session {
         return;
       }
 
-      t = this.now();
-      const reply = (
-        await this.call(ex, 'llm_failed', () =>
-          providers.chat.reply({ history: history.get(this.clientId), userText }, { signal }),
-        )
-      ).trim();
-      metrics.llmMs = this.now() - t;
-      if (ex.ended) return;
-      history.append(
-        this.clientId,
-        { role: 'user', text: userText },
-        { role: 'assistant', text: reply },
-      );
+      // „Já jsem babička“: přepnout osobnost; odpoví už nová a klient si ji uloží.
+      const persona = detectPersona(userText);
+      if (persona !== undefined) {
+        if (persona !== this.persona) history.clear(this.clientId);
+        this.persona = persona;
+        ex.persona = persona;
+        this.log('info', 'persona_selected', { exchangeId: ex.id, persona });
+      }
 
-      ex.stage = 'responding';
-      clearTimeout(ex.timer);
-      this.send({ type: 'response_start', exchangeId: ex.id, text: reply });
-      if (this.deps.logTranscripts) this.log('info', 'reply', { exchangeId: ex.id, reply });
-
-      t = this.now();
-      const maxBytes = msToAudioBytes(this.deps.limits.maxResponseMs);
-      let sent = 0;
-      await this.call(ex, 'tts_failed', async () => {
-        this.armTimer(ex, this.deps.limits.processingTimeoutMs, 'speech synthesis stalled');
-        for await (const pcm of providers.tts.synthesize(reply, { signal })) {
-          if (ex.ended) return;
-          this.armTimer(ex, this.deps.limits.processingTimeoutMs, 'speech synthesis stalled');
-          let bytes: Uint8Array = pcm16ToBytes(pcm);
-          if (sent + bytes.byteLength > maxBytes) bytes = bytes.subarray(0, maxBytes - sent);
-          for (let o = 0; o < bytes.byteLength; o += RESPONSE_FRAME_BYTES) {
-            if (metrics.ttsMs === undefined) {
-              metrics.ttsMs = this.now() - t;
-              metrics.firstAudioMs = this.now() - ex.audioEndAt;
-            }
-            if (this.transport.isOpen) {
-              this.transport.send(bytes.subarray(o, o + RESPONSE_FRAME_BYTES));
-            }
-          }
-          sent += bytes.byteLength;
-          if (sent >= maxBytes) {
-            this.log('info', 'response_truncated', { exchangeId: ex.id });
-            return;
-          }
-        }
-      });
+      const input = { history: history.get(this.clientId), userText, persona: this.persona };
+      const fullText =
+        this.deps.replyStreaming && providers.chat.replyStream
+          ? await this.respondInParts(
+              ex,
+              input,
+              metrics,
+              providers.chat.replyStream(input, { signal }),
+            )
+          : await this.respondAtOnce(ex, input, metrics);
       if (ex.ended) return;
-      metrics.responseAudioMs = audioBytesToMs(sent);
+      metrics.responseAudioMs = audioBytesToMs(ex.sentBytes);
       metrics.totalMs = this.now() - ex.audioEndAt;
       this.log('info', 'exchange_completed', { exchangeId: ex.id, ...metrics });
-      this.endExchange(ex, 'completed', metrics);
+      this.endExchange(ex, 'completed', metrics, undefined, fullText);
     } catch (error) {
       if (ex.ended) return; // zrušeno, timeout nebo zavřené spojení: už vyřešeno
       if (error instanceof ProviderError) {
@@ -494,6 +496,149 @@ export class Session {
         this.fail(ex, 'internal_error', 'unexpected server error');
       }
     }
+  }
+
+  /** Původní průběh: počkat na celou odpověď LLM, potom ji celou syntetizovat. */
+  private async respondAtOnce(
+    ex: Exchange,
+    input: ChatInput,
+    metrics: Metrics,
+  ): Promise<undefined> {
+    const { providers } = this.deps;
+    const signal = ex.abort.signal;
+    const t = this.now();
+    const reply = (
+      await this.call(ex, 'llm_failed', () => providers.chat.reply(input, { signal }))
+    ).trim();
+    metrics.llmMs = this.now() - t;
+    if (ex.ended) return undefined;
+    this.remember(input.userText, reply);
+    this.startResponse(ex, reply);
+    await this.speak(ex, providers.tts.synthesize(reply, { signal }), metrics, this.now());
+    return undefined;
+  }
+
+  /**
+   * Odpověď po částech (PROTOCOL.md 4.6): první věta jde do TTS, jakmile ji LLM dopíše,
+   * zbytek se syntetizuje za ní. Vrací celý text, když se liší od `response_start.text`.
+   */
+  private async respondInParts(
+    ex: Exchange,
+    input: ChatInput,
+    metrics: Metrics,
+    deltas: AsyncIterable<string>,
+  ): Promise<string | undefined> {
+    const { providers } = this.deps;
+    const signal = ex.abort.signal;
+    const maxChars = this.deps.replyMaxChars ?? DEFAULT_REPLY_MAX_CHARS;
+    const t = this.now();
+    let raw = '';
+    let first: { text: string; rawEnd: number; speaking: Promise<void> } | undefined;
+    await this.call(ex, 'llm_failed', async () => {
+      for await (const delta of deltas) {
+        if (ex.ended) return;
+        raw += delta;
+        if (first) continue;
+        const rawEnd = firstSegmentEnd(raw);
+        if (rawEnd === undefined) continue;
+        const text = finalizeReply(raw.slice(0, rawEnd), maxChars);
+        if (text === '') continue;
+        metrics.llmMs = this.now() - t;
+        this.startResponse(ex, text);
+        const speaking = this.speak(
+          ex,
+          providers.tts.synthesize(text, { signal }),
+          metrics,
+          this.now(),
+        );
+        // Chyba syntézy se zpracuje níže při `await`; tady jen nesmí zůstat neošetřená.
+        speaking.catch(() => undefined);
+        first = { text, rawEnd, speaking };
+      }
+    });
+    if (ex.ended) return undefined;
+
+    if (!first) {
+      // Krátká odpověď o jedné větě: stejné jako původní průběh.
+      const reply = finalizeReply(raw, maxChars) || FALLBACK_REPLY;
+      metrics.llmMs = this.now() - t;
+      this.remember(input.userText, reply);
+      this.startResponse(ex, reply);
+      await this.speak(ex, providers.tts.synthesize(reply, { signal }), metrics, this.now());
+      return undefined;
+    }
+
+    const budget = maxChars - first.text.length - 1;
+    const rest = budget >= MIN_REST_CHARS ? finalizeReply(raw.slice(first.rawEnd), budget) : '';
+    const reply = rest === '' ? first.text : `${first.text} ${rest}`;
+    this.remember(input.userText, reply);
+    if (this.deps.logTranscripts) this.log('info', 'reply_full', { exchangeId: ex.id, reply });
+    if (rest === '') {
+      await first.speaking;
+      return undefined;
+    }
+    // Syntéza zbytku začíná hned, i když první část ještě odchází.
+    const restAudio = prefetch(providers.tts.synthesize(rest, { signal }));
+    await first.speaking;
+    if (ex.ended) return undefined;
+    await this.speak(ex, restAudio, metrics, this.now());
+    return reply;
+  }
+
+  private remember(userText: string, reply: string): void {
+    this.deps.history.append(
+      this.clientId,
+      { role: 'user', text: userText },
+      { role: 'assistant', text: reply },
+    );
+  }
+
+  private startResponse(ex: Exchange, text: string): void {
+    ex.stage = 'responding';
+    clearTimeout(ex.timer);
+    this.send({
+      type: 'response_start',
+      exchangeId: ex.id,
+      text,
+      ...(ex.persona !== undefined ? { persona: ex.persona } : {}),
+    });
+    if (this.deps.logTranscripts) this.log('info', 'reply', { exchangeId: ex.id, reply: text });
+  }
+
+  /** Pošle audio ze syntézy klientovi po rámcích; hlídá limit délky odpovědi. */
+  private async speak(
+    ex: Exchange,
+    audio: AsyncIterable<Int16Array>,
+    metrics: Metrics,
+    startedAt: number,
+  ): Promise<void> {
+    const maxBytes = msToAudioBytes(this.deps.limits.maxResponseMs);
+    await this.call(ex, 'tts_failed', async () => {
+      if (ex.sentBytes >= maxBytes) return;
+      this.armTimer(ex, this.deps.limits.processingTimeoutMs, 'speech synthesis stalled');
+      for await (const pcm of audio) {
+        if (ex.ended) return;
+        this.armTimer(ex, this.deps.limits.processingTimeoutMs, 'speech synthesis stalled');
+        let bytes: Uint8Array = pcm16ToBytes(pcm);
+        if (ex.sentBytes + bytes.byteLength > maxBytes) {
+          bytes = bytes.subarray(0, maxBytes - ex.sentBytes);
+        }
+        for (let o = 0; o < bytes.byteLength; o += RESPONSE_FRAME_BYTES) {
+          if (metrics.ttsMs === undefined) {
+            metrics.ttsMs = this.now() - startedAt;
+            metrics.firstAudioMs = this.now() - ex.audioEndAt;
+          }
+          if (this.transport.isOpen) {
+            this.transport.send(bytes.subarray(o, o + RESPONSE_FRAME_BYTES));
+          }
+        }
+        ex.sentBytes += bytes.byteLength;
+        if (ex.sentBytes >= maxBytes) {
+          this.log('info', 'response_truncated', { exchangeId: ex.id });
+          return;
+        }
+      }
+    });
   }
 
   /** Obalí volání poskytovatele: chyby bez kódu převede na ProviderError. */
@@ -532,6 +677,7 @@ export class Session {
     reason: ResponseEndReason,
     metrics?: Metrics,
     errorCode?: ErrorCode,
+    fullText?: string,
   ): void {
     if (ex.ended) return;
     ex.ended = true;
@@ -539,11 +685,13 @@ export class Session {
     ex.abort.abort(new Error(`exchange ${reason}`));
     if (this.exchange === ex) this.exchange = undefined;
     this.lastExchangeEndAt = this.now();
-    this.send(
-      metrics
-        ? { type: 'response_end', exchangeId: ex.id, reason, metrics }
-        : { type: 'response_end', exchangeId: ex.id, reason },
-    );
+    this.send({
+      type: 'response_end',
+      exchangeId: ex.id,
+      reason,
+      ...(metrics ? { metrics } : {}),
+      ...(fullText !== undefined ? { text: fullText } : {}),
+    });
     this.recordOutcome(ex, reason, metrics, errorCode);
     if (!this.exchange) this.schedulePolicy();
   }

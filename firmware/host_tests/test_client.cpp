@@ -44,6 +44,7 @@ struct Fixture {
       if (!withToken) return std::nullopt;
       return "token-" + std::to_string(++tokens);
     };
+    o.getPersona = [this] { return persona; };
     o.now = [this] { return now; };
     o.random = [] { return 1.0; };
     return o;
@@ -74,6 +75,7 @@ struct Fixture {
   int64_t now = 1000;
   int tokens = 0;
   bool withToken = true;
+  std::optional<std::string> persona;
   test::FakeTransport transport;
   Recorder recorder;
   ProtocolClient client;
@@ -86,6 +88,20 @@ std::vector<ExchangeEvent::Type> types(const std::vector<ExchangeEvent>& events)
 }
 
 }  // namespace
+
+TEST_CASE("client sends the stored persona in hello and reports a new one") {
+  Fixture f;
+  f.persona = "babicka";
+  f.connectAndWelcome();
+  CHECK(f.transport.text()[0] ==
+        R"({"type":"hello","protocol":1,"client":{"kind":"device","id":"atom-1","version":"test"},"token":"token-1","persona":"babicka"})");
+  const std::optional<std::string> id = f.client.startUtterance(AudioTrigger::button, false);
+  REQUIRE(id.has_value());
+  f.client.handleText(R"({"type":"response_start","exchangeId":")" + *id +
+                      R"(","text":"Ahoj","persona":"default"})");
+  REQUIRE_FALSE(f.recorder.exchanges.empty());
+  CHECK(f.recorder.exchanges.back().persona == "default");
+}
 
 TEST_CASE("client sends hello with a token and becomes connected on welcome") {
   Fixture f;

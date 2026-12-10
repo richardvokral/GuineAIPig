@@ -3,12 +3,13 @@
  * Přepisy i odpovědi jsou předem dané a zvuk je syntetické pískání, ne řeč.
  */
 import { AUDIO_FORMAT, rms } from '@guineaipig/protocol';
+import { DEFAULT_PERSONA_ID } from './persona.js';
 import {
   sleep,
   type AudioInput,
   type CallOptions,
+  type ChatInput,
   type ChatModel,
-  type ChatTurn,
   type Providers,
   type SpeechToText,
   type TextToSpeech,
@@ -53,14 +54,30 @@ export class MockChatModel implements ChatModel {
 
   constructor(private readonly latencyMs: number) {}
 
-  async reply(
-    input: { history: readonly ChatTurn[]; userText: string },
-    options: CallOptions,
-  ): Promise<string> {
+  async reply(input: ChatInput, options: CallOptions): Promise<string> {
     await sleep(this.latencyMs, options.signal);
+    return this.text(input);
+  }
+
+  /** Stejná odpověď po slovech (simulace průběžného psaní). */
+  async *replyStream(input: ChatInput, options: CallOptions): AsyncIterable<string> {
+    await sleep(this.latencyMs, options.signal);
+    for (const word of this.text(input).split(/(?<= )/)) {
+      options.signal.throwIfAborted();
+      yield word;
+      await sleep(1, options.signal);
+    }
+  }
+
+  private text(input: ChatInput): string {
     const turn = input.history.filter((t) => t.role === 'user').length;
     const make = MOCK_REPLIES[turn % MOCK_REPLIES.length] ?? MOCK_REPLIES[0];
-    return make(input.userText);
+    // Jiná než výchozí osobnost je v simulované odpovědi vidět.
+    const persona =
+      input.persona !== undefined && input.persona !== DEFAULT_PERSONA_ID
+        ? `Osobnost ${input.persona}. `
+        : '';
+    return persona + make(input.userText);
   }
 }
 

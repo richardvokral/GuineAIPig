@@ -187,6 +187,8 @@ export function createBackend({ config, providers, logger }: ServerDeps): Backen
       dailyBudget,
       logger,
       logTranscripts: config.logTranscripts,
+      replyStreaming: config.ai.replyStreaming,
+      replyMaxChars: config.ai.replyMaxChars,
       stats,
       connection: config.connection,
     });

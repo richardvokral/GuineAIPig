@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { CLOSE_CODES, createToken, type BackendStatus } from '@guineaipig/protocol';
 import { ProviderError, sleep, type ChatTurn, type Providers } from '../src/providers/types.js';
 import type { RunningServer } from '../src/server.js';
-import { delay, start, TestClient, TEST_SECRET } from './helpers.js';
+import { delay, start, testConfig, TestClient, TEST_SECRET } from './helpers.js';
 
 let server: RunningServer | undefined;
 const clients: TestClient[] = [];
@@ -246,10 +246,14 @@ describe('exchange', () => {
     const transcript = await client.next('transcript');
     expect(transcript.exchangeId).toBe('a1');
     expect(transcript.text.length).toBeGreaterThan(0);
+    // Odpověď po částech: začátek v response_start, celé znění v response_end.
     const start = await client.next('response_start');
-    expect(start.text).toContain('zkušební');
+    expect(start.text).toContain('Kvík');
+    expect(start.text).not.toContain('zkušební');
     const end = await client.next('response_end');
     expect(end).toMatchObject({ exchangeId: 'a1', reason: 'completed' });
+    expect(end.text).toContain('zkušební');
+    expect(end.text?.startsWith(start.text)).toBe(true);
     expect(end.metrics?.totalMs).toBeGreaterThanOrEqual(0);
     expect(end.metrics?.responseAudioMs).toBeGreaterThan(0);
     expect(client.binaryBytes()).toBeGreaterThan(0);
@@ -682,6 +686,176 @@ describe('keep-alive and context', () => {
     await s.close();
     server = undefined;
     expect(await client.waitClose()).toBe(CLOSE_CODES.goingAway);
+  });
+
+  it('sends the whole reply at once when streaming is off (REPLY_STREAMING=false)', async () => {
+    await setup({ ai: { ...testConfig().ai, replyStreaming: false } });
+    const client = await ready();
+    client.utterance('a1', 1000);
+    expect((await client.next('response_start')).text).toContain('zkušební');
+    const end = await client.next('response_end');
+    expect(end.reason).toBe('completed');
+    expect(end.text).toBeUndefined();
+  });
+
+  it('starts speaking the first sentence while the LLM is still writing', async () => {
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const spoken: string[] = [];
+    const seen: ChatTurn[][] = [];
+    await setup(
+      {},
+      {},
+      {
+        chat: {
+          name: 'chat',
+          reply: () => Promise.reject(new Error('reply must not be called')),
+          async *replyStream({ history }) {
+            seen.push([...history]);
+            yield 'První věta je **tady** ';
+            yield 'docela dlouhá. Druhá';
+            await gate;
+            yield ' věta přišla později. A třetí taky.';
+          },
+        },
+        tts: {
+          name: 'tts',
+          async *synthesize(text) {
+            spoken.push(text);
+            await Promise.resolve();
+            yield new Int16Array(1600);
+          },
+        },
+      },
+    );
+    const client = await ready({ id: 'stream-1' });
+    client.utterance('s1', 800);
+    const start = await client.next('response_start');
+    expect(start.text).toBe('První věta je tady docela dlouhá.');
+    await client.waitFor(() => client.binaryBytes() > 0);
+    expect(spoken).toEqual(['První věta je tady docela dlouhá.']);
+    release();
+    const end = await client.next('response_end');
+    expect(end.reason).toBe('completed');
+    expect(end.text).toBe(
+      'První věta je tady docela dlouhá. Druhá věta přišla později. A třetí taky.',
+    );
+    expect(spoken).toEqual([
+      'První věta je tady docela dlouhá.',
+      'Druhá věta přišla později. A třetí taky.',
+    ]);
+    expect(client.binaryBytes()).toBe(2 * 3200);
+    expect(end.metrics?.responseAudioMs).toBe(200);
+
+    // Do kontextu jde celá odpověď.
+    client.utterance('s2', 800);
+    await client.next('response_end');
+    expect(seen[1]?.[1]?.text).toBe(end.text);
+  });
+
+  it('sends a one-sentence reply the same way as without streaming', async () => {
+    await setup(
+      {},
+      {},
+      {
+        chat: {
+          name: 'chat',
+          reply: () => Promise.reject(new Error('reply must not be called')),
+          async *replyStream() {
+            await Promise.resolve();
+            yield 'Mrkev';
+            yield '!';
+          },
+        },
+      },
+    );
+    const client = await ready();
+    client.utterance('s1', 800);
+    expect((await client.next('response_start')).text).toBe('Mrkev!');
+    expect((await client.next('response_end')).text).toBeUndefined();
+  });
+
+  it('reports an LLM failure after the first sentence as an error', async () => {
+    await setup(
+      {},
+      {},
+      {
+        chat: {
+          name: 'chat',
+          reply: () => Promise.reject(new Error('reply must not be called')),
+          async *replyStream() {
+            yield 'První věta je tady docela dlouhá. Druhá';
+            await delay(20);
+            throw new ProviderError('llm_failed', 'stream broke');
+          },
+        },
+      },
+    );
+    const client = await ready();
+    client.utterance('s1', 800);
+    await client.next('response_start');
+    expect(await client.next('error')).toMatchObject({ code: 'llm_failed', exchangeId: 's1' });
+    expect(await client.next('response_end')).toMatchObject({ reason: 'error' });
+  });
+
+  it('switches the persona on "já jsem babička" and tells the client to store it', async () => {
+    const personas: Array<string | undefined> = [];
+    const histories: number[] = [];
+    const texts = ['Co máš rád?', 'Ahoj morče, já jsem babička.', 'Jak se máš?'];
+    await setup(
+      {},
+      {},
+      {
+        stt: { name: 'stt', transcribe: () => Promise.resolve(texts.shift() ?? '') },
+        chat: {
+          name: 'chat',
+          reply: ({ persona, history }) => {
+            personas.push(persona);
+            histories.push(history.length);
+            return Promise.resolve('Kvík!');
+          },
+        },
+      },
+    );
+    const client = await ready({ id: 'gift-1' });
+    client.utterance('p1', 800);
+    expect((await client.next('response_start')).persona).toBeUndefined();
+    await client.next('response_end');
+    client.utterance('p2', 800);
+    expect((await client.next('response_start')).persona).toBe('babicka');
+    await client.next('response_end');
+    client.utterance('p3', 800);
+    expect((await client.next('response_start')).persona).toBeUndefined();
+    await client.next('response_end');
+    expect(personas).toEqual(['default', 'babicka', 'babicka']);
+    // Změna osobnosti zahodí dosavadní kontext.
+    expect(histories).toEqual([0, 0, 2]);
+  });
+
+  it('uses the persona stored in the client (hello.persona), unknown means default', async () => {
+    const personas: Array<string | undefined> = [];
+    await setup(
+      {},
+      {},
+      {
+        chat: {
+          name: 'chat',
+          reply: ({ persona }) => {
+            personas.push(persona);
+            return Promise.resolve('Kvík!');
+          },
+        },
+      },
+    );
+    const stored = await ready({ id: 'gift-2', persona: 'babicka' });
+    stored.utterance('p1', 800);
+    await stored.next('response_end');
+    const unknown = await ready({ id: 'gift-3', persona: 'neznama' });
+    unknown.utterance('p2', 800);
+    await unknown.next('response_end');
+    expect(personas).toEqual(['babicka', 'default']);
   });
 
   it('keeps short-term conversation context across reconnects of the same client', async () => {

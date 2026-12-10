@@ -44,7 +44,7 @@ const COMMANDS: ReadonlyArray<{ verbs: readonly string[]; command: Command }> = 
 ];
 
 /** Slova, která na významu příkazu nic nemění (oslovení, zdvořilost, výplň). */
-const FILLERS = new Set([
+export const FILLERS: ReadonlySet<string> = new Set([
   'hej',
   'ahoj',
   'morce',

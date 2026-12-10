@@ -72,6 +72,8 @@ struct HelloMessage {
   int64_t protocol = kProtocolVersion;
   ClientInfo client;
   std::optional<std::string> token;
+  /** Osobnost uložená v zařízení (PROTOCOL.md 4.5). */
+  std::optional<std::string> persona;
 };
 
 struct AudioStartMessage {
@@ -125,6 +127,8 @@ struct TranscriptMessage {
 struct ResponseStartMessage {
   std::string exchangeId;
   std::string text;
+  /** Nová osobnost; klient si ji uloží a posílá v `hello.persona`. */
+  std::optional<std::string> persona;
 };
 
 struct PlayLocalSoundMessage {
@@ -148,6 +152,8 @@ struct ResponseEndMessage {
   std::string exchangeId;
   ResponseEndReason reason = ResponseEndReason::completed;
   std::optional<Metrics> metrics;
+  /** Celý text odpovědi, když `response_start.text` nesl jen začátek (PROTOCOL.md 4.6). */
+  std::optional<std::string> text;
 };
 
 struct ErrorMessage {

@@ -1,9 +1,29 @@
 [
-  { "name": "not JSON", "direction": "client", "raw": "hello" },
-  { "name": "JSON array", "direction": "client", "raw": "[1,2,3]" },
-  { "name": "JSON null", "direction": "client", "raw": "null" },
-  { "name": "missing type", "direction": "client", "raw": "{\"exchangeId\":\"a1\"}" },
-  { "name": "unknown type", "direction": "client", "raw": "{\"type\":\"dance\"}" },
+  {
+    "name": "not JSON",
+    "direction": "client",
+    "raw": "hello"
+  },
+  {
+    "name": "JSON array",
+    "direction": "client",
+    "raw": "[1,2,3]"
+  },
+  {
+    "name": "JSON null",
+    "direction": "client",
+    "raw": "null"
+  },
+  {
+    "name": "missing type",
+    "direction": "client",
+    "raw": "{\"exchangeId\":\"a1\"}"
+  },
+  {
+    "name": "unknown type",
+    "direction": "client",
+    "raw": "{\"type\":\"dance\"}"
+  },
   {
     "name": "server-only type sent by client",
     "direction": "client",
@@ -93,5 +113,15 @@
     "name": "play_local_sound with fractional volume",
     "direction": "server",
     "raw": "{\"type\":\"play_local_sound\",\"exchangeId\":\"a1\",\"sound\":\"squeak\",\"volume\":7.5}"
+  },
+  {
+    "name": "hello with persona in wrong format",
+    "direction": "client",
+    "raw": "{\"type\":\"hello\",\"protocol\":1,\"client\":{\"kind\":\"device\",\"id\":\"atom_01\",\"version\":\"fw-0.0.1\"},\"persona\":\"Babicka 1\"}"
+  },
+  {
+    "name": "response_start with empty persona",
+    "direction": "server",
+    "raw": "{\"type\":\"response_start\",\"exchangeId\":\"a1\",\"text\":\"Ahoj\",\"persona\":\"\"}"
   }
 ]

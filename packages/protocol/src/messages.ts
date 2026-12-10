@@ -17,6 +17,13 @@ export const LocalSoundSchema = z
   .max(32)
   .regex(/^[a-z0-9_]+$/);
 
+/** Identifikátor osobnosti morčete; významy zná jen backend. */
+export const PersonaSchema = z
+  .string()
+  .min(1)
+  .max(32)
+  .regex(/^[a-z0-9_]+$/);
+
 export const ErrorCodeSchema = z.enum([
   'invalid_message',
   'unsupported_protocol',
@@ -53,6 +60,8 @@ export const HelloSchema = z.object({
     version: z.string().min(1).max(32),
   }),
   token: z.string().min(1).max(2048).optional(),
+  /** Osobnost uložená v klientovi (z dřívějšího `response_start.persona`). */
+  persona: PersonaSchema.optional(),
 });
 
 export const AudioStartSchema = z.object({
@@ -127,7 +136,10 @@ export const TranscriptSchema = z.object({
 export const ResponseStartSchema = z.object({
   type: z.literal('response_start'),
   exchangeId: ExchangeIdSchema,
+  /** Text odpovědi; při odpovědi po částech jen její začátek (zbytek v `response_end.text`). */
   text: z.string().max(4000),
+  /** Nová osobnost („já jsem babička“); klient si ji uloží a posílá v `hello.persona`. */
+  persona: PersonaSchema.optional(),
 });
 
 export const PlayLocalSoundSchema = z.object({
@@ -154,6 +166,8 @@ export const ResponseEndSchema = z.object({
   exchangeId: ExchangeIdSchema,
   reason: ResponseEndReasonSchema,
   metrics: MetricsSchema.optional(),
+  /** Celý text odpovědi, když `response_start.text` nesl jen její začátek. */
+  text: z.string().max(4000).optional(),
 });
 
 export const ErrorSchema = z.object({

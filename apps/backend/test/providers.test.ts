@@ -23,6 +23,8 @@ import {
 import {
   DEFAULT_PERSONALITY,
   FALLBACK_REPLY,
+  PERSONAS,
+  detectPersona,
   finalizeReply,
   systemPrompt,
   truncateAtSentence,
@@ -64,6 +66,16 @@ function streamed(chunks: number[][]): Response {
     }),
   );
 }
+
+/** Tělo `text/event-stream` z hotových událostí. */
+function sse(events: string[]): Response {
+  return streamed([[...new TextEncoder().encode(events.join(''))]]);
+}
+
+const event = (data: unknown): string =>
+  `event: ${(data as { type: string }).type}\ndata: ${JSON.stringify(data)}\n\n`;
+const delta = (text: string): string => event({ type: 'response.output_text.delta', delta: text });
+const COMPLETED = event({ type: 'response.completed', response: { status: 'completed' } });
 
 function pcmBytes(samples: number): number[] {
   const bytes: number[] = [];
@@ -361,7 +373,90 @@ describe('OpenAI', () => {
   });
 });
 
+describe('OpenAI streaming', () => {
+  const chatModel = (fetchImpl: Fetch) =>
+    new OpenAiChatModel(
+      'key',
+      { provider: 'openai', model: 'gpt-test', reasoningEffort: 'none', maxOutputTokens: 100 },
+      { name: undefined, personality: undefined },
+      300,
+      fetchImpl,
+    );
+  const collect = async (chunks: AsyncIterable<string>): Promise<string> => {
+    let text = '';
+    for await (const chunk of chunks) text += chunk;
+    return text;
+  };
+
+  it('yields text deltas from server-sent events split across network chunks', async () => {
+    const payload = [delta('Ahoj'), delta(', babičko'), delta('!'), COMPLETED].join('');
+    const bytes = [...new TextEncoder().encode(payload)];
+    // Hranice bloků uprostřed události i uprostřed vícebajtového znaku.
+    const cut = payload.indexOf('babi') + 5;
+    const { calls, fetchImpl } = fakeFetch(() =>
+      streamed([bytes.slice(0, 10), bytes.slice(10, cut), bytes.slice(cut)]),
+    );
+    const text = await collect(
+      chatModel(fetchImpl).replyStream(
+        { history: [], userText: 'Ahoj', persona: 'babicka' },
+        { signal: new AbortController().signal },
+      ),
+    );
+    expect(text).toBe('Ahoj, babičko!');
+    const sent = body(calls[0] as Call);
+    expect(sent.stream).toBe(true);
+    expect(String(sent.instructions)).toContain('babičko');
+  });
+
+  it('fails when the stream reports a failure or ends incomplete without text', async () => {
+    const failed = fakeFetch(() =>
+      sse([event({ type: 'response.failed', response: { error: { message: 'boom' } } })]),
+    );
+    const input = { history: [], userText: 'Ahoj' };
+    const options = { signal: new AbortController().signal };
+    await expect(collect(chatModel(failed.fetchImpl).replyStream(input, options))).rejects.toThrow(
+      /boom/,
+    );
+    const incomplete = fakeFetch(() =>
+      sse([
+        event({
+          type: 'response.incomplete',
+          response: { incomplete_details: { reason: 'max_output_tokens' } },
+        }),
+      ]),
+    );
+    await expect(
+      collect(chatModel(incomplete.fetchImpl).replyStream(input, options)),
+    ).rejects.toThrow(/max_output_tokens/);
+  });
+});
+
 describe('persona', () => {
+  it('builds a prompt for a named persona and keeps the safety rules', () => {
+    const prompt = systemPrompt({ persona: 'babicka', personality: 'Jsi líné.', maxChars: 300 });
+    expect(prompt).toContain('babičko');
+    expect(prompt).not.toContain('Jsi líné.');
+    expect(prompt).not.toContain('jako pro předškoláka');
+    expect(prompt).toContain('osobní údaje');
+    expect(systemPrompt({ persona: 'neznama', maxChars: 300 })).toBe(
+      systemPrompt({ maxChars: 300 }),
+    );
+  });
+
+  it('recognises "já jsem babička" only as a short introduction', () => {
+    expect(detectPersona('Ahoj morče, já jsem babička.')).toBe('babicka');
+    expect(detectPersona('Tady babi!')).toBe('babicka');
+    expect(detectPersona('Já jsem holka.')).toBe('default');
+    expect(detectPersona('Já jsem dnes byla u babičky.')).toBeUndefined();
+    expect(detectPersona('Babička peče buchty.')).toBeUndefined();
+    expect(detectPersona('Já jsem babička a ty jsi kdo?')).toBeUndefined();
+    expect(detectPersona('Kde je babička?')).toBeUndefined();
+  });
+
+  it('every persona has an id that fits the protocol', () => {
+    for (const id of Object.keys(PERSONAS)) expect(id).toMatch(/^[a-z0-9_]{1,32}$/);
+  });
+
   it('keeps the safety rules when the personality is replaced', () => {
     const prompt = systemPrompt({ personality: 'Jsi líné morče.', maxChars: 300 });
     expect(prompt).toContain('Jsi líné morče.');
@@ -463,12 +558,7 @@ describe('live exchange through the backend (fake APIs)', () => {
     });
     const { calls, fetchImpl } = fakeFetch(({ url }) => {
       if (url.endsWith('/v1/speech-to-text')) return json({ text: 'Co máš rád?' });
-      if (url.endsWith('/v1/responses')) {
-        return json({
-          status: 'completed',
-          output: [{ type: 'message', content: [{ type: 'output_text', text: 'Mrkev!' }] }],
-        });
-      }
+      if (url.endsWith('/v1/responses')) return sse([delta('Mrk'), delta('ev!'), COMPLETED]);
       return streamed([pcmBytes(8000)]);
     });
     // Autentizaci tady netestujeme: jen cesta audio → poskytovatelé → audio.

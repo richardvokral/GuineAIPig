@@ -5,7 +5,54 @@ import { ConversationStore } from '../src/history.js';
 import { DailyBudget, RateLimiter } from '../src/limits.js';
 import { MockSpeechToText, MockTextToSpeech, synthesizeSqueaks } from '../src/providers/mock.js';
 import { sleep } from '../src/providers/types.js';
+import { firstSegmentEnd, prefetch } from '../src/reply-stream.js';
 import { resolveRoute } from '../src/server.js';
+
+describe('reply in parts', () => {
+  it('finds the end of the first sentence once more text follows', () => {
+    expect(firstSegmentEnd('První věta je docela dlouhá.')).toBeUndefined();
+    expect(firstSegmentEnd('První věta je docela dlouhá. ')).toBeUndefined();
+    const raw = 'První věta je docela dlouhá. Druhá';
+    expect(raw.slice(0, firstSegmentEnd(raw))).toBe('První věta je docela dlouhá.');
+    // Krátké zvolání se neposílá zvlášť.
+    const squeak = 'Kvík! Mám se moc dobře, děkuju. A ty?';
+    expect(squeak.slice(0, firstSegmentEnd(squeak))).toBe('Kvík! Mám se moc dobře, děkuju.');
+    expect(firstSegmentEnd('Kvík! Ahoj! Jo')).toBeUndefined();
+  });
+
+  it('prefetch reads ahead, keeps the order and reports a source error on reading', async () => {
+    let produced = 0;
+    async function* source(fail: boolean): AsyncGenerator<number> {
+      for (let i = 1; i <= 3; i++) {
+        await sleep(1, new AbortController().signal);
+        produced = i;
+        yield i;
+      }
+      if (fail) throw new Error('source failed');
+    }
+    const ahead = prefetch(source(false));
+    await sleep(30, new AbortController().signal);
+    expect(produced).toBe(3);
+    const items: number[] = [];
+    for await (const item of ahead) items.push(item);
+    expect(items).toEqual([1, 2, 3]);
+
+    const failing = prefetch(source(true));
+    const read = async (): Promise<number[]> => {
+      const out: number[] = [];
+      for await (const item of failing) out.push(item);
+      return out;
+    };
+    await expect(read()).rejects.toThrow('source failed');
+  });
+
+  it('is on by default and REPLY_STREAMING=false turns it off', () => {
+    expect(loadConfig({}).ai.replyStreaming).toBe(true);
+    expect(loadConfig({ REPLY_STREAMING: 'true' }).ai.replyStreaming).toBe(true);
+    expect(loadConfig({ REPLY_STREAMING: 'false' }).ai.replyStreaming).toBe(false);
+    expect(loadConfig({ REPLY_STREAMING: '0' }).ai.replyStreaming).toBe(false);
+  });
+});
 
 describe('RateLimiter', () => {
   it('allows max events per window per key', () => {

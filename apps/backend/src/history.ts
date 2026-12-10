@@ -21,6 +21,11 @@ export class ConversationStore {
     this.entries.set(clientId, { turns: all.slice(-this.maxTurns), updatedAt: this.now() });
   }
 
+  /** Zapomene kontext klienta (změna osobnosti). */
+  clear(clientId: string): void {
+    this.entries.delete(clientId);
+  }
+
   get size(): number {
     return this.entries.size;
   }

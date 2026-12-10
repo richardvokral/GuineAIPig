@@ -185,6 +185,7 @@ proto v souboru musí zůstat i Wi-Fi a token).
 | `mic_gain_db` | 0–42 | 36 | Zesílení mikrofonu v dB (kroky po 6). |
 | `speech_thr` | 5–100 | 20 | Práh řeči v tisícinách plného rozsahu. |
 | `wake_cutoff` | 300–995 | 700 | Práh wake-up slova v tisícinách. Nižší = citlivější, víc falešných spuštění. |
+| `persona` | text | (výchozí) | Osobnost morčete, např. `babicka`. Platné názvy zná backend. |
 | `silence_ms` | 500–3000 | 1000 | Ticho, které ukončí promluvu. |
 | `follow_up_ms` | 0–10000 | 5000 | Čekání na další otázku, 0 = vypnuto. |
 
@@ -198,6 +199,16 @@ wake_cutoff,data,string,500
 Hlasitost jde změnit i hlasem: „Ahoj morče“ a po signálu „hlasitost 6“. Morče ji nastaví,
 uloží do stejného klíče `volume` a kvíkne novou hlasitostí. Pozdější zápis souboru hlasem
 nastavenou hodnotu přepíše (nebo vrátí na výchozí, když v souboru řádek `volume` není).
+
+Stejně funguje osobnost. Pro dárek ji jde přednastavit řádkem v souboru:
+
+```csv
+persona,data,string,babicka
+```
+
+Nebo hlasem: „Ahoj morče“ a po signálu „já jsem babička“. Morče odpoví už jako morče pro
+babičku a osobnost si uloží do klíče `persona`. Zpět na výchozí: „já jsem dítě“ (nebo kluk,
+holka). Osobnosti a jejich texty jsou v `apps/backend/src/providers/persona.ts`.
 
 ### Zvukové signály pro hledání závad
 

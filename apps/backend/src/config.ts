@@ -78,6 +78,11 @@ const EnvSchema = z.object({
     .default('none'),
   LLM_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(16).max(4000).default(400),
   REPLY_MAX_CHARS: z.coerce.number().int().min(50).max(2000).default(400),
+  // Odpověď po částech (PROTOCOL.md 4.6). `false` = původní chování: celá odpověď najednou.
+  REPLY_STREAMING: z
+    .enum(['true', 'false', '1', '0', ''])
+    .optional()
+    .transform((v) => v !== 'false' && v !== '0'),
   PIG_NAME: optionalText(40),
   PERSONA: optionalText(1500),
   OPENAI_API_KEY: optionalText(500),
@@ -138,6 +143,8 @@ export interface AiConfig {
   tts: { provider: TtsProvider; model: string; voice: string; speed?: number };
   /** Nejdelší odpověď ve znacích (zobrazí se i přečte stejná). */
   replyMaxChars: number;
+  /** První větu odpovědi poslat do TTS hned, zbytek za ní (PROTOCOL.md 4.6). */
+  replyStreaming: boolean;
   persona: { name: string | undefined; personality: string | undefined };
   keys: { openai: string | undefined; elevenlabs: string | undefined };
 }
@@ -220,6 +227,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       ...(e.TTS_SPEED !== undefined ? { speed: e.TTS_SPEED } : {}),
     },
     replyMaxChars: e.REPLY_MAX_CHARS,
+    replyStreaming: e.REPLY_STREAMING,
     persona: { name: e.PIG_NAME, personality: e.PERSONA },
     keys: { openai: e.OPENAI_API_KEY, elevenlabs: e.ELEVENLABS_API_KEY },
   };
