@@ -148,10 +148,16 @@ const SOUNDS = [
   },
 ];
 
+/** Špička každého zvuku po normalizaci (1 = plný rozsah). Malý reproduktor desky je tichý. */
+const PEAK = 0.9;
+
 function wav(samples) {
+  let peak = 0;
+  for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
+  const scale = peak > 0 ? PEAK / peak : 1;
   const data = Buffer.alloc(samples.length * 2);
   for (let i = 0; i < samples.length; i++) {
-    const v = Math.max(-1, Math.min(1, samples[i]));
+    const v = Math.max(-1, Math.min(1, samples[i] * scale));
     data.writeInt16LE(Math.round(v < 0 ? v * 0x8000 : v * 0x7fff), i * 2);
   }
   const header = Buffer.alloc(44);

@@ -133,6 +133,52 @@ Celý log od startu včetně stisků tlačítka (bez hesel, žádná v něm být
 co z kroků 2–6 fungovalo jinak, než je tu napsané. Podle toho se doplní ovladač ES8311,
 potom Wi-Fi a přihlášení zařízení k backendu (fáze 4) a tento návod se opraví.
 
+## 8. Wi-Fi a adresa backendu
+
+Portál pro nastavení Wi-Fi zatím není, údaje se zapisují přes USB do oddílu NVS. **Soubor
+s heslem nikdy neukládat do repozitáře.** Vyzkoušeno jen vytvoření souboru na PC, zápis do
+desky a připojení k Wi-Fi zatím ne.
+
+1. Nainstalovat generátor oddílu NVS (jednou):
+
+   ```powershell
+   python -m pip install esp-idf-nvs-partition-gen
+   ```
+
+2. V Poznámkovém bloku vytvořit `C:\morce\nastaveni.csv` (uložit jako UTF-8). Hodnoty bez
+   uvozovek; čárka v názvu sítě nebo v hesle formát rozbije:
+
+   ```csv
+   key,type,encoding,value
+   guineapig,namespace,,
+   wifi_ssid,data,string,NAZEV_SITE
+   wifi_pass,data,string,HESLO
+   backend_url,data,string,wss://ADRESA-BACKENDU/ws
+   ```
+
+   Síť musí být 2,4 GHz (ESP32-S3 neumí 5 GHz). Adresa backendu je adresa projektu backendu
+   na Vercelu s `wss://` na začátku a `/ws` na konci.
+
+3. Vytvořit obraz a zapsat ho na adresu oddílu `nvs` (0x9000, velikost 0x6000):
+
+   ```powershell
+   cd C:\morce
+   python -m esp_idf_nvs_partition_gen generate nastaveni.csv nastaveni.bin 0x6000
+   python -m esptool --chip esp32s3 --port COM5 write-flash 0x9000 nastaveni.bin
+   ```
+
+4. Otevřít log (krok 6) a sledovat řádky Wi-Fi a spojení s backendem.
+
+**Pozor na pořadí:** `merged-binary.bin` od adresy 0x0 nastavení smaže. Novou verzi firmwaru
+proto nahrávat buď před nastavením, nebo jen aplikaci, která nastavení zachová:
+
+```powershell
+python -m esptool --chip esp32s3 --port COM5 write-flash 0x10000 guineapig.bin
+```
+
+Backend na Vercelu vyžaduje token; dokud zařízení nemá vlastní přihlášení, spojení skončí
+odmítnutím (`unauthorized`) a morče zůstane offline.
+
 ## Údaje o desce z dokumentace M5Stack
 
 | Co | Hodnota |

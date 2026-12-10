@@ -213,8 +213,12 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 Deska je u Richarda a firmware na ní běží (10. 12. 2026, postup `docs/FIRST_FLASH.md`).
 Inicializace ES8311 je doplněná (`espressif/esp_codec_dev` 1.6.2, hlasitost a zesílení
 mikrofonu v Kconfig), **ověřená jen překladem** (ESP-IDF v6.1.1 v Dockeru, 10. 12. 2026).
-Další krok fáze 4: Richard nahraje nový artefakt z CI a po odpojení a připojení USB vyzkouší,
-jestli tlačítko hraje a jak hlasitě. Potom nastavení Wi-Fi a adresy backendu v NVS, přihlášení
+Richard (10. 12. 2026): s tímto firmwarem hraje reproduktor i po odpojení a připojení USB,
+hlasitost lepší, ale pořád malá. Lokální zvuky jsou proto nově normalizované na špičku 0,9
+(dřív 0,26–0,68; generátor `assets/sounds/generate.mjs`, platí i pro simulátor); na desce
+nevyzkoušeno. Zápis Wi-Fi do NVS z Windows: `docs/FIRST_FLASH.md` oddíl 8 (generátor ověřený
+na PC, na desce ne).
+Další krok fáze 4: nastavení Wi-Fi a adresy backendu v NVS, přihlášení
 zařízení k backendu (tokeny mají nejvýš 24 h, backend na Vercelu token vyžaduje; návrh čeká na
 Richardovo schválení) a log od startu po USB.
 
@@ -240,3 +244,4 @@ Richardovo schválení) a log od startu po USB.
 | 10. 12. 2026 | Deska dorazila. Návod na první nahrání z Windows `docs/FIRST_FLASH.md` podle dokumentace M5Stack (neověřený). |
 | 10. 12. 2026 | První nahrání firmwaru do Atomu: start, tlačítko a lokální zvuk fungují (Richard). |
 | 10. 12. 2026 | Inicializace kodeku ES8311 ve firmwaru (jen překlad), hlasitost a zesílení mikrofonu v Kconfig. |
+| 10. 12. 2026 | Kodek ES8311 na desce funguje (Richard); hlasitější lokální zvuky, návod na Wi-Fi přes NVS. |
