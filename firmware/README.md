@@ -154,9 +154,8 @@ Ve stejném menu je nastavení poslechu (stejné jako v simulátoru):
   poslouchá další otázku; když řeč nezazní, výměnu zruší (`cancel` s `no_speech`) a krátce
   kvíkne. 0 = vypnuto.
 - *Ticho, které ukončí promluvu* (`CONFIG_GUINEAPIG_SILENCE_MS`, 500–3000 ms, výchozí 1000).
-- *Práh řeči* (`CONFIG_GUINEAPIG_SPEECH_THRESHOLD_PERMILLE`, 5–100, výchozí 20 = RMS 0,02).
-  **Na desce nevyzkoušený:** hodnota je převzatá ze simulátoru a bude ji potřeba doladit podle
-  skutečného mikrofonu a zesílení ES8311.
+- *Práh řeči* (`CONFIG_GUINEAPIG_SPEECH_THRESHOLD_PERMILLE`, 5–100, výchozí 40 = RMS 0,04;
+  simulátor má 20). Podle měření na desce se zesílením mikrofonu 36 dB: řeč 84–271, ruch až 31.
 
 Po aktivaci (tlačítko, wake-up slovo) čeká morče na řeč 5 s; když nikdo nepromluví, skončí
 stejně jako konverzace (`no_speech`, krátké kvíknutí).

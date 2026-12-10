@@ -29,12 +29,11 @@ menu "GuineAIPig"
     config GUINEAPIG_SPEECH_THRESHOLD_PERMILLE
         int "Práh řeči (tisíciny plného rozsahu)"
         range 5 100
-        default 20
+        default 40
         help
             Hlasitost bloku z mikrofonu (RMS v tisícinách plného rozsahu), od které se blok
-            počítá jako řeč. 20 = 0,02, stejně jako výchozí hodnota v simulátoru.
-            Na desce zatím nevyzkoušeno: hodnotu bude potřeba doladit podle skutečného
-            mikrofonu a zesílení kodeku ES8311.
+            počítá jako řeč. Simulátor má výchozích 20 (0,02). Změřeno na desce se zesílením
+            mikrofonu 36 dB: řeč dává bloky 84-271, ruch v místnosti až 31, proto 40.
 
     config GUINEAPIG_SPEAKER_VOLUME_DB
         int "Hlasitost reproduktoru (dB)"

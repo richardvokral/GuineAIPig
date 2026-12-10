@@ -196,7 +196,7 @@ hostové testy prošly. Audio ovladače a Wi-Fi portál nejsou laděné naslepo.
 | Co | Čím |
 | --- | --- |
 | Zkouška mikrofonu a AEC | Richard musí zapsat Wi-Fi a token do desky (`docs/FIRST_FLASH.md` oddíl 8) |
-| České wake-up slovo na zařízení | Zkouška na desce (Richard); ověření modelu dětskými hlasy |
+| České wake-up slovo na zařízení | Funguje Richardovým hlasem; chybí měření falešných spuštění a dětské hlasy |
 
 ## Další krok
 
@@ -239,9 +239,14 @@ odpověď hlasem → další otázka bez tlačítka (4 výměny za sebou), mlče
 výchozí práh 0,70): mikrofon běží v klidu pořád, mimo přehrávání. Ověřeno hostovými testy
 na syntetických nahrávkách (65/65: „Ahoj morče“ ano, „Ahoj mami“, ticho a zvuky morčete ne)
 a překladem (aplikace 1,5 MB, 51 % oddílu volných). **Na desce nevyzkoušeno.**
-Další krok fáze 4/5: Richard nahraje jen aplikaci (0x10000) a vyzkouší „Ahoj morče“; podle
-řádků `wake-up slovo:` a `mikrofon:` doladit práh, zesílení a práh řeči. Potom úklid
-diagnostiky, log od startu, provisioning Wi-Fi.
+**Richard (10. 12. 2026, log v chatu): wake-up slovo na desce funguje („celkem to běhá“).**
+V logu 3 detekce „Ahoj morče“ a jedno „skoro“ (p=0,60) s prahem 0,70; po detekci proběhly
+konverzace o několika výměnách, se zesílením 36 dB dává řeč bloky 84–271 ‰. Obnova spojení
+(4006) uprostřed odpovědi proběhla bez přerušení. Počet pokusů, falešná spuštění a doba
+inference nezapsané; děti nezkoušely. Dvakrát šel na backend jen ruch (bloky 23 a 31 ‰)
+a morče zahrálo zvuk chyby (`no_speech`); výchozí práh řeči je proto nově 40 ‰ (nevyzkoušeno).
+Další krok: Richard vyzkouší nový práh řeči a delší provoz (falešná spuštění); potom úklid
+diagnostiky, log od startu, provisioning Wi-Fi (fáze 4) a zkouška s dětmi (fáze 5).
 
 ## Historie
 
@@ -270,3 +275,4 @@ diagnostiky, log od startu, provisioning Wi-Fi.
 | 10. 12. 2026 | Morče na desce online (Wi-Fi, TLS, token); mikrofon vrací `no_speech`, přidaná diagnostika. |
 | 10. 12. 2026 | Mikrofon: čtení z I2S vrací dva kanály, firmware bere jen mikrofonní. |
 | 10. 12. 2026 | Povídání na desce funguje (Richard). Wake-up slovo ve firmwaru, ověřené jen na PC. |
+| 10. 12. 2026 | Wake-up slovo na desce funguje Richardovým hlasem; práh řeči 40 ‰. |
