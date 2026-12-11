@@ -20,7 +20,7 @@ s hostovými testy proti sdíleným fixtures a oddělené adaptéry pro audio, s
 | `components/guineapig_core/`    | **Jádro: čisté C++17 bez ESP-IDF.** Konstanty protokolu, kodek všech zpráv z `PROTOCOL.md` (cJSON), port `deviceStep`, `watchdogMs`, `networkEvent` a počátečního stavu, prodleva reconnectu a politika kódů zavření, klient protokolu (port `GuineaPigClient`), řadič zařízení, detektor ticha (port `SilenceDetector`) a čtení WAV. Rozhraní adaptérů v `ports.hpp`. |
 | `components/guineapig_network/` | Adaptér sítě: Wi-Fi stanice a `WebSocketTransport` nad `esp_websocket_client`. **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                                                                                  |
 | `components/guineapig_audio/`   | Adaptér audia: I2S (mikrofon i reproduktor přes ES8311), pin zesilovače, nastavení kodeku ES8311 přes I2C (`espressif/esp_codec_dev`). Přehrávání na desce hrálo; nastavení kodeku a mikrofon **na desce nevyzkoušené**. |
-| `components/guineapig_wakeword/` | Detektor wake-up slova „Ahoj morče“ (microWakeWord): model z `wakeword/models` vložený do firmwaru, TensorFlow Lite Micro a příznaky microfrontend. Zdroják detektoru nezná ESP-IDF a běží i v hostových testech. **Na desce nevyzkoušeno.** |
+| `components/guineapig_wakeword/` | Detektor wake-up slova (microWakeWord): modely „Ahoj morče“ a záložní „Ahoj“ z `wakeword/models` vložené do firmwaru (vybírá klíč `wake_word` v NVS), TensorFlow Lite Micro a příznaky microfrontend. Zdroják detektoru nezná ESP-IDF a běží i v hostových testech. **Na desce nevyzkoušeno.** |
 | `components/guineapig_storage/` | Nastavení v NVS (Wi-Fi, adresa backendu, token). **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                                                                                                                |
 | `main/`                         | `app_main`: zapojení jádra a adaptérů, jedna smyčka událostí, tlačítko, piny desky (`board.hpp`), lokální zvuky z `assets/sounds/` vložené do firmwaru, `Kconfig.projbuild` s adresou backendu a nastavením poslechu.                                                                                                |
 | `host_tests/`                   | Samostatný CMake projekt bez ESP-IDF: testy jádra (doctest) proti `packages/protocol/fixtures`.                                                                                                                                                                                                                        |
@@ -143,7 +143,7 @@ Ve stejném menu je hlasitost reproduktoru (`CONFIG_GUINEAPIG_VOLUME_LEVEL`, 0�
 0–42 dB, výchozí 36; s 24 dB byla řeč na desce těsně nad prahem).
 
 Hodnoty z menu jsou jen výchozí. Na konkrétní desce je přepisují klíče v NVS (`volume`,
-`mic_gain_db`, `speech_thr`, `wake_cutoff`, `silence_ms`, `follow_up_ms`; tabulka
+`mic_gain_db`, `speech_thr`, `wake_word`, `wake_cutoff`, `silence_ms`, `follow_up_ms`; tabulka
 v [docs/FIRST_FLASH.md](../docs/FIRST_FLASH.md), oddíl 8), takže ladění nevyžaduje nový
 firmware. Klíč `volume` přepisuje i hlasový příkaz „hlasitost 8“ (`play_local_sound.volume`,
 protokol 1.6.0). Čtou se jednou při startu.
@@ -157,7 +157,10 @@ začátek krátkých zvuků (signál poslechu má 130 ms). Délka je odhad, na d
 Po startu morče jednou kvíkne (firmware a zvuk běží) a po prvním připojení k Wi-Fi dvakrát.
 
 Wake-up slovo: `CONFIG_GUINEAPIG_WAKE_WORD` (výchozí zapnuto) a práh
-`CONFIG_GUINEAPIG_WAKE_WORD_CUTOFF_PERMILLE` (300–995, výchozí 700). V logu se objevuje
+`CONFIG_GUINEAPIG_WAKE_WORD_CUTOFF_PERMILLE` (300–995, výchozí 700). Ve firmwaru je i záložní
+model „Ahoj“ (práh `CONFIG_GUINEAPIG_WAKE_WORD_800_PERMILLE`, výchozí 800); přepíná se
+klíčem `wake_word` v NVS (`ahoj_morce` / `ahoj`), výchozí volbu dává
+`CONFIG_GUINEAPIG_WAKE_WORD_DEFAULT_AHOJ`. Model „Ahoj“ je **na desce nevyzkoušený**. V logu se objevuje
 `wake-up slovo: DETEKCE`, `skoro, p=…` (nejvýš jednou za sekundu, od 0,3) a jednou po startu
 nejdelší doba zpracování bloku.
 

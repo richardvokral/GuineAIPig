@@ -6,7 +6,7 @@
 #   export PYTHONPATH=$PWD/micro-wake-word
 -r requirements.txt
 ai-edge-litert==2.4.1
-audio-metadata==0.12.0
+audio-metadata==0.11.1
 audiomentations==0.43.1
 datasets==3.6.0  # 4+ potřebuje k dekódování audia torchcodec (PyTorch)
 mmap-ninja==0.9.0

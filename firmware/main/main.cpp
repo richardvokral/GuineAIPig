@@ -241,7 +241,21 @@ extern "C" void app_main(void) {
 #if CONFIG_GUINEAPIG_WAKE_WORD
   static WakeWordDetector wakeWord;
   {
-    EmbeddedModel model = embeddedWakeWordModel();
+    // Model podle klíče wake_word v NVS; neznámá hodnota = výchozí z Kconfig.
+#if CONFIG_GUINEAPIG_WAKE_WORD_DEFAULT_AHOJ
+    WakeWordModel wakeWordModel = WakeWordModel::ahoj;
+#else
+    WakeWordModel wakeWordModel = WakeWordModel::ahoj_morce;
+#endif
+    if (const auto stored = settings.getString(settings_key::kWakeWord)) {
+      if (const auto parsed = wakeWordModelFromName(*stored)) {
+        wakeWordModel = *parsed;
+      } else {
+        ESP_LOGW(kTag, "nastavení wake_word=\"%s\" neznám (ahoj_morce, ahoj), platí výchozí",
+                 stored->c_str());
+      }
+    }
+    EmbeddedModel model = embeddedWakeWordModel(wakeWordModel);
     // Formát modelu (FlatBuffers) čte čísla přímo z paměti a čeká zarovnání; vložený soubor
     // ho nezaručuje, v tom případě se model zkopíruje do zarovnané paměti.
     if (reinterpret_cast<uintptr_t>(model.data) % 16 != 0) {
@@ -255,12 +269,17 @@ extern "C" void app_main(void) {
     options.model = model.data;
     options.modelSize = model.size;
     const int cutoff = intSetting(settings, settings_key::kWakeCutoff,
-                                  CONFIG_GUINEAPIG_WAKE_WORD_CUTOFF_PERMILLE, 300, 995);
+                                  wakeWordModel == WakeWordModel::ahoj
+                                      ? CONFIG_GUINEAPIG_WAKE_WORD_AHOJ_CUTOFF_PERMILLE
+                                      : CONFIG_GUINEAPIG_WAKE_WORD_CUTOFF_PERMILLE,
+                                  300, 995);
     options.cutoff = cutoff / 1000.0;
+    // Okno podle manifestu modelu (wakeword/models/*.json): krátké „Ahoj“ potřebuje delší.
+    options.slidingWindow = wakeWordModel == WakeWordModel::ahoj ? 10 : 7;
     if (wakeWord.begin(options)) {
-      ESP_LOGI(kTag, "wake-up slovo: model %u B, tenzory %u B, prah %d promile",
-               static_cast<unsigned>(model.size), static_cast<unsigned>(wakeWord.arenaUsed()),
-               cutoff);
+      ESP_LOGI(kTag, "wake-up slovo: %s, model %u B, tenzory %u B, prah %d promile",
+               wakeWordModelName(wakeWordModel).data(), static_cast<unsigned>(model.size),
+               static_cast<unsigned>(wakeWord.arenaUsed()), cutoff);
       // Běží v úloze mikrofonu; smyčce jde jen událost.
       callbacks.idleAudio = [](const int16_t* samples, std::size_t count, bool resumed) {
         static int64_t lastReportMs = 0;

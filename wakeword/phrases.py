@@ -1,4 +1,4 @@
-"""Texty a hlasy pro syntetické vzorky wake-up slova „Ahoj morče“ (docs/DECISIONS.md)."""
+"""Texty a hlasy pro syntetické vzorky wake-up slov „Ahoj morče“ a „Ahoj“ (docs/DECISIONS.md)."""
 
 WAKE_WORD = "Ahoj morče"
 
@@ -49,6 +49,59 @@ ADVERSARIAL_TEXTS = [
     "Ach jo, moc",
     "Ahoj, mor",
 ]
+
+# Záložní wake-up slovo „Ahoj“ (samostatný model). Spouští ho záměrně každé „Ahoj …“
+# („Ahoj mami“), proto jsou podobné věty jiné: slova podobná zvukem, ne pozdravy s „Ahoj“.
+AHOJ_POSITIVE_TEXTS = [
+    "Ahoj",
+    "Ahoj!",
+    "Ahoj.",
+    "Ahoj?",
+    "Ahoj, ahoj!",
+]
+
+AHOJ_ADVERSARIAL_TEXTS = [
+    "Aha",
+    "Ahá",
+    "Ach jo",
+    "Ano",
+    "A co?",
+    "A hop",
+    "A hraj",
+    "A dej",
+    "A hoří",
+    "A hodně",
+    "Na hoře",
+    "Hoj",
+    "Hej",
+    "Haló",
+    "Čau",
+    "Nazdar",
+    "Dobrý den",
+    "Pokoj",
+    "Nápoj",
+    "Náboj",
+    "Postoj",
+    "Výboj",
+    "Souboj",
+    "Stroj",
+    "Olej",
+    "Moje",
+    "Tvoje",
+    "Dvoje",
+    "Okoun",
+    "Morče",
+    "To je moje morče",
+    "Kde je morče?",
+    "Mohl bych dostat čaj?",
+    "Je tam moc lidí",
+]
+
+# Sady vět podle wake-up slova (`generate_samples.py --word`).
+WORDS = {
+    "ahoj_morce": (POSITIVE_TEXTS, ADVERSARIAL_TEXTS),
+    "ahoj": (AHOJ_POSITIVE_TEXTS, AHOJ_ADVERSARIAL_TEXTS),
+}
 
 # OpenAI gpt-4o-mini-tts. Tři hlasy jsou jen pro test (jiní „mluvčí“ než v tréninku).
 OPENAI_TRAIN_VOICES = [

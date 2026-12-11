@@ -1,6 +1,6 @@
 # Stav projektu
 
-**Poslední aktualizace:** 10. 12. 2026  
+**Poslední aktualizace:** 11. 12. 2026  
 **Aktuální fáze:** 3 — Firmware v cloudu **hotová** (CI build a artefakty). **Fáze 4 začala:** firmware na desce startuje, tlačítko a lokální zvuk fungují. Fáze 2 hotová v simulátoru. **Fáze 1 hotová:** nasazeno na Vercelu, simulátor se skutečným mikrofonem a skutečnou AI (`AI_MODE=live`) funguje (ověřil Richard). Fáze 4+ potřebují desku. **Wake-up slovo „Ahoj morče“:** první model microWakeWord natrénovaný jen na syntetických hlasech, změřený a připravený k testu na PC; skutečnými hlasy ani na desce neověřený.
 
 ## Hotovo
@@ -269,6 +269,18 @@ provisioning Wi-Fi (fáze 4) a zkouška s dětmi (fáze 5). Otevřené: další 
 v úsporném režimu morče po signálu poslouchá až po navázání spojení (první slova se mohou
 ztratit), nové trénování wake-up slova s Richardovými nahrávkami.
 
+**Záložní wake-up slovo „Ahoj“ (11. 12. 2026, na desce ani skutečným hlasem nevyzkoušeno):**
+druhý model `wakeword/models/ahoj.tflite` (62 kB), natrénovaný v cloudu stejným postupem jen
+ze syntetických hlasů (1 074 placených požadavků OpenAI TTS). Spouští ho záměrně každé
+„Ahoj …“ včetně „Ahoj mami“. Měření `evaluate.py` (okno 10): práh 0,90 → 4,2 % nespuštěno
+(11,1 % s hlukem), 0,41 falešného spuštění za hodinu čtené češtiny; práh 0,80 (výchozí na
+desce) → 2,8 % / 9,7 % / 0,82 za hodinu. „Ahoj morče“ mělo na stejné řeči 0. Oba modely jsou
+ve firmwaru, běží jeden; vybírá klíč `wake_word` v NVS (`ahoj_morce` výchozí, `ahoj`),
+`wake_cutoff` platí pro vybraný model (`docs/FIRST_FLASH.md`, oddíl 8). Ověřeno:
+`check_model.py` (oba modely), hostové testy 71/71, překlad ESP-IDF v6.1.1 v Dockeru
+(aplikace 1,62 MB, 48 % oddílu volných). Další krok: Richard nahraje firmware z CI, zapíše
+`wake_word,data,string,ahoj` a vyzkouší; na PC `listen.py --config models/ahoj.json`.
+
 ## Historie
 
 | Datum | Co se stalo |
@@ -299,3 +311,4 @@ ztratit), nové trénování wake-up slova s Richardovými nahrávkami.
 | 10. 12. 2026 | Wake-up slovo na desce funguje Richardovým hlasem; práh řeči 40 ‰. |
 | 10. 12. 2026 | Odpověď po částech, osobnosti morčete („já jsem babička“), protokol 1.7.0. |
 | 10. 12. 2026 | Ladicí hodnoty v NVS, příkaz „hlasitost N“ (protokol 1.6.0), kvíknutí po startu a po Wi-Fi; práh řeči zpět 20 ‰. |
+| 11. 12. 2026 | Záložní wake-up slovo „Ahoj“: druhý model, oba ve firmwaru, přepínání klíčem `wake_word` v NVS. |

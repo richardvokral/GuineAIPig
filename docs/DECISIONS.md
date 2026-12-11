@@ -42,6 +42,19 @@ Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případn
 - **Model LLM se dál nastavuje jen proměnnou `LLM_MODEL`.** Změna z administrace by
   potřebovala trvalé úložiště, které projekt nemá; zatím jen návrh.
 
+## 11. 12. 2026 — Záložní wake-up slovo „Ahoj“
+
+Richard: „Můžeme zkusit natrénovat ještě wake-up word jenom ‚Ahoj‘ … chci to jako zálohu“,
+s přepínáním nastavením.
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Druhý samostatný model `wakeword/models/ahoj.tflite`, stejný postup, data i licence jako „Ahoj morče“ (jen nekomerčně); 1 074 požadavků OpenAI TTS | Jeden model microWakeWord zná jedno slovo. Hlavní model „Ahoj“ naopak odmítá, nejde jen snížit práh. |
+| Negativa modelu „Ahoj“ jsou zvukově podobná slova, ne věty „Ahoj mami“ | Po „Ahoj“ model neví, co přijde; každé „Ahoj …“ ho spustí. S tím se počítá, je to záloha. |
+| Oba modely jsou ve firmwaru (2 × 62 kB), běží vždy jen jeden; vybírá klíč `wake_word` v NVS (`ahoj_morce` výchozí, `ahoj`), výchozí volba v Kconfig | Přepnutí bez nového firmwaru. Dva modely současně by zdvojily výpočet a paměť bez užitku. |
+| Model „Ahoj“: okno 10 inferencí, manifest 0,90, výchozí práh na desce 0,80 | `evaluate.py`: jediné okno s nejvýš 0,5 falešného spuštění za hodinu čtené řeči. Na desce níž ze stejného důvodu jako u „Ahoj morče“ (skutečný hlas dává nižší pravděpodobnosti); neověřeno. |
+| `audio-metadata` připnuté na 0.11.1 | Verze 0.12.0 v `requirements-train.txt` na PyPI neexistuje, instalace padala. |
+
 ## 10. 12. 2026 — Wake-up slovo ve firmwaru (předstih fáze 5)
 
 Richard po prvním povídání s deskou: „můžeme zkusit ten wake-up word“.

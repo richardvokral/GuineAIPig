@@ -1,12 +1,13 @@
 """Vygeneruje syntetické vzorky pro trénink wake-up slova (16 kHz, mono, 16 bit WAV).
+Slovo se volí přes `--word` (ahoj_morce nebo ahoj), každé slovo má vlastní `--out`.
 
 Zdroje: české hlasy Piper (lokálně, zdarma) a OpenAI gpt-4o-mini-tts (placené, klíč
 v proměnné OPENAI_API_KEY). Výstup patří mimo repozitář; skript je idempotentní
 (existující soubory přeskočí), takže ho jde spustit znovu po přerušení.
 
 Struktura výstupu:
-  <out>/positive/train/*.wav       „Ahoj morče“ (Piper + tréninkové hlasy OpenAI)
-  <out>/positive/test/*.wav        „Ahoj morče“ jen hlasy OpenAI vyhrazené pro test
+  <out>/positive/train/*.wav       wake-up slovo (Piper + tréninkové hlasy OpenAI)
+  <out>/positive/test/*.wav        wake-up slovo jen od hlasů OpenAI vyhrazených pro test
   <out>/adversarial/train/*.wav    podobné věty, které spustit nesmí
   <out>/adversarial/test/*.wav
 """
@@ -28,13 +29,7 @@ from pathlib import Path
 import numpy as np
 from scipy.signal import resample_poly
 
-from phrases import (
-    ADVERSARIAL_TEXTS,
-    OPENAI_INSTRUCTIONS,
-    OPENAI_TEST_VOICES,
-    OPENAI_TRAIN_VOICES,
-    POSITIVE_TEXTS,
-)
+from phrases import OPENAI_INSTRUCTIONS, OPENAI_TEST_VOICES, OPENAI_TRAIN_VOICES, WORDS
 
 SAMPLE_RATE = 16000
 OPENAI_SAMPLE_RATE = 24000
@@ -179,7 +174,9 @@ def main() -> None:
     parser.add_argument("--openai-adversarial-per-voice", type=int, default=30)
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--word", choices=sorted(WORDS), default="ahoj_morce", help="Sada vět z phrases.py")
     args = parser.parse_args()
+    POSITIVE_TEXTS, ADVERSARIAL_TEXTS = WORDS[args.word]
 
     if args.piper_voices:
         made = piper_samples(

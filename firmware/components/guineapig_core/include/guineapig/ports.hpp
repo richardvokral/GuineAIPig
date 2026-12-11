@@ -69,6 +69,8 @@ inline constexpr std::string_view kVolume = "volume";
 inline constexpr std::string_view kMicGainDb = "mic_gain_db";
 /** Práh řeči v tisícinách plného rozsahu (5–100). */
 inline constexpr std::string_view kSpeechThreshold = "speech_thr";
+/** Wake-up slovo: "ahoj_morce" (výchozí) nebo záložní "ahoj". */
+inline constexpr std::string_view kWakeWord = "wake_word";
 /** Práh wake-up slova v tisícinách (300–995), nižší = citlivější. */
 inline constexpr std::string_view kWakeCutoff = "wake_cutoff";
 /** Ticho, které ukončí promluvu, v ms (500–3000). */

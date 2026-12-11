@@ -184,7 +184,8 @@ proto v souboru musí zůstat i Wi-Fi a token).
 | `volume` | 0–10 | 8 | Hlasitost reproduktoru. 0 = ticho, krok 3 dB, 9 a 10 mohou zkreslovat. |
 | `mic_gain_db` | 0–42 | 36 | Zesílení mikrofonu v dB (kroky po 6). |
 | `speech_thr` | 5–100 | 20 | Práh řeči v tisícinách plného rozsahu. |
-| `wake_cutoff` | 300–995 | 700 | Práh wake-up slova v tisícinách. Nižší = citlivější, víc falešných spuštění. |
+| `wake_word` | `ahoj_morce`, `ahoj` | `ahoj_morce` | Které wake-up slovo morče poslouchá. `ahoj` je záloha: reaguje na samotné „Ahoj“ (i „Ahoj mami“), takže se spouští častěji omylem. |
+| `wake_cutoff` | 300–995 | 700 („Ahoj morče“), 800 („Ahoj“) | Práh právě vybraného wake-up slova v tisícinách. Nižší = citlivější, víc falešných spuštění. |
 | `persona` | text | (výchozí) | Osobnost morčete, např. `babicka`. Platné názvy zná backend. |
 | `silence_ms` | 500–3000 | 1000 | Ticho, které ukončí promluvu. |
 | `follow_up_ms` | 0–10000 | 5000 | Čekání na další otázku, 0 = vypnuto. |
@@ -195,6 +196,15 @@ Příklad řádků navíc (citlivější wake-up slovo, tišší reproduktor):
 volume,data,string,6
 wake_cutoff,data,string,500
 ```
+
+Přepnutí na záložní wake-up slovo „Ahoj“ (oba modely jsou ve firmwaru, nový firmware není
+potřeba; zpět řádek smazat nebo napsat `ahoj_morce`):
+
+```csv
+wake_word,data,string,ahoj
+```
+
+Po startu je v logu řádek `wake-up slovo: ahoj, model … B, … prah … promile`.
 
 Hlasitost jde změnit i hlasem: „Ahoj morče“ a po signálu „hlasitost 6“. Morče ji nastaví,
 uloží do stejného klíče `volume` a kvíkne novou hlasitostí. Pozdější zápis souboru hlasem

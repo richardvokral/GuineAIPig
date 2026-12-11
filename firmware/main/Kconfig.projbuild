@@ -58,15 +58,24 @@ menu "GuineAIPig"
             Na desce lze přepsat klíčem "mic_gain_db" v NVS.
 
     config GUINEAPIG_WAKE_WORD
-        bool "Wake-up slovo „Ahoj morče“"
+        bool "Wake-up slovo („Ahoj morče“ nebo „Ahoj“)"
         default y
         help
-            Morče v klidu poslouchá mikrofon a na „Ahoj morče“ se aktivuje jako po stisku
-            tlačítka. Model wakeword/models/ahoj_morce.tflite je natrénovaný jen na
-            syntetických hlasech; na desce zatím nevyzkoušeno.
+            Morče v klidu poslouchá mikrofon a na wake-up slovo se aktivuje jako po stisku
+            tlačítka. Ve firmwaru jsou oba modely (wakeword/models/ahoj_morce.tflite
+            a ahoj.tflite), natrénované jen na syntetických hlasech. Který poslouchá, určuje
+            klíč "wake_word" v NVS ("ahoj_morce" nebo "ahoj"); bez něj platí volba níže.
+
+    config GUINEAPIG_WAKE_WORD_DEFAULT_AHOJ
+        bool "Výchozí wake-up slovo je záložní „Ahoj“"
+        depends on GUINEAPIG_WAKE_WORD
+        default n
+        help
+            Vypnuto = „Ahoj morče“. Samotné „Ahoj“ je krátké a zazní i v běžné řeči
+            („Ahoj mami“), proto má víc falešných spuštění; je to záloha.
 
     config GUINEAPIG_WAKE_WORD_CUTOFF_PERMILLE
-        int "Práh wake-up slova (tisíciny)"
+        int "Práh wake-up slova „Ahoj morče“ (tisíciny)"
         depends on GUINEAPIG_WAKE_WORD
         range 300 995
         default 700
@@ -74,5 +83,16 @@ menu "GuineAIPig"
             Průměrná pravděpodobnost v okně, od které se „Ahoj morče“ počítá. Manifest modelu
             doporučuje 970 (syntetické hlasy); Richardovi na PC fungovalo 700. Nižší = citlivější,
             ale víc falešných spuštění. Na desce lze přepsat klíčem "wake_cutoff" v NVS.
+
+    config GUINEAPIG_WAKE_WORD_AHOJ_CUTOFF_PERMILLE
+        int "Práh záložního wake-up slova „Ahoj“ (tisíciny)"
+        depends on GUINEAPIG_WAKE_WORD
+        range 300 995
+        default 800
+        help
+            Totéž pro model „Ahoj“ (okno 10 inferencí místo 7). Manifest wakeword/models/ahoj.json
+            doporučuje 900 (syntetické hlasy); výchozí je níž, protože skutečný hlas dával
+            u „Ahoj morče“ nižší pravděpodobnosti. Na desce nevyzkoušeno. Klíč "wake_cutoff"
+            v NVS platí pro ten model, který je právě vybraný.
 
 endmenu
