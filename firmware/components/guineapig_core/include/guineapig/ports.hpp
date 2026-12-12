@@ -56,6 +56,9 @@ class SettingsStore {
 namespace settings_key {
 inline constexpr std::string_view kWifiSsid = "wifi_ssid";
 inline constexpr std::string_view kWifiPassword = "wifi_pass";
+// Další sítě: wifi_ssid2 až wifi_ssid5 a wifi_pass2 až wifi_pass5 (guineapig/setup.hpp).
+/** Heslo stránky nastavení a vlastního hotspotu (8–63 znaků); bez něj obojí neběží. */
+inline constexpr std::string_view kSetupPassword = "setup_pass";
 /** Přepíše adresu backendu z Kconfig (CONFIG_GUINEAPIG_BACKEND_URL). */
 inline constexpr std::string_view kBackendUrl = "backend_url";
 /** Token zařízení pro `hello.token` (tokeny zařízení doplní fáze 4). */

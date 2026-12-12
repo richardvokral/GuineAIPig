@@ -42,6 +42,22 @@ Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případn
 - **Model LLM se dál nastavuje jen proměnnou `LLM_MODEL`.** Změna z administrace by
   potřebovala trvalé úložiště, které projekt nemá; zatím jen návrh.
 
+## 12. 12. 2026 — Nastavení z mobilu, více Wi-Fi sítí, hotspot
+
+Richard: nastavení morčete přes jeho IP adresu z mobilu, více Wi-Fi sítí, heslo v souboru
+nastavení, soubor jako `.txt`. Editor person (Neon) a nahrávky hlasů zatím ne.
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Stránku nastavení servíruje samo morče (`esp_http_server`, port 80), ne backend | Funguje i bez internetu a v hotspotu; Wi-Fi hesla se neposílají na server (PRD 5). |
+| Přístup jen s heslem `setup_pass` z NVS (HTTP Basic, 8–63 znaků); bez něj stránka ani hotspot neběží | Richard chce heslo v souboru nastavení. Stejné heslo má hotspot (WPA2), žádné výchozí heslo ve firmwaru. |
+| Obyčejné HTTP, kontrola hlavičky Origin, tajné hodnoty se nezobrazují | TLS s důvěryhodným certifikátem v místní síti nejde; riziko odposlechu ve vlastní Wi-Fi je zapsané v návodu. |
+| Až 5 sítí v klíčích `wifi_ssid`, `wifi_ssid2` … `wifi_ssid5`; vybírá se nejsilnější známá síť z hledání | Zpětně slučitelné s dosavadním souborem; přenos mezi domácnostmi bez přehrávání (PRD 3.4). |
+| Hotspot `Morce-XXXX` po dvou hledáních bez známé sítě nebo po držení tlačítka 5 s; bez captive portálu, adresa 192.168.4.1 | PRD 3.4. Captive portál (DNS) je další kód; adresa je v návodu. |
+| Po uložení restart | Všechna nastavení se čtou jednou při startu; nejjednodušší a vratné. |
+| `espressif/mdns` 1.15.1 (Apache-2.0, ověřeno v `license.txt` balíku) pro `morce.local` | IP adresa se bez displeje špatně zjišťuje. |
+| Soubor nastavení se jmenuje `nastaveni.txt` | Formát se nemění; generátor NVS příponu neřeší (ověřeno). |
+
 ## 11. 12. 2026 — Záložní wake-up slovo „Ahoj“
 
 Richard: „Můžeme zkusit natrénovat ještě wake-up word jenom ‚Ahoj‘ … chci to jako zálohu“,

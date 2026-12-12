@@ -63,6 +63,7 @@ M5Stack Atom VoiceS3R (SKU C126-ECHO) s modulem **ESP32-S3-PICO-1-N8R8**:
 | `espressif/esp-idf-ci-action`                       | `v1.2.0`                                                                    | `.github/workflows/ci.yml`                         | MIT        |
 | `espressif/cjson` (registr komponent)               | `==1.7.19~2` (cJSON 1.7.19)                                                 | `components/guineapig_core/idf_component.yml`      | MIT        |
 | `espressif/esp_codec_dev` (registr komponent)        | `==1.6.2`                                                                   | `components/guineapig_audio/idf_component.yml`     | Apache-2.0 |
+| `espressif/mdns` (registr komponent) | `==1.15.1` | `components/guineapig_network/idf_component.yml` | Apache-2.0 |
 | `espressif/esp-tflite-micro` (registr komponent, s ním `espressif/esp-nn` 1.6.0) | `==1.4.4` | `components/guineapig_wakeword/idf_component.yml` | Apache-2.0 |
 | `esphome/esp-micro-speech-features` (registr komponent) | `==1.2.3` | `components/guineapig_wakeword/idf_component.yml` | Apache-2.0 |
 | `espressif/esp_websocket_client` (registr komponent) | `==1.8.0`                                                                   | `components/guineapig_network/idf_component.yml`   | Apache-2.0 |
@@ -147,6 +148,12 @@ Hodnoty z menu jsou jen výchozí. Na konkrétní desce je přepisují klíče v
 v [docs/FIRST_FLASH.md](../docs/FIRST_FLASH.md), oddíl 8), takže ladění nevyžaduje nový
 firmware. Klíč `volume` přepisuje i hlasový příkaz „hlasitost 8“ (`play_local_sound.volume`,
 protokol 1.6.0). Čtou se jednou při startu.
+
+Nastavení jde měnit i z mobilu: stránka na `http://morce.local` (port 80, heslo `setup_pass`),
+až pět Wi-Fi sítí (`wifi_ssid` až `wifi_ssid5`) a vlastní hotspot `Morce-XXXX`, když žádná
+známá síť není v dosahu nebo po držení tlačítka 5 s. Logika je v `guineapig_core`
+(`setup.hpp`, hostové testy), server a Wi-Fi v `guineapig_network`. Návod:
+[docs/FIRST_FLASH.md](../docs/FIRST_FLASH.md), oddíl 9. **Na desce nevyzkoušeno.**
 
 Osobnost morčete (klíč `persona`, např. `babicka`) posílá zařízení v `hello` a přepisuje ji
 věta „já jsem babička“ (`response_start.persona`, protokol 1.7.0).
@@ -233,7 +240,7 @@ backend_url,data,string,wss://<backend>/ws
 
 ```sh
 python "$IDF_PATH/components/nvs_flash/nvs_partition_generator/nvs_partition_gen.py" \
-  generate nastaveni.csv nastaveni.bin 0x6000
+  generate nastaveni.txt nastaveni.bin 0x6000
 esptool --chip esp32s3 write-flash 0x9000 nastaveni.bin
 ```
 

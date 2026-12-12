@@ -96,6 +96,7 @@ add_executable(guineapig_host_tests
   test_constants.cpp
   test_controller.cpp
   test_device.cpp
+  test_setup.cpp
   test_vad.cpp
   test_wake_word.cpp
 )

@@ -148,7 +148,7 @@ desky a připojení k Wi-Fi zatím ne.
 2. Na webu morčete otevřít **/admin** → **Nastavení zařízení** → **Vydat token pro zařízení**.
    Stránka ukáže hotový obsah souboru s adresou backendu a tokenem (platí 366 dní). Zkopírovat
    ho do Poznámkového bloku, přepsat `NAZEV_SITE` a `HESLO` a uložit jako
-   `C:\morce\nastaveni.csv` (UTF-8). Hodnoty bez uvozovek; čárka v názvu sítě nebo v hesle
+   `C:\morce\nastaveni.txt` (UTF-8). Hodnoty bez uvozovek; čárka v názvu sítě nebo v hesle
    formát rozbije. Vyplněný soubor vypadá takhle (smyšlené hodnoty):
 
    ```csv
@@ -158,7 +158,13 @@ desky a připojení k Wi-Fi zatím ne.
    wifi_pass,data,string,TajneHeslo123
    backend_url,data,string,wss://morce-backend.example.app/ws
    device_token,data,string,gp1.eyJraW5kIjoiZGV2aWNlIn0.PrikladPodpisu
+   setup_pass,data,string,MojeHesloNastaveni
    ```
+
+   Soubor je obyčejný text; přípona `.txt` generátoru nevadí (ověřeno) a v Poznámkovém
+   bloku se otevírá sama. Řádek `setup_pass` (8 až 63 znaků) je heslo stránky nastavení
+   a vlastního hotspotu morčete, viz oddíl 9. Další sítě: `wifi_ssid2` a `wifi_pass2`
+   až `wifi_ssid5` a `wifi_pass5`.
 
    Síť musí být 2,4 GHz (ESP32-S3 neumí 5 GHz). Token je tajný stejně jako heslo.
 
@@ -166,7 +172,7 @@ desky a připojení k Wi-Fi zatím ne.
 
    ```powershell
    cd C:\morce
-   python -m esp_idf_nvs_partition_gen generate nastaveni.csv nastaveni.bin 0x6000
+   python -m esp_idf_nvs_partition_gen generate nastaveni.txt nastaveni.bin 0x6000
    python -m esptool --chip esp32s3 --port COM5 write-flash 0x9000 nastaveni.bin
    ```
 
@@ -174,7 +180,7 @@ desky a připojení k Wi-Fi zatím ne.
 
 ### Ladicí hodnoty ve stejném souboru
 
-Do `nastaveni.csv` jde přidat i ladicí hodnoty, aby se kvůli nim nemusel překládat firmware.
+Do `nastaveni.txt` jde přidat i ladicí hodnoty, aby se kvůli nim nemusel překládat firmware.
 Všechny jsou nepovinné; chybějící řádek znamená výchozí hodnotu. Hodnota mimo rozsah se
 ignoruje a v logu je varování. Po změně souboru zopakovat krok 3 (zápis přepíše celé nastavení,
 proto v souboru musí zůstat i Wi-Fi a token).
@@ -219,6 +225,32 @@ persona,data,string,babicka
 Nebo hlasem: „Ahoj morče“ a po signálu „já jsem babička“. Morče odpoví už jako morče pro
 babičku a osobnost si uloží do klíče `persona`. Zpět na výchozí: „já jsem dítě“ (nebo kluk,
 holka). Osobnosti a jejich texty jsou v `apps/backend/src/providers/persona.ts`.
+
+## 9. Nastavení z mobilu a více Wi-Fi sítí
+
+**Na desce nevyzkoušeno** (ověřeno testy na PC a překladem). Funguje jen s řádkem
+`setup_pass` v nastavení; bez něj stránka ani hotspot neběží.
+
+**Stránka nastavení.** Když je morče připojené k Wi-Fi, otevři v mobilu ve stejné síti
+`http://morce.local`, nebo IP adresu z logu (řádek `wifi: připojeno, nastavení na
+http://…`). Na starších Androidech `morce.local` nefunguje, pak jen IP adresa. Prohlížeč se
+zeptá na jméno a heslo: jméno je libovolné, heslo je `setup_pass`. Na stránce jde změnit
+až pět Wi-Fi sítí, hlasitost, wake-up slovo a jeho práh, ostatní ladicí hodnoty, osobnost,
+adresu backendu, token a heslo nastavení. Hesla a token stránka neukazuje; prázdné pole
+znamená beze změny. Po uložení se morče samo restartuje.
+
+**Více sítí.** Morče po zapnutí hledá sítě a připojí se k té uložené, která je v dosahu
+a má nejsilnější signál. Když se třikrát nepřipojí, zkusí jinou uloženou síť.
+
+**Vlastní hotspot.** Když žádná uložená síť není v dosahu (asi po 20 s) nebo žádná uložená
+není, morče zapne Wi-Fi `Morce-XXXX` (heslo `setup_pass`). Připoj se k ní mobilem a otevři
+`http://192.168.4.1`. Dál přitom hledá známé sítě; když se připojí a k hotspotu nikdo
+připojený není, hotspot vypne. Hotspot jde zapnout i ručně: držet tlačítko 5 s (zůstane do
+restartu, v klidu zazní signál nastavení).
+
+**Bezpečnost.** Stránka je obyčejné HTTP v místní síti: heslo i odeslaný formulář může
+odposlechnout, kdo je ve stejné Wi-Fi. Hotspot je šifrovaný (WPA2). Zápis souboru přes USB
+(krok 3 oddílu 8) přepíše všechno, co bylo nastaveno ze stránky.
 
 ### Zvukové signály pro hledání závad
 

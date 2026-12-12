@@ -1,6 +1,6 @@
 # Stav projektu
 
-**Poslední aktualizace:** 11. 12. 2026  
+**Poslední aktualizace:** 12. 12. 2026  
 **Aktuální fáze:** 3 — Firmware v cloudu **hotová** (CI build a artefakty). **Fáze 4 začala:** firmware na desce startuje, tlačítko a lokální zvuk fungují. Fáze 2 hotová v simulátoru. **Fáze 1 hotová:** nasazeno na Vercelu, simulátor se skutečným mikrofonem a skutečnou AI (`AI_MODE=live`) funguje (ověřil Richard). Fáze 4+ potřebují desku. **Wake-up slovo „Ahoj morče“:** první model microWakeWord natrénovaný jen na syntetických hlasech, změřený a připravený k testu na PC; skutečnými hlasy ani na desce neověřený.
 
 ## Hotovo
@@ -281,6 +281,21 @@ ve firmwaru, běží jeden; vybírá klíč `wake_word` v NVS (`ahoj_morce` výc
 (aplikace 1,62 MB, 48 % oddílu volných). Další krok: Richard nahraje firmware z CI, zapíše
 `wake_word,data,string,ahoj` a vyzkouší; na PC `listen.py --config models/ahoj.json`.
 
+**Nastavení z mobilu, více Wi-Fi sítí a hotspot (12. 12. 2026, na desce nevyzkoušeno):**
+morče servíruje stránku nastavení na portu 80 (`http://morce.local` nebo IP adresa z logu,
+heslo `setup_pass` z NVS): až pět Wi-Fi sítí, ladicí hodnoty, wake-up slovo, osobnost,
+backend, token; po uložení restart. Po startu se připojí k nejsilnější známé síti
+v dosahu; bez ní zapne hotspot `Morce-XXXX` (stránka na 192.168.4.1), totéž po držení
+tlačítka 5 s. Bez `setup_pass` stránka ani hotspot neběží. Soubor nastavení se nově jmenuje
+`nastaveni.txt` (stejný obsah), `/admin` do něj přidává řádek `setup_pass`. Návod:
+`docs/FIRST_FLASH.md`, oddíl 9. Ověřeno: hostové testy 82/82 (výběr sítě, heslo, formulář),
+překlad ESP-IDF v6.1.1 v Dockeru (aplikace 1,73 MB, 45 % oddílu volných), stránka
+vykreslená v Chromiu v mobilním rozlišení. **Neověřeno:** Wi-Fi s více sítěmi, hotspot,
+HTTP server, mDNS a dlouhý stisk na skutečné desce; captive portál není. Další krok:
+Richard nahraje firmware z CI, přidá do souboru `setup_pass`, otevře stránku z mobilu
+a vyzkouší druhou síť a hotspot. Odloženo (Richard): editor person a promptů, nahrávky
+skutečných hlasů pro wake-up slovo.
+
 ## Historie
 
 | Datum | Co se stalo |
@@ -312,3 +327,4 @@ ve firmwaru, běží jeden; vybírá klíč `wake_word` v NVS (`ahoj_morce` výc
 | 10. 12. 2026 | Odpověď po částech, osobnosti morčete („já jsem babička“), protokol 1.7.0. |
 | 10. 12. 2026 | Ladicí hodnoty v NVS, příkaz „hlasitost N“ (protokol 1.6.0), kvíknutí po startu a po Wi-Fi; práh řeči zpět 20 ‰. |
 | 11. 12. 2026 | Záložní wake-up slovo „Ahoj“: druhý model, oba ve firmwaru, přepínání klíčem `wake_word` v NVS. |
+| 12. 12. 2026 | Stránka nastavení v morčeti (mobil), až pět Wi-Fi sítí, hotspot `Morce-XXXX`, soubor `nastaveni.txt`. |

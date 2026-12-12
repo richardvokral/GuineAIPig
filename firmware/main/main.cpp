@@ -33,6 +33,8 @@
 #include "guineapig/embedded_wake_word.hpp"
 #include "guineapig/i2s_audio.hpp"
 #include "guineapig/nvs_settings_store.hpp"
+#include "guineapig/setup.hpp"
+#include "guineapig/setup_server.hpp"
 #include "guineapig/wake_word.hpp"
 #include "guineapig/websocket_transport.hpp"
 #include "guineapig/wifi_station.hpp"
@@ -50,6 +52,8 @@ constexpr int64_t kMaxIdleMs = 100;
 constexpr TickType_t kButtonPoll = pdMS_TO_TICKS(10);
 /** Kolik po sobě jdoucích stejných čtení tlačítka znamená změnu (odskok kontaktu). */
 constexpr int kButtonStableReads = 3;
+/** Jak dlouho držet tlačítko, aby morče zapnulo vlastní hotspot pro nastavení (PRD 3.4). */
+constexpr int64_t kSetupHoldMs = 5000;
 
 /** Událost z jiné úlohy pro smyčku aplikace. */
 struct AppEvent {
@@ -60,7 +64,8 @@ struct AppEvent {
     captured,
     playback_done,
     capture_failed,
-    wifi_up
+    wifi_up,
+    setup_hotspot
   };
   Kind kind = Kind::button;
   TransportEvent transport;
@@ -98,7 +103,19 @@ std::string clientId() {
   return id;
 }
 
-/** Tlačítko (G41) čtené dotazováním s ošetřením odskoku. Stisk = událost `button`. */
+/** Název vlastního hotspotu: „Morce-“ a konec MAC adresy, aby se dva kusy nepletly. */
+std::string hotspotName() {
+  uint8_t mac[6] = {};
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  char name[16];
+  std::snprintf(name, sizeof name, "Morce-%02X%02X", mac[4], mac[5]);
+  return name;
+}
+
+/**
+ * Tlačítko (G41) čtené dotazováním s ošetřením odskoku. Stisk = událost `button`;
+ * držení 5 s navíc `setup_hotspot`.
+ */
 void buttonTask(void* /*arg*/) {
   gpio_config_t io = {};
   io.pin_bit_mask = 1ULL << static_cast<unsigned>(board::kButton);
@@ -106,18 +123,28 @@ void buttonTask(void* /*arg*/) {
   io.pull_up_en = GPIO_PULLUP_ENABLE;
   gpio_config(&io);
   bool pressed = false;
+  bool holdReported = false;
+  int64_t pressedAtMs = 0;
   int stable = 0;
   for (;;) {
     vTaskDelay(kButtonPoll);
     const bool down = gpio_get_level(board::kButton) == 0;
     if (down == pressed) {
       stable = 0;
+      if (pressed && !holdReported && nowMs() - pressedAtMs >= kSetupHoldMs) {
+        holdReported = true;
+        post(AppEvent::Kind::setup_hotspot);
+      }
       continue;
     }
     if (++stable < kButtonStableReads) continue;
     pressed = down;
     stable = 0;
-    if (pressed) post(AppEvent::Kind::button);
+    if (pressed) {
+      pressedAtMs = nowMs();
+      holdReported = false;
+      post(AppEvent::Kind::button);
+    }
   }
 }
 
@@ -200,20 +227,49 @@ extern "C" void app_main(void) {
   }
 
   // ---------- síť ----------
-  WifiStation wifi;
-  if (auto ssid = settings.getString(settings_key::kWifiSsid)) {
-    const std::string password = settings.getString(settings_key::kWifiPassword).value_or("");
-    if (!wifi.start(*ssid, password, [](bool connected) {
-          if (connected) post(AppEvent::Kind::wifi_up);
-        })) {
-      ESP_LOGE(kTag, "Wi-Fi nejde spustit");
-    }
-  } else {
-    ESP_LOGW(kTag, "Wi-Fi není nastavené (NVS \"%s\"); provisioning doplní fáze 4",
-             std::string(settings_key::kWifiSsid).c_str());
+  // Až pět uložených sítí; bez známé sítě v dosahu vlastní hotspot se stránkou nastavení.
+  // Hotspot i stránka potřebují heslo setup_pass, bez něj neběží.
+  static WifiStation wifi;
+  const std::optional<std::string> setupPass = setupPassword(settings);
+  std::vector<WifiNetwork> networks = loadWifiNetworks(settings);
+  if (networks.empty() && !setupPass) {
+    ESP_LOGW(kTag, "Wi-Fi není nastavené a chybí setup_pass: morče zůstane offline, "
+                   "nastavení jde zapsat jen přes USB");
+  } else if (!wifi.start(std::move(networks), hotspotName(), setupPass.value_or(""),
+                         [](bool connected) {
+                           if (connected) post(AppEvent::Kind::wifi_up);
+                         })) {
+    ESP_LOGE(kTag, "Wi-Fi nejde spustit");
+  } else if (setupPass) {
+    SetupServerConfig server;
+    server.settings = &settings;
+    server.defaults.volume = CONFIG_GUINEAPIG_VOLUME_LEVEL;
+    server.defaults.micGainDb = CONFIG_GUINEAPIG_MIC_GAIN_DB;
+    server.defaults.speechThreshold = CONFIG_GUINEAPIG_SPEECH_THRESHOLD_PERMILLE;
+    server.defaults.silenceMs = CONFIG_GUINEAPIG_SILENCE_MS;
+    server.defaults.followUpMs = CONFIG_GUINEAPIG_FOLLOW_UP_MS;
+#if CONFIG_GUINEAPIG_WAKE_WORD
+    server.defaults.wakeCutoff = CONFIG_GUINEAPIG_WAKE_WORD_CUTOFF_PERMILLE;
+    server.defaults.wakeCutoffAhoj = CONFIG_GUINEAPIG_WAKE_WORD_AHOJ_CUTOFF_PERMILLE;
+#if CONFIG_GUINEAPIG_WAKE_WORD_DEFAULT_AHOJ
+    server.defaults.wakeWord = "ahoj";
+#endif
+#endif
+    server.info = [] {
+      const WifiStatus status = wifi.status();
+      SetupInfo info;
+      info.clientId = clientId();
+      info.version = esp_app_get_description()->version;
+      info.connectedSsid = status.connectedSsid;
+      info.ipAddress = status.ipAddress;
+      info.hotspotSsid = status.hotspotSsid;
+      info.visibleSsids = status.visibleSsids;
+      return info;
+    };
+    startSetupServer(std::move(server));
   }
   WebSocketTransport transport(
-      backendUrl, [&wifi] { return wifi.isConnected(); },
+      backendUrl, [] { return wifi.isConnected(); },
       [](TransportEvent&& event) {
         auto app = std::make_unique<AppEvent>();
         app->kind = AppEvent::Kind::transport;
@@ -398,6 +454,20 @@ extern "C" void app_main(void) {
               !controller.state().playing) {
             wifiAnnounced = true;
             playStatusSqueaks(audio, sounds, 2);
+          }
+          break;
+        case AppEvent::Kind::setup_hotspot:
+          // Tlačítko držené 5 s: vlastní hotspot se stránkou nastavení, do restartu.
+          if (wifi.startHotspot()) {
+            ESP_LOGI(kTag, "hotspot pro nastavení zapnutý tlačítkem");
+            if (controller.state().activity == Activity::idle && !controller.state().playing) {
+              if (const auto pcm = sounds.sound(LocalSound::setup); pcm && pcm->samples > 0) {
+                std::vector<int16_t> samples;
+                samples.reserve(pcm->samples);
+                for (std::size_t i = 0; i < pcm->samples; ++i) samples.push_back(pcm->sample(i));
+                audio.play(samples.data(), samples.size());
+              }
+            }
           }
           break;
       }

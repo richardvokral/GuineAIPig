@@ -14,3 +14,6 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 
 # wss:// ověřuje certifikát backendu proti balíku kořenových CA z ESP-IDF.
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+
+# mDNS (morce.local) bez příkazů konzole: komponenta console v buildu není.
+CONFIG_MDNS_ENABLE_CONSOLE_CLI=n

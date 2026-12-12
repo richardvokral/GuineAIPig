@@ -8,7 +8,7 @@ interface DeviceToken {
   expiresAt: number;
 }
 
-/** Vydá token zařízení a ukáže hotový soubor nastaveni.csv pro zápis do NVS desky. */
+/** Vydá token zařízení a ukáže hotový soubor nastaveni.txt pro zápis do NVS desky. */
 export function DeviceSetup() {
   const [result, setResult] = useState<DeviceToken | undefined>();
   const [error, setError] = useState<string | undefined>();
@@ -37,6 +37,7 @@ export function DeviceSetup() {
         'wifi_pass,data,string,HESLO',
         `backend_url,data,string,${result.wsUrl}`,
         `device_token,data,string,${result.token}`,
+        'setup_pass,data,string,HESLO_NASTAVENI',
       ].join('\n')
     : undefined;
 
@@ -45,7 +46,7 @@ export function DeviceSetup() {
       <h2>Nastavení zařízení</h2>
       <p className="muted">
         Vydá token, kterým se morče přihlašuje k backendu (platí 366 dní), a připraví soubor
-        nastaveni.csv. Token je tajný: kdo ho má, může mluvit s backendem na tvůj účet. Postup
+        nastaveni.txt. Token je tajný: kdo ho má, může mluvit s backendem na tvůj účet. Postup
         zápisu do desky je v docs/FIRST_FLASH.md, oddíl 8.
       </p>
       <button
@@ -61,7 +62,7 @@ export function DeviceSetup() {
         <>
           <p className="muted">
             Platí do {new Date(result.expiresAt * 1000).toLocaleDateString('cs-CZ')}. Zkopíruj do
-            nastaveni.csv a doplň název sítě a heslo:
+            nastaveni.txt a doplň název sítě a heslo:
           </p>
           <textarea
             readOnly

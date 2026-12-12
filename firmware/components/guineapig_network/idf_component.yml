@@ -1,3 +1,5 @@
 ## Závislosti síťového adaptéru z registru komponent ESP-IDF (verze připnuté přesně).
 dependencies:
   espressif/esp_websocket_client: '==1.8.0'
+  ## Jméno morce.local pro stránku nastavení (Apache-2.0).
+  espressif/mdns: '==1.15.1'
