@@ -296,6 +296,13 @@ Richard nahraje firmware z CI, přidá do souboru `setup_pass`, otevře stránku
 a vyzkouší druhou síť a hotspot. Odloženo (Richard): editor person a promptů, nahrávky
 skutečných hlasů pro wake-up slovo.
 
+**Richard (12. 12. 2026, zpráva v chatu, bez logu): firmware `ac1f7d0` po spuštění pořád
+píská asi po 2 s.** Jedno kvíknutí je signál startu, takže se deska nejspíš restartuje
+dokola. Pravděpodobná příčina (neověřená logem): hledání Wi-Fi sítí ukládalo 20 záznamů na
+zásobník úlohy událostí (výchozích 2304 B) a přeteklo ho. Oprava: záznamy na haldě
+a zásobník úlohy událostí 4608 B; ověřeno jen překladem. Když pískání zůstane, je potřeba
+sériový log od startu (řádky `Guru Meditation`, `Backtrace`, `rst:`).
+
 ## Historie
 
 | Datum | Co se stalo |

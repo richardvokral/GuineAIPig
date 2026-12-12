@@ -172,8 +172,9 @@ void WifiStation::startScan() {
 void WifiStation::onScanDone() {
   scanning_ = false;
   uint16_t count = kMaxScanRecords;
-  wifi_ap_record_t records[kMaxScanRecords];
-  if (esp_wifi_scan_get_ap_records(&count, records) != ESP_OK) count = 0;
+  // Na haldě: běží v úloze událostí s malým zásobníkem, pole záznamů by ho přeteklo.
+  std::vector<wifi_ap_record_t> records(kMaxScanRecords);
+  if (esp_wifi_scan_get_ap_records(&count, records.data()) != ESP_OK) count = 0;
   std::vector<ScannedNetwork> scanned;
   std::vector<std::string> names;
   for (uint16_t i = 0; i < count; ++i) {

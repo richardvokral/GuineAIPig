@@ -17,3 +17,7 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 
 # mDNS (morce.local) bez příkazů konzole: komponenta console v buildu není.
 CONFIG_MDNS_ENABLE_CONSOLE_CLI=n
+
+# Úloha událostí zpracovává výsledky hledání Wi-Fi (std::string, std::vector): větší zásobník
+# než výchozích 2304 B.
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4608
