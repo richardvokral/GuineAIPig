@@ -1,6 +1,6 @@
 # Instrukce pro AI coding agenty
 
-Projekt: **AI morče** — interaktivní plyšové morče s českou hlasovou konverzací.
+Projekt: **AI veverka** (dřív AI morče, viz PRD 1) — interaktivní plyšová hračka s českou hlasovou konverzací.
 Platí pro Codex, Claude Code i jiné agenty. Vlastník: Richard.
 
 ## Než začneš
@@ -30,7 +30,7 @@ Rozhodnutí s dopadem na architekturu, stack nebo náklady zapiš do `docs/DECIS
 
 ## Rozsah práce
 
-- Postupuj po fázích z PRD, oddíl 6. Teď fáze 0, potom 1.
+- Postupuj po fázích z PRD, oddíl 6, a podle dalšího kroku v `docs/STATUS.md`.
 - Nepřidávej funkce, které PRD nechce: žádné lokální české příkazy, žádná LED, žádná databáze, dokud to PRD výslovně neuvede.
 - Zásadní změnu stacku, placenou službu nebo skutečné nasazení nejdřív navrhni Richardovi a počkej na souhlas.
 

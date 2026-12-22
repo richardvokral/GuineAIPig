@@ -323,6 +323,14 @@ Drobná chyba: `firstSegmentEnd` dělí větu i za zkratkou („… zeleninu, na
 Ověřeno lokálně: lint, formát, typy, testy backendu 144, klienta 36, webu 47, protokolu 96,
 integrace 7, hostové 82/82. E2e a překlad firmwaru se nespouštěly.
 
+**Hotspot na desce funguje (Richard, 22. 12. 2026, zpráva v chatu, bez logu):** vlastní Wi-Fi
+hračky pro nastavení běží. Tím je hotspot ověřený na hardwaru; jestli zmizelo pískání po 2 s,
+Richard nepsal.
+
+**Nové zadání (22. 12. 2026, PRD 0.3):** internetové rádio (3.5), aktualizace firmwaru na dálku
+s potvrzením v administraci (3.6), z morčete bude veverka (3.7, osobnosti až v dalším kroku).
+Pořadí práce: aktualizace, potom rádio.
+
 ## Historie
 
 | Datum | Co se stalo |
@@ -356,3 +364,4 @@ integrace 7, hostové 82/82. E2e a překlad firmwaru se nespouštěly.
 | 11. 12. 2026 | Záložní wake-up slovo „Ahoj“: druhý model, oba ve firmwaru, přepínání klíčem `wake_word` v NVS. |
 | 12. 12. 2026 | Stránka nastavení v morčeti (mobil), až pět Wi-Fi sítí, hotspot `Morce-XXXX`, soubor `nastaveni.txt`. |
 | 22. 12. 2026 | Review rychlosti: odpověď po částech šetří 0,4–0,5 s (změřeno na LLM), návrhy dalšího zrychlení. |
+| 22. 12. 2026 | PRD 0.3: rádio, aktualizace firmwaru na dálku, veverka místo morčete. Hotspot na desce funguje (Richard). |

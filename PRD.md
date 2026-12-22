@@ -1,10 +1,15 @@
-# PRD — AI morče 🐹
+# PRD — AI veverka 🐿️ (dřív AI morče)
 
-**Verze:** 0.2 | **Datum:** 6. 12. 2026  
+**Verze:** 0.3 | **Datum:** 22. 12. 2026  
 **Stav:** Zadání pro MVP a postupný vývoj s Codexem / Claude Code.  
-**Změny proti 0.1:** viz [oddíl 9](#9-změny-proti-verzi-01). Podklady k ověření hardwaru a knihoven jsou v `docs/DECISIONS.md`.
+**Změny:** viz [oddíl 9](#9-změny-proti-starším-verzím). Podklady k ověření hardwaru a knihoven jsou v `docs/DECISIONS.md`.
 
 ## 1. Vize a cíle
+
+> **Změna zvířete (Richard, 22. 12. 2026):** hračka nebude morče, ale **veverka**, a dostane ji
+> dospělý člověk. Zbytek dokumentu i kód zatím mluví o morčeti; „morče“ v něm znamená tuto
+> hračku. Osobnosti, zvuky, oslovení a wake-up slovo se předělají v samostatném kroku
+> (oddíl 3.7). Název repozitáře a identifikátory v kódu (`guineapig`) zůstávají.
 
 Postavit cenově dostupného interaktivního plyšáka ve tvaru morčete. Hračka reaguje na české wake-up slovo, vede českou konverzaci vlastním hlasem s osobností morčete a vydává autentické morčecí zvuky. Základní reakce (písknutí po oslovení) funguje i bez internetu.
 
@@ -31,7 +36,7 @@ Postavit cenově dostupného interaktivního plyšáka ve tvaru morčete. Hračk
 | Wi-Fi | Konfigurační portál v režimu vlastního hotspotu; uložené sítě v NVS | Žádná natvrdo zapsaná SSID ani hesla; přenos mezi domácnostmi bez přehrávání firmwaru. |
 | Backend | Node.js / TypeScript na **Railway**, websocket server | Dlouhodobá obousměrná spojení a streamované audio. Vercel už WebSockety umí, ale spojení končí s maximální délkou běhu funkce; Railway je podle dokumentace nechává otevřená neomezeně. Ping a reconnect jsou přesto povinné od fáze 1. |
 | Web | Next.js / TypeScript na Vercelu | Známý stack, snadné preview deploymenty a administrace. |
-| Databáze | Neon Postgres až při potřebě trvalé konfigurace | Známý stack. Zpočátku stačí konfigurace v prostředí nebo souboru; žádná databáze jen pro samotnou konverzaci. |
+| Databáze | Neon Postgres pro trvalou konfiguraci (poprvé pro potvrzenou verzi firmwaru, oddíl 3.6) | Známý stack. Bez databáze backend funguje dál, jen potvrzení verze nepřežije restart; žádná databáze jen pro samotnou konverzaci. |
 | Vývoj | GitHub monorepo `richardvokral/GuineAIPig`, cloudové AI agenty, GitHub Actions. **Commit vždy přímo do `main`.** | Jediný zdroj pravdy, opakovatelné buildy a automatické testy bez lokální instalace a hardwaru. Repozitář je veřejný, proto v něm nesmí být žádné klíče, hesla ani soukromé nahrávky. |
 | Simulace | Primárně virtuální morče v prohlížeči; Wokwi volitelně | Wokwi umí část ESP32-S3 a síťovou logiku, ale nesimuluje jeho I2S audio. Webový simulátor umožní testovat skutečnou konverzaci přes mikrofon a reproduktor počítače. |
 
@@ -101,8 +106,50 @@ XiaoZhi provozuje desku na 24 kHz pro vstup i výstup. Před psaním firmwaru pi
 - Při nenalezení známých sítí umožnit ruční vyvolání portálu; delší stisk tlačítka pro režim nastavení.
 - **Stavy signalizovat krátkými zvuky** (poslouchám, režim nastavení, offline, chyba). Deska nemá LED.
 - Webová administrace: stav online/offline, poslední spojení, testovací logy, osobnost, hlas, hlasitost a verze firmwaru (postupně).
-- Aktualizace OTA až v pozdějším kroku, po ověření USB flashování. Neměnit síťová hesla přes backend.
+- Aktualizace firmwaru na dálku: oddíl 3.6. Neměnit síťová hesla přes backend.
 - Ukazatel stavu baterie pouze simulovaný, dokud není k dispozici reálná měřitelná telemetrie; běžná USB powerbanka nemusí stav zpřístupňovat.
+
+### 3.5 Internetové rádio
+
+- Na větu jako „Pusť rádio Beat“ hračka začne hrát internetové rádio. Příkaz rozpozná backend
+  z přepisu (stejně jako „pískej“), bez LLM a TTS.
+- **Zvuk neteče přes backend.** Backend pošle jen adresu streamu a zařízení si ho stahuje samo.
+  Důvod: funkce na Vercelu běží nejvýš 5 minut a pravidla Vercelu proxy provoz zakazují.
+- Seznam stanic je na backendu, takže se mění bez nového firmwaru. Jen veřejné streamy s HTTPS,
+  které stanice samy vysílají. Bez názvu stanice hraje výchozí; neznámou stanici hračka odmítne
+  a řekne, co umí.
+- **Rádio vypíná tlačítko.** Během hraní hračka neposlouchá (není AEC), hlasové „stop“ ani
+  „hlasitost“ proto nefungují.
+- Výpadek streamu: zařízení zkusí spojení obnovit, potom se ozve signálem chyby a vrátí se do
+  čekání. Výpadek backendu hrající rádio neruší.
+- Simulátor umí totéž v prohlížeči. Klient, který rádio neumí, ho nikdy nedostane.
+- Mimo rozsah: hudba na přání (Spotify, YouTube a podobné), vlastní MP3, editor stanic.
+
+### 3.6 Aktualizace firmwaru na dálku (OTA)
+
+1. Zvýšení verze firmwaru v `main` vydá po zelených testech novou verzi na GitHubu (Releases).
+2. Administrace ukáže novou verzi. **Nic se nenainstaluje, dokud ji Richard nepotvrdí.**
+3. Zařízení se o potvrzené verzi dozví při nejbližším připojení k backendu. Připojí se při
+   každém použití, jinak aspoň jednou denně.
+4. Stáhne ji přímo z GitHubu, jen když nic nedělá. Použití hračky stahování přeruší.
+5. Po restartu se verze potvrdí, až když se zařízení spojí s backendem. Když spadne nebo se
+   nespojí, vrátí se předchozí verze a administrace to ukáže.
+
+- Potvrzení jde zrušit a jde potvrdit i starší vydanou verzi.
+- Paměť desky má dvě místa pro firmware. Přechod na ně vyžaduje **jedno poslední nahrání přes
+  USB**; uložené nastavení zůstane.
+- Potvrzená verze je trvalé nastavení: ukládá se do Neon Postgres (oddíl 2).
+- Firmware se stahuje přes HTTPS z veřejného repozitáře a neobsahuje žádná tajemství. Vlastní
+  podpis zatím ne: kdo může zapisovat do repozitáře, mohl by i podepisovat.
+
+### 3.7 Veverka místo morčete (další krok)
+
+- Osobnosti: nové texty pro veverku a dospělého příjemce. Pravidla bezpečnosti zůstávají.
+- Lokální zvuky: veverčí místo morčecích.
+- Wake-up slovo: „Ahoj morče“ se na veverku nehodí. Hned jde použít záložní „Ahoj“
+  (`wake_word=ahoj`), nové slovo znamená nové trénování.
+- Názvy, které uživatel vidí: hotspot `Morce-XXXX`, adresa `morce.local`, texty webu a stránky
+  nastavení.
 
 ## 4. Technická architektura
 
@@ -186,13 +233,22 @@ Závazná pravidla jsou v `AGENTS.md`. Shrnutí:
 - Definitivní volba hostingu podle reálné dostupnosti, latence a provozních nákladů.
 - Reálné akustické chování ES8311 v plyši, AEC a výdrž baterie.
 - Má repozitář zůstat veřejný? Verze 0.1 počítala se soukromým.
-- Do budoucna: externí stavová LED, hlasové „stop“, další lokální příkazy, OTA, persistentní paměť, více zařízení, mobilní aplikace, vlastní PCB, senzory a pohybové motory. Nic z toho nyní neblokuje první prototyp.
+- Do budoucna: externí stavová LED, hlasové „stop“, další lokální příkazy, persistentní paměť, více zařízení, mobilní aplikace, vlastní PCB, senzory a pohybové motory. Nic z toho nyní neblokuje první prototyp.
 
 **První prompt pro coding agenta:**
 
 > Přečti AGENTS.md, PRD.md a docs/STATUS.md. Implementuj pouze fázi 0, poté připrav návrh a postupně realizuj fázi 1. Vytvoř jednoduché monorepo, popiš verzovaný protokol, přidej mock backend a webový simulátor s push-to-talk. Vše musí být testovatelné v cloudovém vývojovém prostředí a GitHub Actions bez ESP32, lokální instalace a bez povinných API klíčů. Připrav nasazení webu na Vercel a backendu na Railway, ale skutečné nasazení a placené služby využij jen s existující autorizací. Nepředstírej hardware testy ani funkční offline modely. Commituj po malých krocích přímo do main a po každém bloku práce aktualizuj docs/STATUS.md.
 
-## 9. Změny proti verzi 0.1
+## 9. Změny proti starším verzím
+
+### Verze 0.3 (22. 12. 2026)
+
+1. **Veverka místo morčete**, příjemce je dospělý; přechod v oddílu 3.7.
+2. **Internetové rádio** (oddíl 3.5).
+3. **Aktualizace firmwaru na dálku** potvrzovaná v administraci (oddíl 3.6), dřív „až později“.
+4. **Neon Postgres** má první použití: potvrzená verze firmwaru.
+
+### Verze 0.2 (6. 12. 2026)
 
 Verze 0.2 vznikla po kontrole zadání proti online dokumentaci desky, knihoven a hostingu (6. 12. 2026).
 

@@ -2,6 +2,23 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 22. 12. 2026 — Rádio, aktualizace firmwaru na dálku, veverka
+
+Richard: rádio a aktualizace zapsat do PRD a začít; novou verzi potvrzuje v administraci
+a hračka si ji vezme, až se připojí. Z morčete bude veverka, osobnosti až v dalším kroku.
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Zařízení stahuje rádio i firmware **přímo**, ne přes backend | Vercel Hobby: funkce nejvýš 300 s, 10 GB Fast Origin Transfer měsíčně, „Proxies and VPNs“ jsou mezi zakázaným použitím (vercel.com/docs/limits/fair-use-guidelines, 22. 12. 2026). |
+| Klient ohlásí v `hello.capabilities`, že umí `radio` a `firmware_update`; jinak ty zprávy nedostane | Starý firmware neznámou zprávu hlásí jako chybu. |
+| Firmware se vydává na GitHub Releases, když se v `main` zvýší `PROJECT_VER`; zařízení ho dostane až po potvrzení v administraci | Vydání je bez ruční práce a nic neinstaluje. Artefakty z Actions chtějí přihlášení a po 30 dnech mizí. |
+| Potvrzená verze v **Neon Postgres** (`DATABASE_URL`), jedna tabulka klíč–hodnota | PRD 2 Neon pro trvalou konfiguraci počítá a hodí se i na osobnosti. Paměť funkce na Vercelu nepřežije uspání. Vercel Blob: nové úložiště mimo PRD, po překročení limitu 30 dní nedostupné. |
+| Oddíly: `ota_0` a `ota_1` po 3 MB, `otadata` za nimi, bez `factory`; `nvs` beze změny | `ota_0` leží na stejné adrese jako dřív `factory` a uložené nastavení přežije. Tabulku oddílů na dálku neměnit: výpadek proudu by desku vyřadil. |
+| Návrat k předchozí verzi zapnutý v bootloaderu (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`), potvrzení až po `welcome` | Verze, která se nespojí s backendem, by už další opravu nestáhla. |
+| Bez podpisu firmwaru | Klíč by ležel v tajemstvích téhož repozitáře, proti jeho zneužití by nepomohl. Jeden kus pro domácí použití; HTTPS a kontrolní součet stačí. |
+| Dekodér `espressif/esp_audio_codec` (MP3, AAC) | Licence „Espressif Modified MIT“: zdarma, ale jen na čipech Espressif. To platí. |
+| Stanice jen s HTTPS streamem, seznam v kódu backendu | Prohlížeč v simulátoru nešifrovaný zvuk nepustí. Streamy ověřené z cloudu 22. 12. 2026. |
+
 ## 10. 12. 2026 — Odpověď po částech a osobnosti morčete (protokol 1.7.0)
 
 - **Odpověď po částech je výchozí.** Backend čte odpověď LLM průběžně (Responses API,
