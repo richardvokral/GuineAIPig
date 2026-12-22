@@ -345,8 +345,9 @@ nevyzkoušeno):**
   V emulátoru QEMU (varianta s flash v režimu DIO) naběhlo nové rozdělení paměti, verze 0.2.0
   stáhla 0.3.0 z místního serveru, restartovala se do ní a potvrdila ji; nepotvrzená se po
   restartu vrátila na 0.2.0, která to ohlásila. **Neověřeno:** stažení z GitHubu do desky, paměť při dvou TLS spojeních, potvrzení po spojení, `/firmware` na Vercelu.
-- **Richard musí:** (1) jednou nahrát nejnovější firmware přes USB kvůli novému rozdělení paměti
-  (`docs/FIRST_FLASH.md` 10, nastavení zůstane), (2) připojit Neon (`docs/DEPLOYMENT.md` 4.3).
+- **Richard musí:** (1) jednou nahrát 0.2.0 přes USB kvůli novému rozdělení paměti
+  (`docs/FIRST_FLASH.md` 10, nastavení zůstane), (2) připojit Neon (`docs/DEPLOYMENT.md` 4.3),
+  (3) v `/admin` potvrdit 0.3.0: první skutečná zkouška aktualizace na dálku, zároveň rádio.
 
 **Internetové rádio (22. 12. 2026, protokol 1.9.0, firmware 0.3.0, na desce nevyzkoušeno):**
 - „Pusť rádio Beat“, „zapni Radiožurnál“, „pusť hudbu“ → backend pozná stanici z přepisu bez LLM
@@ -360,6 +361,7 @@ nevyzkoušeno):**
   integrace 7, e2e 15, překlad firmwaru (1,96 MB, 38 % místa volných). V emulátoru QEMU hrály
   nahrané ukázky tří skutečných streamů (MP3 i AAC) z místního serveru bez mezer a zvuk odpovídal
   ffmpegu (korelace 0,995 až 0,997); výpadek dat, spadlé spojení i chyba 404 dopadly podle návrhu.
+- CI prošla a vydala `firmware-v0.3.0`.
 - **Neověřeno:** cokoli na desce, hlavně HTTPS stream při současném WebSocketu (paměť),
   plynulost na Wi-Fi, hlasitost rádia a rozpoznávání názvů stanic skutečným přepisem.
 
