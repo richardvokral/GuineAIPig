@@ -1,6 +1,6 @@
 # Stav projektu
 
-**Poslední aktualizace:** 12. 12. 2026  
+**Poslední aktualizace:** 22. 12. 2026  
 **Aktuální fáze:** 3 — Firmware v cloudu **hotová** (CI build a artefakty). **Fáze 4 začala:** firmware na desce startuje, tlačítko a lokální zvuk fungují. Fáze 2 hotová v simulátoru. **Fáze 1 hotová:** nasazeno na Vercelu, simulátor se skutečným mikrofonem a skutečnou AI (`AI_MODE=live`) funguje (ověřil Richard). Fáze 4+ potřebují desku. **Wake-up slovo „Ahoj morče“:** první model microWakeWord natrénovaný jen na syntetických hlasech, změřený a připravený k testu na PC; skutečnými hlasy ani na desce neověřený.
 
 ## Hotovo
@@ -303,6 +303,26 @@ zásobník úlohy událostí (výchozích 2304 B) a přeteklo ho. Oprava: zázna
 a zásobník úlohy událostí 4608 B; ověřeno jen překladem. Když pískání zůstane, je potřeba
 sériový log od startu (řádky `Guru Meditation`, `Backtrace`, `rst:`).
 
+**Review rychlosti odpovědi (22. 12. 2026, kód se neměnil):** odpověď po částech čekání
+zkracuje. Změřeno skutečným `gpt-6-luna` přes kód backendu z cloudového prostředí (36 dvojic,
+bez historie, obě pořadí): text pro TTS je hotový za 0,6–0,7 s (medián) místo 1,1 s, rychlejší
+v 35 z 36 případů, medián úspory 0,4–0,5 s. Dříve uvedených 75–430 ms byl jen rozdíl uvnitř
+jednoho proudu (teď medián 190–250 ms). **Neměřeno:** STT, TTS, Vercel a deska.
+Kde se dál čeká a co navrhuji (nic z toho není hotové):
+1. `silence_ms` 1000 → 700 na stránce nastavení: o 0,3 s dřív, riziko useknutí dítěte v pauze.
+2. Šum nad prahem řeči 20 ‰ vrací počítání ticha na nulu i jediným blokem 20 ms. Simulace
+   s detektorem z repozitáře: 1 takový blok za sekundu prodlouží konec promluvy z 1,0 s
+   v průměru na 1,7 s, 2 za sekundu na 3,3 s. Na desce je naměřený ruch až 31 ‰.
+3. Firmware nevolá `esp_wifi_set_ps`, platí tedy výchozí úspora Wi-Fi v ESP-IDF; při povídání
+   ji vypnout (`WIFI_PS_NONE`). Přínos nezměřený.
+4. STT dostane nahrávku až po konci promluvy. ElevenLabs má průběžný přepis
+   (`scribe_v3_live`, WebSocket, `pcm_16000`, ruční `commit`); češtinu ověřit.
+5. Zařízení neloguje `clientFirstAudioMs`, i když ho klient počítá; bez toho nejde rychlost na
+   desce porovnat.
+Drobná chyba: `firstSegmentEnd` dělí větu i za zkratkou („… zeleninu, např.“) a třemi tečkami.
+Ověřeno lokálně: lint, formát, typy, testy backendu 144, klienta 36, webu 47, protokolu 96,
+integrace 7, hostové 82/82. E2e a překlad firmwaru se nespouštěly.
+
 ## Historie
 
 | Datum | Co se stalo |
@@ -335,3 +355,4 @@ sériový log od startu (řádky `Guru Meditation`, `Backtrace`, `rst:`).
 | 10. 12. 2026 | Ladicí hodnoty v NVS, příkaz „hlasitost N“ (protokol 1.6.0), kvíknutí po startu a po Wi-Fi; práh řeči zpět 20 ‰. |
 | 11. 12. 2026 | Záložní wake-up slovo „Ahoj“: druhý model, oba ve firmwaru, přepínání klíčem `wake_word` v NVS. |
 | 12. 12. 2026 | Stránka nastavení v morčeti (mobil), až pět Wi-Fi sítí, hotspot `Morce-XXXX`, soubor `nastaveni.txt`. |
+| 22. 12. 2026 | Review rychlosti: odpověď po částech šetří 0,4–0,5 s (změřeno na LLM), návrhy dalšího zrychlení. |
