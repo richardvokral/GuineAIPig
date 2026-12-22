@@ -123,6 +123,7 @@ export class TestClient {
       kind?: 'simulator' | 'device';
       protocol?: number;
       persona?: string;
+      capabilities?: string[];
     } = {},
   ) {
     this.send({
@@ -135,6 +136,7 @@ export class TestClient {
       },
       ...(options.token ? { token: options.token } : {}),
       ...(options.persona ? { persona: options.persona } : {}),
+      ...(options.capabilities ? { capabilities: options.capabilities } : {}),
     });
   }
 

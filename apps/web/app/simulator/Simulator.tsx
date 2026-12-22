@@ -119,6 +119,7 @@ export function Simulator() {
         <GuineaPig state={pigState} level={snapshot.micActive ? snapshot.micLevel : 0} />
         <div className={`state-label state-${pigState}`} data-testid="pig-state">
           {PIG_STATE_LABELS[pigState]}
+          {snapshot.radio !== undefined && ` ${snapshot.radio}`}
         </div>
         {snapshot.micActive && (
           <div className="mic-indicator" role="status">
@@ -283,6 +284,16 @@ export function Simulator() {
               Příkaz „Pískej!“ <span className="tag tag-mock">MOCK</span>
             </button>
           )}
+          {snapshot.mode === 'mock' && (
+            <button
+              className="btn"
+              disabled={!online || !idle}
+              onClick={() => controller.sendMockRadioCommand()}
+              data-testid="radio-command"
+            >
+              Příkaz „Pusť rádio Beat!“ <span className="tag tag-mock">MOCK</span>
+            </button>
+          )}
           <input
             ref={fileInput}
             type="file"
@@ -406,6 +417,11 @@ export function Simulator() {
                 {e.localSound && (
                   <p>
                     <strong>Morče:</strong> <em>lokální zvuk „{e.localSound}“</em>
+                  </p>
+                )}
+                {e.radio && (
+                  <p>
+                    <strong>Morče:</strong> <em>pustí rádio {e.radio}</em>
                   </p>
                 )}
                 <div className="metrics">

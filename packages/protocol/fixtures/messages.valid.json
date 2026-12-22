@@ -347,5 +347,29 @@
       "updateId": "u1a2b3",
       "version": "0.3.0"
     }
+  },
+  {
+    "name": "hello from a client that plays radio",
+    "direction": "client",
+    "message": {
+      "type": "hello",
+      "protocol": 1,
+      "client": {
+        "kind": "device",
+        "id": "atom_01",
+        "version": "0.3.0"
+      },
+      "capabilities": ["firmware_update", "radio"]
+    }
+  },
+  {
+    "name": "play_radio",
+    "direction": "server",
+    "message": {
+      "type": "play_radio",
+      "exchangeId": "a1",
+      "name": "Radiožurnál",
+      "url": "https://rozhlas.stream/radiozurnal.mp3"
+    }
   }
 ]

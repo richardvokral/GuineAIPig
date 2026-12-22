@@ -7,6 +7,7 @@ set(GUINEAPIG_CORE_SOURCES
     src/controller.cpp
     src/device.cpp
     src/messages.cpp
+    src/resampler.cpp
     src/setup.cpp
     src/update.cpp
     src/vad.cpp

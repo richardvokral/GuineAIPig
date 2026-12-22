@@ -173,5 +173,35 @@
     "name": "firmware_update with an empty version part",
     "direction": "server",
     "raw": "{\"type\":\"firmware_update\",\"updateId\":\"u1\",\"version\":\"0..3\"}"
+  },
+  {
+    "name": "play_radio over plain http",
+    "direction": "server",
+    "raw": "{\"type\":\"play_radio\",\"exchangeId\":\"a1\",\"name\":\"Beat\",\"url\":\"http://example.org/a.mp3\"}"
+  },
+  {
+    "name": "play_radio with a space in the address",
+    "direction": "server",
+    "raw": "{\"type\":\"play_radio\",\"exchangeId\":\"a1\",\"name\":\"Beat\",\"url\":\"https://example.org/a b.mp3\"}"
+  },
+  {
+    "name": "play_radio with an empty address",
+    "direction": "server",
+    "raw": "{\"type\":\"play_radio\",\"exchangeId\":\"a1\",\"name\":\"Beat\",\"url\":\"https://\"}"
+  },
+  {
+    "name": "play_radio with a too long address",
+    "direction": "server",
+    "raw": "{\"type\":\"play_radio\",\"exchangeId\":\"a1\",\"name\":\"Beat\",\"url\":\"https://example.org/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+  },
+  {
+    "name": "play_radio without a name",
+    "direction": "server",
+    "raw": "{\"type\":\"play_radio\",\"exchangeId\":\"a1\",\"url\":\"https://example.org/a.mp3\"}"
+  },
+  {
+    "name": "play_radio without exchangeId",
+    "direction": "server",
+    "raw": "{\"type\":\"play_radio\",\"name\":\"Beat\",\"url\":\"https://example.org/a.mp3\"}"
   }
 ]

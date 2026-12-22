@@ -34,10 +34,14 @@ struct ExchangeEvent {
     transcript,
     response_start,
     local_sound,
+    radio,
     ended,
     error,
   };
   Type type = Type::started;
+  // radio
+  std::string stationName;
+  std::string url;
   /** Prázdné jen u `error` bez výměny. */
   std::string exchangeId;
   // started

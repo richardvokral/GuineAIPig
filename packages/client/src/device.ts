@@ -17,7 +17,7 @@ import {
 import { RENEW_DETAIL, type ConnectionState } from './client.js';
 
 export type DeviceActivity =
-  'idle' | 'activating' | 'listening' | 'processing' | 'responding' | 'reacting';
+  'idle' | 'activating' | 'listening' | 'processing' | 'responding' | 'reacting' | 'radio';
 
 /** `follow_up` = další otázka: morče po odpovědi samo poslouchá dál (konverzace). */
 export type ActivationTrigger = 'button' | 'wake_word' | 'ptt' | 'follow_up';
@@ -63,7 +63,9 @@ export type DeviceEvent =
   | { type: 'response_audio' }
   | { type: 'local_sound'; sound: string }
   | { type: 'response_end'; reason: ResponseEndReason }
-  | { type: 'watchdog' };
+  | { type: 'watchdog' }
+  | { type: 'radio' }
+  | { type: 'radio_failed' };
 
 export type DeviceAction =
   | { type: 'connect' }
@@ -77,7 +79,9 @@ export type DeviceAction =
   | { type: 'send_audio_end'; reason: AudioEndReason }
   | { type: 'send_cancel'; reason: CancelReason }
   | { type: 'arm_watchdog'; stage: WatchdogStage }
-  | { type: 'clear_watchdog' };
+  | { type: 'clear_watchdog' }
+  | { type: 'play_radio' }
+  | { type: 'stop_radio' };
 
 export interface DeviceStep {
   state: DeviceState;
@@ -135,6 +139,7 @@ const EXCHANGE_RESET = {
 
 /** Akce, které ukončí vše rozběhnuté v aktuální aktivitě (bez zprávy backendu). */
 function teardown(s: DeviceState): DeviceAction[] {
+  if (s.activity === 'radio') return [{ type: 'stop_radio' }];
   const actions: DeviceAction[] = [];
   if (s.activity === 'listening') actions.push({ type: 'stop_capture' });
   if (s.activity !== 'idle' && s.activity !== 'reacting') actions.push({ type: 'clear_watchdog' });
@@ -321,6 +326,8 @@ export function deviceStep(
     case 'network_down': {
       if (s.network === 'offline') return none;
       const offline = { ...s, network: 'offline' as const };
+      // Rádio teče mimo backend: výpadek backendu ho neruší, výpadek streamu hlásí `radio_failed`.
+      if (s.activity === 'radio') return { state: offline, actions: [] };
       // Z úsporného režimu je výpadek slyšet jen tehdy, když morče čekalo na spojení.
       if (s.network === 'standby' && s.activity !== 'activating') {
         return { state: offline, actions: [] };
@@ -341,6 +348,7 @@ export function deviceStep(
           return activate(s, 'button', true, false);
         case 'activating':
         case 'reacting':
+        case 'radio':
           return idle(s, teardown(s));
         case 'listening':
           return endUtterance(s, 'released');
@@ -365,6 +373,7 @@ export function deviceStep(
           return none;
         case 'activating':
         case 'reacting':
+        case 'radio':
           return idle(s, teardown(s));
         case 'listening':
         case 'processing':
@@ -411,6 +420,8 @@ export function deviceStep(
           return s.serverDone
             ? afterReply(s, [{ type: 'clear_watchdog' }], options)
             : { state: quiet, actions: [] };
+        case 'radio':
+          return none; // stream se jen zadrhl
         default:
           return { state: quiet, actions: [] };
       }
@@ -436,6 +447,16 @@ export function deviceStep(
         ],
       };
     }
+
+    case 'radio':
+      if (s.activity !== 'processing') return none;
+      return {
+        state: { ...s, ...EXCHANGE_RESET, activity: 'radio', playing: true },
+        actions: [{ type: 'clear_watchdog' }, { type: 'play_radio' }],
+      };
+
+    case 'radio_failed':
+      return s.activity === 'radio' ? failExchange(s) : none;
 
     case 'response_end':
       switch (s.activity) {

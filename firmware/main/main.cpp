@@ -34,6 +34,7 @@
 #include "guineapig/firmware_updater.hpp"
 #include "guineapig/i2s_audio.hpp"
 #include "guineapig/nvs_settings_store.hpp"
+#include "guineapig/radio_player.hpp"
 #include "guineapig/setup.hpp"
 #include "guineapig/setup_server.hpp"
 #include "guineapig/update.hpp"
@@ -68,7 +69,8 @@ struct AppEvent {
     capture_failed,
     wifi_up,
     setup_hotspot,
-    firmware
+    firmware,
+    radio_failed
   };
   Kind kind = Kind::button;
   TransportEvent transport;
@@ -402,6 +404,14 @@ extern "C" void app_main(void) {
   UpdateManager updates(esp_app_get_description()->version, afterUpdate, settings, updater, &nowMs,
                         &logLine);
 
+  // ---------- rádio ----------
+  RadioPlayer radio(audio, [&audio] { return audio.queuedMs(); }, [](uint32_t session) {
+    auto app = std::make_unique<AppEvent>();
+    app->kind = AppEvent::Kind::radio_failed;
+    app->generation = session;
+    post(std::move(app), portMAX_DELAY);  // bez zprávy by morče zůstalo tiše „hrát“
+  });
+
   // ---------- řadič ----------
   ControllerConfig config;
   config.backendConfigured = !backendUrl.empty();
@@ -429,6 +439,9 @@ extern "C" void app_main(void) {
     ESP_LOGI(kTag, "hlasitost %d: %s, %s", level, applied ? "nastavena" : "NEJDE NASTAVIT",
              stored ? "ulozena" : "NEJDE ULOZIT");
   };
+  config.startRadio = [&radio](const std::string& url) { return radio.start(url); };
+  config.stopRadio = [&radio] { radio.stop(); };
+  config.capabilities.emplace_back("radio");
   if (FirmwareUpdater::supported()) {
     config.capabilities.emplace_back("firmware_update");
   } else {
@@ -483,6 +496,11 @@ extern "C" void app_main(void) {
           break;
         case AppEvent::Kind::firmware:
           updates.onDownload(event->download);
+          break;
+        case AppEvent::Kind::radio_failed:
+          if (radio.isCurrent(event->generation)) {
+            controller.dispatch(DeviceEvent::of(EventType::radio_failed));
+          }
           break;
         case AppEvent::Kind::setup_hotspot:
           // Tlačítko držené 5 s: vlastní hotspot se stránkou nastavení, do restartu.

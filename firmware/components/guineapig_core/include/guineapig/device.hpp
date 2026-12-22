@@ -25,7 +25,15 @@ enum class Power : uint8_t { off, on };
  */
 enum class Network : uint8_t { offline, standby, online };
 
-enum class Activity : uint8_t { idle, activating, listening, processing, responding, reacting };
+enum class Activity : uint8_t {
+  idle,
+  activating,
+  listening,
+  processing,
+  responding,
+  reacting,
+  radio,
+};
 /** `follow_up` = další otázka: morče po odpovědi samo poslouchá dál (konverzace). */
 enum class ActivationTrigger : uint8_t { button, wake_word, ptt, follow_up };
 enum class WatchdogStage : uint8_t { connecting, listening, processing, responding };
@@ -73,6 +81,8 @@ enum class EventType : uint8_t {
   local_sound,
   response_end,
   watchdog,
+  radio,
+  radio_failed,
 };
 
 struct DeviceEvent {
@@ -109,6 +119,8 @@ enum class ActionType : uint8_t {
   send_cancel,
   arm_watchdog,
   clear_watchdog,
+  play_radio,
+  stop_radio,
 };
 
 /** Akce pro prostředí. Platná jsou jen pole příslušná k `type`. */

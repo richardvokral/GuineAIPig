@@ -295,7 +295,8 @@ main {
   color: var(--warn);
 }
 
-.state-speaking {
+.state-speaking,
+.state-radio {
   color: var(--ok);
 }
 
@@ -524,7 +525,8 @@ main {
   animation: talk 0.25s ease-in-out infinite alternate;
 }
 
-.pig-speaking .pig-body {
+.pig-speaking .pig-body,
+.pig-radio .pig-body {
   animation: bounce 0.5s ease-in-out infinite;
 }
 

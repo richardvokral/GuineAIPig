@@ -90,6 +90,7 @@ constexpr std::string_view typeName() {
   if constexpr (std::is_same_v<T, TranscriptMessage>) return "transcript";
   if constexpr (std::is_same_v<T, ResponseStartMessage>) return "response_start";
   if constexpr (std::is_same_v<T, PlayLocalSoundMessage>) return "play_local_sound";
+  if constexpr (std::is_same_v<T, PlayRadioMessage>) return "play_radio";
   if constexpr (std::is_same_v<T, ResponseEndMessage>) return "response_end";
   if constexpr (std::is_same_v<T, FirmwareUpdateMessage>) return "firmware_update";
   if constexpr (std::is_same_v<T, ErrorMessage>) return "error";

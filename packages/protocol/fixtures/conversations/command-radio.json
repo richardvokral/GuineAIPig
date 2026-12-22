@@ -1,0 +1,60 @@
+{
+  "description": "Příkaz „Pusť rádio Beat!“: klient se schopností `radio` dostane adresu streamu a zvuk si stahuje sám. Mock STT ho vrací pro promluvu 1,9 s.",
+  "steps": [
+    {
+      "from": "client",
+      "message": {
+        "type": "hello",
+        "protocol": 1,
+        "client": {
+          "kind": "simulator",
+          "id": "sim-1",
+          "version": "0.1.0"
+        },
+        "capabilities": ["radio"]
+      }
+    },
+    {
+      "from": "server",
+      "expectType": "welcome"
+    },
+    {
+      "from": "client",
+      "message": {
+        "type": "audio_start",
+        "exchangeId": "c1",
+        "trigger": "button"
+      }
+    },
+    {
+      "from": "client",
+      "binaryBytes": 3200,
+      "repeat": 19
+    },
+    {
+      "from": "client",
+      "message": {
+        "type": "audio_end",
+        "exchangeId": "c1",
+        "reason": "silence"
+      }
+    },
+    {
+      "from": "server",
+      "expectType": "transcript",
+      "exchangeId": "c1",
+      "text": "Pusť rádio Beat!"
+    },
+    {
+      "from": "server",
+      "expectType": "play_radio",
+      "exchangeId": "c1"
+    },
+    {
+      "from": "server",
+      "expectType": "response_end",
+      "exchangeId": "c1",
+      "reason": "completed"
+    }
+  ]
+}

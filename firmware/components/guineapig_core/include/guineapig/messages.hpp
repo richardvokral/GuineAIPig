@@ -147,6 +147,14 @@ struct ResponseStartMessage {
   std::optional<std::string> persona;
 };
 
+/** Internetové rádio; zvuk si zařízení stahuje samo (PROTOCOL.md 4.8). */
+struct PlayRadioMessage {
+  std::string exchangeId;
+  std::string name;
+  /** Vždy `https://`. */
+  std::string url;
+};
+
 struct PlayLocalSoundMessage {
   std::string exchangeId;
   /** Název zvuku; neznámý (novější) název je platná zpráva, klient ho nahradí `squeak`. */
@@ -187,6 +195,7 @@ struct ErrorMessage {
 
 using ServerMessage =
     std::variant<WelcomeMessage, TranscriptMessage, ResponseStartMessage, PlayLocalSoundMessage,
+                 PlayRadioMessage,
                  ResponseEndMessage, FirmwareUpdateMessage, ErrorMessage, PingMessage,
                  PongMessage>;
 

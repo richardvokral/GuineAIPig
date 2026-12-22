@@ -231,6 +231,12 @@ void I2sAudio::stopPlayback() {
   drainQueue();
 }
 
+int I2sAudio::queuedMs() const {
+  if (playQueue_ == nullptr) return 0;
+  const auto samples = static_cast<int>(uxQueueMessagesWaiting(playQueue_) * kPlayChunkSamples);
+  return samples / (kAudioSampleRate / 1000);
+}
+
 void I2sAudio::drainQueue() {
   Chunk* chunk = nullptr;
   while (xQueueReceive(playQueue_, &chunk, 0) == pdTRUE) std::free(chunk);

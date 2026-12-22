@@ -25,6 +25,7 @@ import { detectCommand } from './commands.js';
 import type { ConnectionPolicy } from './config.js';
 import type { FirmwareService } from './firmware.js';
 import type { ConversationStore } from './history.js';
+import { RADIO_REPLIES, detectRadio, type RadioRequest } from './radio.js';
 import type { UsageStats } from './stats.js';
 import type { DailyBudget, RateLimiter } from './limits.js';
 import type { Logger } from './logger.js';
@@ -80,7 +81,7 @@ interface Exchange {
   timer: ReturnType<typeof setTimeout> | undefined;
   audioEndAt: number;
   ended: boolean;
-  /** Vyřízeno jako příkaz (lokální zvuk). */
+  /** Vyřízeno jako příkaz (lokální zvuk, rádio). */
   command?: boolean;
   /** Osobnost zvolená touto výměnou; pošle se v `response_start`. */
   persona?: string;
@@ -102,6 +103,8 @@ export class Session {
   private phase: Phase = 'awaiting_hello';
   private clientId = '';
   private clientKind = '';
+  /** Klient umí `play_radio` (PROTOCOL.md 4.8). */
+  private canPlayRadio = false;
   /** Osobnost morčete pro toto spojení (PROTOCOL.md 4.5). */
   private persona = DEFAULT_PERSONA_ID;
   private exchange: Exchange | undefined;
@@ -251,6 +254,7 @@ export class Session {
     this.phase = 'ready';
     this.clientId = hello.client.id;
     this.clientKind = hello.client.kind;
+    this.canPlayRadio = hello.capabilities?.includes('radio') ?? false;
     if (hello.persona !== undefined && isPersona(hello.persona)) this.persona = hello.persona;
     this.send({
       type: 'welcome',
@@ -467,14 +471,13 @@ export class Session {
           sound: command.sound,
           ...(command.volume !== undefined ? { volume: command.volume } : {}),
         });
-        ex.command = true;
-        metrics.totalMs = this.now() - ex.audioEndAt;
-        this.log('info', 'exchange_completed', {
-          exchangeId: ex.id,
-          command: command.sound,
-          ...metrics,
-        });
-        this.endExchange(ex, 'completed', metrics);
+        this.completeCommand(ex, command.sound, metrics);
+        return;
+      }
+
+      const radio = detectRadio(userText);
+      if (radio) {
+        await this.handleRadio(ex, radio, userText, metrics);
         return;
       }
 
@@ -516,6 +519,39 @@ export class Session {
         this.fail(ex, 'internal_error', 'unexpected server error');
       }
     }
+  }
+
+  private completeCommand(ex: Exchange, command: string, metrics: Metrics): void {
+    if (ex.ended) return;
+    ex.command = true;
+    metrics.totalMs = this.now() - ex.audioEndAt;
+    this.log('info', 'exchange_completed', { exchangeId: ex.id, command, ...metrics });
+    this.endExchange(ex, 'completed', metrics);
+  }
+
+  /** „Pusť rádio Beat“: jen adresa streamu, nebo pevná věta přes TTS (bez LLM). */
+  private async handleRadio(
+    ex: Exchange,
+    request: RadioRequest,
+    userText: string,
+    metrics: Metrics,
+  ): Promise<void> {
+    if (request.type === 'play' && this.canPlayRadio) {
+      const { name, url } = request.station;
+      this.remember(userText, `*pustí rádio ${name}*`);
+      ex.stage = 'responding';
+      clearTimeout(ex.timer);
+      this.send({ type: 'play_radio', exchangeId: ex.id, name, url });
+    } else {
+      const kind = request.type === 'play' ? 'unsupported' : request.type;
+      const reply = RADIO_REPLIES[this.canPlayRadio ? kind : 'unsupported'];
+      this.remember(userText, reply);
+      this.startResponse(ex, reply);
+      const audio = this.deps.providers.tts.synthesize(reply, { signal: ex.abort.signal });
+      await this.speak(ex, audio, metrics, this.now());
+      metrics.responseAudioMs = audioBytesToMs(ex.sentBytes);
+    }
+    this.completeCommand(ex, 'radio', metrics);
   }
 
   /** Původní průběh: počkat na celou odpověď LLM, potom ji celou syntetizovat. */

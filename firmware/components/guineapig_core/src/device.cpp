@@ -11,23 +11,25 @@ namespace {
 
 constexpr std::array<std::string_view, 2> kPowerNames = {"off", "on"};
 constexpr std::array<std::string_view, 3> kNetworkNames = {"offline", "standby", "online"};
-constexpr std::array<std::string_view, 6> kActivityNames = {
-    "idle", "activating", "listening", "processing", "responding", "reacting",
+constexpr std::array<std::string_view, 7> kActivityNames = {
+    "idle", "activating", "listening", "processing", "responding", "reacting", "radio",
 };
 constexpr std::array<std::string_view, 4> kTriggerNames = {"button", "wake_word", "ptt",
                                                            "follow_up"};
 constexpr std::array<std::string_view, 4> kStageNames = {"connecting", "listening", "processing",
                                                          "responding"};
-constexpr std::array<std::string_view, 20> kEventNames = {
+constexpr std::array<std::string_view, 22> kEventNames = {
     "power_on",       "power_off",     "network_up",   "network_standby", "network_down",
     "wake_word",      "button",        "ptt_down",     "ptt_up",          "stop",
     "file_sent",      "silence",       "no_speech",    "max_length",      "capture_failed",
     "playback_done",  "response_audio", "local_sound", "response_end",    "watchdog",
+    "radio",          "radio_failed",
 };
-constexpr std::array<std::string_view, 12> kActionNames = {
+constexpr std::array<std::string_view, 14> kActionNames = {
     "connect",      "disconnect",       "play_sound",     "play_random_sound",
     "stop_playback", "start_capture",   "stop_capture",   "send_audio_start",
     "send_audio_end", "send_cancel",    "arm_watchdog",   "clear_watchdog",
+    "play_radio",    "stop_radio",
 };
 constexpr std::array<std::string_view, 6> kConnectionNames = {
     "disconnected", "connecting", "connected", "reconnecting", "standby", "failed",
@@ -45,6 +47,7 @@ void resetExchange(DeviceState& s) {
 
 /** Akce, které ukončí vše rozběhnuté v aktuální aktivitě (bez zprávy backendu). */
 Actions teardown(const DeviceState& s) {
+  if (s.activity == Activity::radio) return {DeviceAction::of(ActionType::stop_radio)};
   Actions actions;
   if (s.activity == Activity::listening) actions.push_back(DeviceAction::of(ActionType::stop_capture));
   if (s.activity != Activity::idle && s.activity != Activity::reacting) {
@@ -302,6 +305,9 @@ DeviceStep deviceStep(const DeviceState& s, const DeviceEvent& event,
       if (s.network == Network::offline) return none;
       DeviceState offline = s;
       offline.network = Network::offline;
+      // Rádio teče mimo backend: výpadek backendu ho neruší, výpadek streamu hlásí
+      // `radio_failed`.
+      if (s.activity == Activity::radio) return {offline, {}};
       // Z úsporného režimu je výpadek slyšet jen tehdy, když morče čekalo na spojení.
       if (s.network == Network::standby && s.activity != Activity::activating) {
         return {offline, {}};
@@ -322,6 +328,7 @@ DeviceStep deviceStep(const DeviceState& s, const DeviceEvent& event,
           return activate(s, ActivationTrigger::button, true, false);
         case Activity::activating:
         case Activity::reacting:
+        case Activity::radio:
           return toIdle(s, teardown(s));
         case Activity::listening:
           return endUtterance(s, AudioEndReason::released);
@@ -347,6 +354,7 @@ DeviceStep deviceStep(const DeviceState& s, const DeviceEvent& event,
           return none;
         case Activity::activating:
         case Activity::reacting:
+        case Activity::radio:
           return toIdle(s, teardown(s));
         case Activity::listening:
         case Activity::processing:
@@ -397,6 +405,8 @@ DeviceStep deviceStep(const DeviceState& s, const DeviceEvent& event,
           return s.serverDone
                      ? afterReply(s, {DeviceAction::of(ActionType::clear_watchdog)}, options)
                      : DeviceStep{quiet, {}};
+        case Activity::radio:
+          return none;  // stream se jen zadrhl
         default:
           return {quiet, {}};
       }
@@ -427,6 +437,20 @@ DeviceStep deviceStep(const DeviceState& s, const DeviceEvent& event,
               {DeviceAction::playSound(sound),
                DeviceAction::armWatchdog(WatchdogStage::responding)}};
     }
+
+    case EventType::radio: {
+      if (s.activity != Activity::processing) return none;
+      DeviceState radio = s;
+      resetExchange(radio);
+      radio.activity = Activity::radio;
+      radio.playing = true;
+      return {radio,
+              {DeviceAction::of(ActionType::clear_watchdog),
+               DeviceAction::of(ActionType::play_radio)}};
+    }
+
+    case EventType::radio_failed:
+      return s.activity == Activity::radio ? failExchange(s, std::nullopt) : none;
 
     case EventType::response_end:
       if (!inExchange(s.activity)) return none;  // opožděná zpráva ke zrušené výměně

@@ -95,6 +95,8 @@ class I2sAudio final : public AudioPort {
   void stopCapture() override;
   bool play(const int16_t* samples, std::size_t count) override;
   void stopPlayback() override;
+  /** Kolik ms zvuku čeká ve frontě přehrávání (na celé bloky nahoru). */
+  int queuedMs() const;
 
   /** Hlasitost reproduktoru 0–10 za běhu (příkaz „hlasitost 8“). */
   bool setVolumeLevel(int level) { return codec_.setVolumeLevel(level); }

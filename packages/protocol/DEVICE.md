@@ -38,11 +38,12 @@ Aktivity:
 | `processing` | zpracovává | Čeká na odpověď backendu. |
 | `responding` | mluví | Hraje odpověď nebo lokální zvuk z příkazu. |
 | `reacting` | mluví / chyba | Lokální zvuk mimo výměnu: reakce bez sítě, signál chyby nebo offline. |
+| `radio` | hraje rádio | Internetové rádio (`PROTOCOL.md` 4.8); výměna už skončila, stream stahuje prostředí. |
 
 Uživatelské rozhraní simulátoru odvozuje stav morčete takto: vypnuto (`power: off`),
 poslouchá (`activating`, `listening`), zpracovává (`processing`), mluví (`responding`),
 v `reacting` podle zvuku chyba (`error`), offline (`offline`), jinak mluví; offline (`idle`
-s `network: offline`), čeká (`idle` online nebo ve `standby`). Chybu ukazuje ještě krátce po
+s `network: offline`), čeká (`idle` online nebo ve `standby`), hraje rádio (`radio`). Chybu ukazuje ještě krátce po
 zvuku `error`.
 
 ## 2. Události (vstupy)
@@ -65,6 +66,8 @@ zvuku `error`.
 | `local_sound` (`sound`) | Backend poslal `play_local_sound`. |
 | `response_end` (`reason`) | Backend poslal `response_end`. |
 | `watchdog` | Vypršel hlídací časovač (oddíl 4). |
+| `radio` | Backend poslal `play_radio`. |
+| `radio_failed` | Stream nehraje ani po opakovaných pokusech prostředí. |
 
 Síťové události ze stavu klienta protokolu (`packages/client`, funkce `networkEvent`):
 
@@ -93,6 +96,8 @@ neúspěšný pokus (`reconnecting`) nebo odmítnutí (`failed`).
 | `send_cancel` (`reason`) | Poslat `cancel` a zahazovat audio té výměny. |
 | `arm_watchdog` (`stage`) | Nastavit (přenastavit) hlídací časovač pro fázi. |
 | `clear_watchdog` | Zrušit hlídací časovač. |
+| `play_radio` | Začít stahovat a hrát stream z poslední zprávy `play_radio`; krátký výpadek řeší prostředí samo novým připojením. |
+| `stop_radio` | Ukončit stream a okamžitě umlčet reproduktor. |
 
 ## 4. Hlídací časovač
 
@@ -118,12 +123,13 @@ Nevyjmenovaná kombinace stavu a události nic nemění a nemá akce.
 | jakákoli kromě `activating` | `network_up` | | beze změny, online | |
 | `activating` | `network_up` | signál dohrál | `listening`, online | `start_capture`, `send_audio_start`, `arm_watchdog listening` |
 | `activating` | `network_up` | hraje | beze změny, online | |
-| `idle`, `reacting` | `network_standby` | nebyla `standby` | beze změny, standby | |
+| `idle`, `reacting`, `radio` | `network_standby` | nebyla `standby` | beze změny, standby | |
 | `activating` | `network_standby` | nebyla `standby` | beze změny, standby | `connect`, `arm_watchdog connecting` |
 | `listening`, `processing` | `network_standby` | nebyla `standby` | `reacting`, standby | ukončení¹, `play_sound offline` |
 | `responding` | `network_standby` | `serverDone` | beze změny, standby | |
 | `responding` | `network_standby` | ne `serverDone` | `reacting`, standby | ukončení¹, `play_sound offline` |
-| jakákoli | `network_down` | byla online | `reacting`, offline | ukončení¹, `play_sound offline` |
+| `radio` | `network_down` | | beze změny, offline | |
+| jakákoli jiná | `network_down` | byla online | `reacting`, offline | ukončení¹, `play_sound offline` |
 | `activating` | `network_down` | byla standby | `reacting`, offline | ukončení¹, `play_sound offline` |
 | jiná | `network_down` | byla standby | beze změny, offline | |
 | `idle` | `wake_word` | online | `activating` | `play_sound listening` |
@@ -153,9 +159,13 @@ Nevyjmenovaná kombinace stavu a události nic nemění a nemá akce.
 | `listening`, `processing`, `responding` | `response_end error` | | `reacting` | ukončení¹, `play_sound error` |
 | `processing`, `responding` | `button` | | `idle` | `send_cancel button`, ukončení¹ |
 | `listening`, `processing`, `responding` | `stop` | | `idle` | `send_cancel user`, ukončení¹ |
+| `processing` | `radio` | | `radio` | `clear_watchdog`, `play_radio` |
+| `radio` | `button`, `stop` | | `idle` | `stop_radio` |
+| `radio` | `radio_failed` | | `reacting` | `stop_radio`, `play_sound error` |
+| `radio` | `playback_done` | | beze změny (stream se zadrhl) | |
 | `processing`, `responding` | `watchdog` | | `reacting` | `send_cancel client_error`, ukončení¹, `play_sound error` |
 
-¹ Ukončení = podle stavu `stop_capture` (při poslechu), `clear_watchdog` (při aktivaci,
+¹ Ukončení = při rádiu jen `stop_radio`; jinak podle stavu `stop_capture` (při poslechu), `clear_watchdog` (při aktivaci,
 poslechu, zpracování a odpovědi) a `stop_playback` (když hraje), v tomto pořadí.
 ² `ptt_up` jen když výměnu začal `ptt_down`.
 ³ Po odpovědi: když je zapnutý `followUp`, výměna skončila tichem (`autoEnd`) a síť není
@@ -180,5 +190,7 @@ začne po `network_up`. Jinak `idle` s akcemi ukončení¹ (`clear_watchdog`).
   se připojí až při další aktivaci. Signál `listening` hraje během připojování, takže čekání
   na spojení je schované v něm. Když se spojení nenaváže do `helloTimeoutMs` + 5 s, morče je
   offline. Obnova spojení (4006) přijde jen mezi výměnami a klient se připojí hned.
+- **Rádio** nemá hlídací časovač a hraje, dokud ho někdo nevypne tlačítkem. Morče přitom
+  neposlouchá. Backend během něj může spojení zavřít nebo vypadnout, na rádio to nemá vliv.
 - Zprávy backendu k výměně, která už skončila (např. `response_end cancelled` po místním
   zrušení), se ignorují.

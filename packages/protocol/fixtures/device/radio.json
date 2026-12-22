@@ -1,0 +1,321 @@
+{
+  "description": "Rádio: hraje do tlačítka nebo Stop, výpadek backendu ho neruší, wake-up slovo se ignoruje, výpadek streamu končí zvukem chyby.",
+  "options": {
+    "followUp": true
+  },
+  "initial": {
+    "power": "on",
+    "network": "online"
+  },
+  "steps": [
+    {
+      "event": {
+        "type": "radio"
+      },
+      "actions": [],
+      "state": {
+        "activity": "idle"
+      }
+    },
+    {
+      "event": {
+        "type": "file_sent"
+      },
+      "actions": [
+        {
+          "type": "arm_watchdog",
+          "stage": "processing"
+        }
+      ],
+      "state": {
+        "activity": "processing"
+      }
+    },
+    {
+      "event": {
+        "type": "radio"
+      },
+      "actions": [
+        {
+          "type": "clear_watchdog"
+        },
+        {
+          "type": "play_radio"
+        }
+      ],
+      "state": {
+        "activity": "radio",
+        "playing": true,
+        "autoEnd": false
+      }
+    },
+    {
+      "event": {
+        "type": "response_end",
+        "reason": "completed"
+      },
+      "actions": [],
+      "state": {
+        "activity": "radio",
+        "playing": true,
+        "serverDone": false
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [],
+      "state": {
+        "activity": "radio",
+        "playing": true
+      }
+    },
+    {
+      "event": {
+        "type": "wake_word"
+      },
+      "actions": [],
+      "state": {
+        "activity": "radio"
+      }
+    },
+    {
+      "event": {
+        "type": "ptt_down"
+      },
+      "actions": [],
+      "state": {
+        "activity": "radio"
+      }
+    },
+    {
+      "event": {
+        "type": "watchdog"
+      },
+      "actions": [],
+      "state": {
+        "activity": "radio"
+      }
+    },
+    {
+      "event": {
+        "type": "network_standby"
+      },
+      "actions": [],
+      "state": {
+        "activity": "radio",
+        "network": "standby"
+      }
+    },
+    {
+      "event": {
+        "type": "network_up"
+      },
+      "actions": [],
+      "state": {
+        "activity": "radio",
+        "network": "online"
+      }
+    },
+    {
+      "event": {
+        "type": "network_down"
+      },
+      "actions": [],
+      "state": {
+        "activity": "radio",
+        "network": "offline"
+      }
+    },
+    {
+      "event": {
+        "type": "button"
+      },
+      "actions": [
+        {
+          "type": "stop_radio"
+        }
+      ],
+      "state": {
+        "activity": "idle",
+        "playing": false,
+        "network": "offline"
+      }
+    },
+    {
+      "event": {
+        "type": "radio_failed"
+      },
+      "actions": [],
+      "state": {
+        "activity": "idle"
+      }
+    },
+    {
+      "event": {
+        "type": "network_up"
+      },
+      "actions": [],
+      "state": {
+        "network": "online"
+      }
+    },
+    {
+      "event": {
+        "type": "file_sent"
+      },
+      "actions": [
+        {
+          "type": "arm_watchdog",
+          "stage": "processing"
+        }
+      ],
+      "state": {
+        "activity": "processing"
+      }
+    },
+    {
+      "event": {
+        "type": "radio"
+      },
+      "actions": [
+        {
+          "type": "clear_watchdog"
+        },
+        {
+          "type": "play_radio"
+        }
+      ],
+      "state": {
+        "activity": "radio",
+        "playing": true,
+        "autoEnd": false
+      }
+    },
+    {
+      "event": {
+        "type": "radio_failed"
+      },
+      "actions": [
+        {
+          "type": "stop_radio"
+        },
+        {
+          "type": "play_sound",
+          "sound": "error"
+        }
+      ],
+      "state": {
+        "activity": "reacting",
+        "playing": true
+      }
+    },
+    {
+      "event": {
+        "type": "playback_done"
+      },
+      "actions": [],
+      "state": {
+        "activity": "idle",
+        "playing": false
+      }
+    },
+    {
+      "event": {
+        "type": "file_sent"
+      },
+      "actions": [
+        {
+          "type": "arm_watchdog",
+          "stage": "processing"
+        }
+      ],
+      "state": {
+        "activity": "processing"
+      }
+    },
+    {
+      "event": {
+        "type": "radio"
+      },
+      "actions": [
+        {
+          "type": "clear_watchdog"
+        },
+        {
+          "type": "play_radio"
+        }
+      ],
+      "state": {
+        "activity": "radio",
+        "playing": true,
+        "autoEnd": false
+      }
+    },
+    {
+      "event": {
+        "type": "stop"
+      },
+      "actions": [
+        {
+          "type": "stop_radio"
+        }
+      ],
+      "state": {
+        "activity": "idle",
+        "playing": false
+      }
+    },
+    {
+      "event": {
+        "type": "file_sent"
+      },
+      "actions": [
+        {
+          "type": "arm_watchdog",
+          "stage": "processing"
+        }
+      ],
+      "state": {
+        "activity": "processing"
+      }
+    },
+    {
+      "event": {
+        "type": "radio"
+      },
+      "actions": [
+        {
+          "type": "clear_watchdog"
+        },
+        {
+          "type": "play_radio"
+        }
+      ],
+      "state": {
+        "activity": "radio",
+        "playing": true,
+        "autoEnd": false
+      }
+    },
+    {
+      "event": {
+        "type": "power_off"
+      },
+      "actions": [
+        {
+          "type": "stop_radio"
+        },
+        {
+          "type": "disconnect"
+        }
+      ],
+      "state": {
+        "power": "off",
+        "activity": "idle",
+        "playing": false
+      }
+    }
+  ]
+}

@@ -95,6 +95,33 @@ test('the "pískej" command answers with a local sound', async ({ page }) => {
   await expect(page.getByTestId('pig-state')).toHaveText('Čeká');
 });
 
+test('the radio command streams a station until the device button', async ({ page }) => {
+  // Místo skutečného rádia krátký lokální zvuk; živý internet test nepotřebuje.
+  let requests = 0;
+  await page.route('https://icecast2.play.cz/**', async (route) => {
+    requests++;
+    const sound = await page.request.get('/sounds/purr.wav');
+    await route.fulfill({ contentType: 'audio/wav', body: await sound.body() });
+  });
+  await powerOn(page);
+  await page.getByTestId('radio-command').click();
+  await expect(page.getByTestId('pig-state')).toHaveText('Hraje rádio Beat', { timeout: 10_000 });
+  await expect.poll(() => requests).toBeGreaterThan(0);
+  await expect(page.getByTestId('device-state')).toHaveText('radio, online');
+
+  await page.getByTestId('device-button').click();
+  await expect(page.getByTestId('pig-state')).toHaveText('Čeká');
+});
+
+test('a dead radio stream ends with the error sound', async ({ page }) => {
+  await page.route('https://icecast2.play.cz/**', (route) => route.abort());
+  await powerOn(page);
+  await page.getByTestId('radio-command').click();
+  await expect(page.getByTestId('pig-state')).toHaveText('Hraje rádio Beat', { timeout: 10_000 });
+  await expect(page.getByTestId('pig-state')).toHaveText('Chyba', { timeout: 10_000 });
+  await expect(page.getByTestId('pig-state')).toHaveText('Čeká', { timeout: 10_000 });
+});
+
 test('without network the wake word plays a local sound', async ({ page }) => {
   await connect(page);
   await page.getByTestId('network-toggle').click();

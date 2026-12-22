@@ -140,6 +140,17 @@ void DeviceController::run(const DeviceAction& action) {
       watchdogDeadline_.reset();
       watchdogStage_.reset();
       return;
+    case ActionType::play_radio:
+      if (!config_.startRadio || !config_.startRadio(radioUrl_)) {
+        log("radio failed to start");
+        dispatch(DeviceEvent::of(EventType::radio_failed));
+      }
+      return;
+    case ActionType::stop_radio:
+      // Nejdřív zdroj, aby po umlčení nepřibyl další zvuk.
+      if (config_.stopRadio) config_.stopRadio();
+      audio_.stopPlayback();
+      return;
   }
 }
 
@@ -262,6 +273,12 @@ void DeviceController::onExchange(const ExchangeEvent& event) {
     case ExchangeEvent::Type::local_sound:
       if (own && event.volume && config_.setVolume) config_.setVolume(*event.volume);
       if (own) dispatch(DeviceEvent::localSound(event.sound));
+      return;
+    case ExchangeEvent::Type::radio:
+      if (!own) return;
+      log("radio: " + event.stationName);
+      radioUrl_ = event.url;
+      dispatch(DeviceEvent::of(EventType::radio));
       return;
     case ExchangeEvent::Type::ended:
       // Ztrátu spojení automat zná ze síťové události.

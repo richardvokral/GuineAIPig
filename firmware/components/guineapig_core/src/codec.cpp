@@ -319,6 +319,15 @@ class Fields {
     return true;
   }
 
+  /** `https://` a dál jen viditelné znaky ASCII bez mezer. */
+  bool httpsUrl(const char* key, std::size_t max, std::string& out) {
+    constexpr std::string_view scheme = "https://";
+    if (!string(key, scheme.size() + 1, max, out)) return false;
+    bool valid = out.compare(0, scheme.size(), scheme) == 0;
+    for (const char c : out) valid = valid && c >= '!' && c <= '~';
+    return valid || fail(key, "invalid format");
+  }
+
   bool firmwareVersion(const char* key, std::string& out) {
     if (!string(key, 1, 32, out)) return false;
     return isFirmwareVersion(out) || fail(key, "invalid format");
@@ -459,6 +468,11 @@ bool readPlayLocalSound(Fields& f, PlayLocalSoundMessage& m) {
   return f.id("exchangeId", m.exchangeId) &&
          f.string("sound", 1, 32, m.sound, Pattern::localSound) &&
          f.optionalInteger("volume", 0, m.volume, kMaxVolumeLevel);
+}
+
+bool readPlayRadio(Fields& f, PlayRadioMessage& m) {
+  return f.id("exchangeId", m.exchangeId) && f.string("name", 1, 64, m.name) &&
+         f.httpsUrl("url", 512, m.url);
 }
 
 bool readResponseEnd(Fields& f, ResponseEndMessage& m) {
@@ -672,6 +686,13 @@ void write(Writer& w, const ResponseEndMessage& m) {
   put("responseAudioMs", m.metrics->responseAudioMs);
 }
 
+void write(Writer& w, const PlayRadioMessage& m) {
+  w.str("type", "play_radio")
+      .str("exchangeId", m.exchangeId)
+      .str("name", m.name)
+      .str("url", m.url);
+}
+
 void write(Writer& w, const FirmwareUpdateMessage& m) {
   w.str("type", "firmware_update").str("updateId", m.updateId).str("version", m.version);
 }
@@ -740,6 +761,9 @@ DecodeResult<ServerMessage> decodeServerMessage(std::string_view raw, int64_t ma
         }
         if (type == "play_local_sound") {
           return readAs<V, PlayLocalSoundMessage>(f, error, readPlayLocalSound);
+        }
+        if (type == "play_radio") {
+          return readAs<V, PlayRadioMessage>(f, error, readPlayRadio);
         }
         if (type == "response_end") {
           return readAs<V, ResponseEndMessage>(f, error, readResponseEnd);

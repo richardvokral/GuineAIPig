@@ -26,6 +26,10 @@ const MOCK_TRANSCRIPTS = [
   'Pískej!',
 ] as const;
 
+/** Promluva dlouhá 1,9 s: příkaz pro rádio (simulátor a testy). */
+const MOCK_RADIO_TENTHS = 19;
+const MOCK_RADIO_TRANSCRIPT = 'Pusť rádio Beat!';
+
 export class MockSpeechToText implements SpeechToText {
   readonly name = 'mock-stt';
 
@@ -39,6 +43,7 @@ export class MockSpeechToText implements SpeechToText {
     if (rms(audio.pcm) < MOCK_SILENCE_RMS) return '';
     // Deterministicky podle délky nahrávky (v desetinách sekundy).
     const tenths = Math.floor((audio.pcm.length / audio.sampleRate) * 10);
+    if (tenths === MOCK_RADIO_TENTHS) return MOCK_RADIO_TRANSCRIPT;
     return MOCK_TRANSCRIPTS[tenths % MOCK_TRANSCRIPTS.length] ?? MOCK_TRANSCRIPTS[0];
   }
 }

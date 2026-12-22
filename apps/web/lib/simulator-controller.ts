@@ -27,6 +27,7 @@ import {
 import { MicCapture, type CaptureChunk } from './audio/capture';
 import { decodeAudioFile, testTone } from './audio/decode-file';
 import { PcmPlayer } from './audio/player';
+import { RadioPlayer } from './audio/radio';
 import { SoundBank } from './audio/sound-bank';
 import {
   DEFAULT_SETTINGS,
@@ -43,6 +44,8 @@ const MAX_LOG = 300;
 const MAX_EXCHANGES = 30;
 /** Délka testovacího tónu, kterou mock STT přepíše jako „Pískej!“ (MOCK_TRANSCRIPTS). */
 const MOCK_SQUEAK_TONE_MS = 1400;
+/** Totéž pro „Pusť rádio Beat!“. */
+const MOCK_RADIO_TONE_MS = 1900;
 /**
  * Pojistka přehrávání: když AudioContext zvuk nedohraje (např. uspaná karta), automat po
  * očekávané délce + této rezervě stejně dostane `playback_done` a nezasekne se.
@@ -60,6 +63,7 @@ export interface ExchangeRecord {
   transcript?: string;
   response?: string;
   localSound?: string;
+  radio?: string;
   result?: 'completed' | 'cancelled' | 'error' | 'connection_lost';
   errorCode?: string;
   errorMessage?: string;
@@ -83,6 +87,8 @@ export interface SimulatorSnapshot {
   networkEnabled: boolean;
   /** Lokální zvuk, který právě hraje (signál, reakce nebo příkaz). */
   sound?: LocalSoundName;
+  /** Stanice, která právě hraje. */
+  radio?: string;
   soundsLoaded: number;
   settings: SimulatorSettings;
   connection: ConnectionState;
@@ -178,6 +184,9 @@ export class SimulatorController {
   private readonly capture = new MicCapture();
   private readonly player = new PcmPlayer();
   private readonly sounds = new SoundBank();
+  private readonly radio = new RadioPlayer();
+  /** Poslední `play_radio`; přehraje ho akce automatu. */
+  private station: { name: string; url: string } | undefined;
   private logSeq = 0;
   private lastLevelUpdate = 0;
 
@@ -243,6 +252,7 @@ export class SimulatorController {
 
   private applySettings(settings: SimulatorSettings): void {
     this.player.setVolume(settings.volume);
+    this.radio.setVolume(settings.volume);
     this.update({ settings });
   }
 
@@ -337,6 +347,12 @@ export class SimulatorController {
     this.sendPcm(testTone(MOCK_SQUEAK_TONE_MS));
   }
 
+  /** Jen MOCK: tón, který mock STT přepíše jako „Pusť rádio Beat!“. */
+  sendMockRadioCommand(): void {
+    this.log('sys', 'MOCK: promluva „Pusť rádio Beat!“ (testovací tón 1,9 s)');
+    this.sendPcm(testTone(MOCK_RADIO_TONE_MS));
+  }
+
   /** Promluva ze souboru: celé audio se pošle najednou (událost `file_sent`). */
   private sendPcm(pcm: Int16Array): void {
     const client = this.client;
@@ -429,6 +445,13 @@ export class SimulatorController {
         clearTimeout(this.watchdog);
         this.watchdog = undefined;
         return;
+      case 'play_radio':
+        this.playRadio();
+        return;
+      case 'stop_radio':
+        this.radio.stop();
+        this.update({ radio: undefined });
+        return;
     }
   }
 
@@ -466,6 +489,20 @@ export class SimulatorController {
     this.log('sys', `Lokální zvuk „${sound}“${offline}`);
     this.update({ sound, ...(sound === 'error' ? { lastErrorAt: Date.now() } : {}) });
     this.enqueue(this.sounds.get(sound));
+  }
+
+  private playRadio(): void {
+    const station = this.station;
+    if (!station) {
+      this.dispatch({ type: 'radio_failed' });
+      return;
+    }
+    this.log('sys', `Rádio ${station.name}: ${station.url}`);
+    this.update({ radio: station.name });
+    this.radio.start(station.url, () => {
+      this.log('sys', `Rádio ${station.name} nehraje`);
+      this.dispatch({ type: 'radio_failed' });
+    });
   }
 
   private enqueue(pcm: Int16Array): void {
@@ -600,6 +637,7 @@ export class SimulatorController {
       clientKind: 'simulator',
       getToken: async () => (await fetchTokenResponse()).token ?? undefined,
       getPersona: loadPersona,
+      capabilities: ['radio'],
     });
     this.client = client;
     this.wire(client);
@@ -691,6 +729,13 @@ export class SimulatorController {
           this.log('sys', `hlasitost ${event.volume} z ${MAX_VOLUME_LEVEL}`);
         }
         if (own) this.dispatch({ type: 'local_sound', sound: event.sound });
+        return;
+      case 'radio':
+        this.patchExchange(event.exchangeId, { radio: event.name });
+        if (own) {
+          this.station = { name: event.name, url: event.url };
+          this.dispatch({ type: 'radio' });
+        }
         return;
       case 'ended': {
         const record = this.record(event.exchangeId);

@@ -3,7 +3,7 @@ import type { LocalSoundName } from '@guineaipig/protocol';
 
 /** Stavy morčete podle PRD 3.1. */
 export type PigState =
-  'off' | 'idle' | 'listening' | 'processing' | 'speaking' | 'offline' | 'error';
+  'off' | 'idle' | 'listening' | 'processing' | 'speaking' | 'radio' | 'offline' | 'error';
 
 export const PIG_STATE_LABELS: Record<PigState, string> = {
   off: 'Vypnuto',
@@ -11,6 +11,7 @@ export const PIG_STATE_LABELS: Record<PigState, string> = {
   listening: 'Poslouchá',
   processing: 'Zpracovává',
   speaking: 'Mluví',
+  radio: 'Hraje rádio',
   offline: 'Offline',
   error: 'Chyba',
 };
@@ -46,6 +47,8 @@ export function derivePigState(i: UiInputs): PigState {
       if (i.sound === 'error') return 'error';
       if (i.sound === 'offline') return 'offline';
       return 'speaking';
+    case 'radio':
+      return 'radio';
     case 'idle':
       break;
   }

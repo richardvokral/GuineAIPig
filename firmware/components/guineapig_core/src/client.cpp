@@ -315,6 +315,17 @@ void ProtocolClient::handleText(std::string_view raw) {
     }
     return;
   }
+  if (const auto* radio = std::get_if<PlayRadioMessage>(&message)) {
+    if (exchangeId_ && radio->exchangeId == *exchangeId_) {
+      ExchangeEvent event;
+      event.type = ExchangeEvent::Type::radio;
+      event.exchangeId = radio->exchangeId;
+      event.stationName = radio->name;
+      event.url = radio->url;
+      emit(event);
+    }
+    return;
+  }
   if (const auto* end = std::get_if<ResponseEndMessage>(&message)) {
     if (receivingAudioFor_ && *receivingAudioFor_ == end->exchangeId) receivingAudioFor_.reset();
     if (exchangeId_ && end->exchangeId == *exchangeId_) {

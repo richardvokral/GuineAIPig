@@ -46,6 +46,7 @@ export type ExchangeEvent =
   | { type: 'transcript'; exchangeId: string; text: string }
   | { type: 'response_start'; exchangeId: string; text: string; persona?: string }
   | { type: 'local_sound'; exchangeId: string; sound: string; volume?: number }
+  | { type: 'radio'; exchangeId: string; name: string; url: string }
   | {
       type: 'ended';
       exchangeId: string;
@@ -89,6 +90,8 @@ export interface GuineaPigClientOptions {
   clientKind?: ClientKind;
   /** Vrací čerstvý token před každým připojením (undefined = bez tokenu). */
   getToken?: () => Promise<string | undefined>;
+  /** Co klient umí navíc (`hello.capabilities`), např. `radio`. */
+  capabilities?: string[];
   /** Osobnost uložená v klientovi pro `hello.persona` (undefined = výchozí). */
   getPersona?: () => string | undefined;
   createWebSocket?: (url: string) => WebSocketLike;
@@ -266,6 +269,7 @@ export class GuineaPigClient {
         },
         ...(token ? { token } : {}),
         ...(persona ? { persona } : {}),
+        ...(this.options.capabilities ? { capabilities: this.options.capabilities } : {}),
       });
     };
     ws.onmessage = (event: MessageEvent) => this.handleMessage(event.data as unknown);
@@ -419,6 +423,16 @@ export class GuineaPigClient {
             exchangeId: message.exchangeId,
             sound: message.sound,
             ...(message.volume !== undefined ? { volume: message.volume } : {}),
+          });
+        }
+        return;
+      case 'play_radio':
+        if (message.exchangeId === this.exchangeId) {
+          this.emit('exchange', {
+            type: 'radio',
+            exchangeId: message.exchangeId,
+            name: message.name,
+            url: message.url,
           });
         }
         return;

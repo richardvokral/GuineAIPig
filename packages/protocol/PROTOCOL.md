@@ -63,6 +63,7 @@ generuje ho klient a v rámci spojení má být jedinečný.
 | `response_start` | `exchangeId`, `text`, `persona?` | Začátek hlasové odpovědi. `text` je celé znění, nebo při odpovědi po částech (oddíl 4.6) jen její začátek. Následují binární rámce s audiem. `persona` viz oddíl 4.5. |
 | `play_local_sound` | `exchangeId`, `sound`, `volume?` | Pokyn přehrát lokální zvuk (oddíl 4.4). Používá se místo TTS u příkazů („pískej“). |
 | `response_end` | `exchangeId`, `reason: "completed" \| "cancelled" \| "error"`, `metrics?`, `text?` | Konec výměny. Viz invariant níže. `text` = celé znění odpovědi, když `response_start.text` nesl jen začátek (oddíl 4.6). |
+| `play_radio` | `exchangeId`, `name`, `url` | Pokyn hrát internetové rádio (oddíl 4.8). Jen pro klienta se schopností `radio`. |
 | `firmware_update` | `updateId`, `version` | Potvrzená verze firmwaru (oddíl 4.7). Jen pro zařízení se schopností `firmware_update`, mimo výměnu. |
 | `error` | `code`, `message`, `fatal: boolean`, `exchangeId?` | Chyba. Kódy v oddílu 6. `message` je pro log, ne pro dítě. |
 | `ping` | `id`, `t` | Udržení spojení. |
@@ -204,6 +205,27 @@ zařízení                                 backend
   stejným `updateId` znovu nezkouší; nové potvrzení téže verze ji zkusí znovu.
 - `hello.failedUpdate: { updateId, version, reason }` hlásí poslední nepovedenou aktualizaci:
   `download` = nešla stáhnout nebo zapsat, `rolled_back` = nenaběhla a běží předchozí verze.
+
+### 4.8 Internetové rádio (od 1.9.0)
+
+„Pusť rádio Beat“ rozpozná backend z přepisu (stejně jako příkazy v oddílu 4.4, bez LLM). Zvuk
+přes backend neteče: klient dostane adresu a stahuje si stream sám.
+
+```text
+klient                                 backend
+  │◀── transcript {"a1", "Pusť rádio Beat!"} ──│
+  │◀── play_radio {"a1", "Beat", "https://…"} ─│
+  │◀── response_end {"a1", completed} ─────────│   výměna končí, rádio hraje dál
+```
+
+- Zprávu dostane jen klient, který v `hello.capabilities` uvedl `radio`. Ostatním backend
+  odpoví hlasem, že rádio neumí.
+- `name` je název stanice (1–64 znaků), `url` stream MP3 nebo AAC (ADTS), vždy `https://`,
+  nejvýš 512 znaků ASCII bez mezer. Seznam stanic je v `apps/backend/src/radio.ts`.
+- Bez názvu stanice hraje výchozí stanice. Neznámou stanici a otázku „Jaká rádia umíš?“ vyřídí
+  backend běžnou hlasovou odpovědí (`response_start` + audio).
+- Rádio vypíná klient (tlačítko, Stop) a backendu to nehlásí. Úsporný režim, obnova ani výpadek
+  spojení s backendem hrající rádio neruší. Chování klienta: `DEVICE.md`.
 
 ## 5. Limity a timeouty
 

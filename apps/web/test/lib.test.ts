@@ -39,6 +39,7 @@ describe('derivePigState', () => {
     [{ device: { activity: 'listening' } }, 'listening'],
     [{ device: { activity: 'processing' } }, 'processing'],
     [{ device: { activity: 'responding' } }, 'speaking'],
+    [{ device: { activity: 'radio', network: 'offline' } }, 'radio'],
     [{ device: { activity: 'reacting', network: 'offline' }, sound: 'squeak' }, 'speaking'],
     [{ device: { activity: 'reacting', network: 'offline' }, sound: 'offline' }, 'offline'],
     [{ device: { activity: 'reacting' }, sound: 'error' }, 'error'],

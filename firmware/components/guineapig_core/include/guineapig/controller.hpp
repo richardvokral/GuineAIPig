@@ -56,6 +56,12 @@ struct ControllerConfig {
   std::function<std::optional<std::string>()> getPersona;
   /** „Já jsem babička“ (response_start.persona): uložit novou osobnost. */
   std::function<void(std::string_view persona)> setPersona;
+  /**
+   * Internetové rádio: začít hrát stream (false = nejde) a okamžitě přestat stahovat. Umlčení
+   * reproduktoru dělá řadič. Když stream dlouho nehraje, prostředí pošle `radio_failed`.
+   */
+  std::function<bool(const std::string& url)> startRadio;
+  std::function<void()> stopRadio;
   /** Co zařízení umí navíc (`hello.capabilities`). */
   std::vector<std::string> capabilities;
   /** Aktualizace firmwaru (guineapig/update.hpp); `onWelcome` při každém navázání spojení. */
@@ -126,6 +132,8 @@ class DeviceController : private ClientListener {
   bool dispatching_ = false;
   ConnectionState connection_ = ConnectionState::disconnected;
   std::optional<int64_t> watchdogDeadline_;
+  /** Stream z poslední zprávy `play_radio`. */
+  std::string radioUrl_;
   /** Kdy bylo naposledy navázané spojení (kvůli kontrole aktualizace jednou denně). */
   int64_t lastWelcomeAt_ = 0;
   std::optional<WatchdogStage> watchdogStage_;

@@ -13,7 +13,7 @@ s hostovými testy proti sdíleným fixtures a oddělené adaptéry pro audio, s
 | Cesta                           | Obsah                                                                                                                                                                                                                                                                                                                  |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `esp-idf-version.txt`           | **Jediné místo s verzí ESP-IDF.** Čte ji CI (`.github/workflows/ci.yml`) i návod níže.                                                                                                                                                                                                                                 |
-| `CMakeLists.txt`                | Projekt ESP-IDF `guineapig`, verze aplikace `0.1.0`.                                                                                                                                                                                                                                                                   |
+| `CMakeLists.txt`                | Projekt ESP-IDF `guineapig`, verze aplikace v `PROJECT_VER`.                                                                                                                                                                                                                                                                   |
 | `sdkconfig.defaults`            | Cíl `esp32s3`, 8 MB flash (QIO), 8 MB Octal PSRAM, vlastní tabulka oddílů, balík kořenových CA pro `wss://`.                                                                                                                                                                                                           |
 | `partitions.csv` | `nvs` (0x9000), `phy_init`, dvě místa pro firmware po 3 MB (`ota_0` od 0x10000, `ota_1` od 0x310000) a `otadata` (0x610000) kvůli aktualizaci na dálku. |
 | `dependencies.lock`             | Zámek správce komponent: přesné verze a hashe komponent z registru.                                                                                                                                                                                                                                                    |
@@ -21,6 +21,7 @@ s hostovými testy proti sdíleným fixtures a oddělené adaptéry pro audio, s
 | `components/guineapig_network/` | Adaptér sítě: Wi-Fi stanice a `WebSocketTransport` nad `esp_websocket_client`. **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                                                                                  |
 | `components/guineapig_audio/`   | Adaptér audia: I2S (mikrofon i reproduktor přes ES8311), pin zesilovače, nastavení kodeku ES8311 přes I2C (`espressif/esp_codec_dev`). Přehrávání na desce hrálo; nastavení kodeku a mikrofon **na desce nevyzkoušené**. |
 | `components/guineapig_wakeword/` | Detektor wake-up slova (microWakeWord): modely „Ahoj morče“ a záložní „Ahoj“ z `wakeword/models` vložené do firmwaru (vybírá klíč `wake_word` v NVS), TensorFlow Lite Micro a příznaky microfrontend. Zdroják detektoru nezná ESP-IDF a běží i v hostových testech. **Na desce nevyzkoušeno.** |
+| `components/guineapig_radio/` | Internetové rádio: stahování streamu a dekódování MP3/AAC (`espressif/esp_audio_codec`), převod na 16 kHz mono dělá jádro (`resampler.cpp`). **Na desce nevyzkoušeno.** |
 | `components/guineapig_storage/` | Nastavení v NVS (Wi-Fi, adresa backendu, token). **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                                                                                                                |
 | `main/`                         | `app_main`: zapojení jádra a adaptérů, jedna smyčka událostí, tlačítko, piny desky (`board.hpp`), lokální zvuky z `assets/sounds/` vložené do firmwaru, `Kconfig.projbuild` s adresou backendu a nastavením poslechu.                                                                                                |
 | `host_tests/`                   | Samostatný CMake projekt bez ESP-IDF: testy jádra (doctest) proti `packages/protocol/fixtures`.                                                                                                                                                                                                                        |
@@ -66,6 +67,7 @@ M5Stack Atom VoiceS3R (SKU C126-ECHO) s modulem **ESP32-S3-PICO-1-N8R8**:
 | `espressif/mdns` (registr komponent) | `==1.15.1` | `components/guineapig_network/idf_component.yml` | Apache-2.0 |
 | `espressif/esp-tflite-micro` (registr komponent, s ním `espressif/esp-nn` 1.6.0) | `==1.4.4` | `components/guineapig_wakeword/idf_component.yml` | Apache-2.0 |
 | `esphome/esp-micro-speech-features` (registr komponent) | `==1.2.3` | `components/guineapig_wakeword/idf_component.yml` | Apache-2.0 |
+| `espressif/esp_audio_codec` (registr komponent) | `==2.7.0` | `components/guineapig_radio/idf_component.yml` | Espressif Modified MIT (zdarma, jen na čipech Espressif; knihovna je binární) |
 | `espressif/esp_websocket_client` (registr komponent) | `==1.8.0`                                                                   | `components/guineapig_network/idf_component.yml`   | Apache-2.0 |
 | doctest (jen hostové testy)                         | `v2.5.3`                                                                    | `host_tests/CMakeLists.txt` (FetchContent, Git tag) | MIT        |
 | cJSON (jen hostové testy)                           | `v1.7.19`                                                                   | `host_tests/CMakeLists.txt` (FetchContent, Git tag) | MIT        |
@@ -208,6 +210,17 @@ PRD 3.6, protokol `PROTOCOL.md` 4.7. **Na desce nevyzkoušeno.**
 - Vydání nové verze: zvýšit `PROJECT_VER` (jen `číslo.číslo.číslo`), commit do `main`, počkat na
   CI, v administraci potvrdit.
 
+## Internetové rádio
+
+PRD 3.5, protokol `PROTOCOL.md` 4.8, stavy `DEVICE.md`. **Na desce nevyzkoušeno.**
+
+- `RadioPlayer` (`guineapig_radio/src/radio_player.cpp`) běží ve vlastní úloze: otevře stream,
+  dekóduje ho a po 2 s zásoby začne plnit frontu přehrávání (nejvýš asi 8 s).
+- Když stream vypadne, zkouší ho po 3 s znovu: dvakrát, pokud ještě nehrál, jinak šestkrát.
+  Potom automat dostane `radio_failed` a ozve se zvuk chyby.
+- Stanice jsou na backendu (`apps/backend/src/radio.ts`), firmware zná jen adresu ze zprávy.
+- V logu hledej řádky `radio:` (frekvence, výpadky, volná paměť na konci).
+
 ## Nahrání artefaktu z CI do desky
 
 Podrobný postup krok za krokem pro Windows včetně režimu stahování a zálohy továrního
@@ -264,7 +277,7 @@ Ani tenhle postup zatím nikdo na desce nezkoušel.
 
 **Ověřené (bez desky):**
 
-- Hostové testy jádra na PC: všechny projdou (62 testovacích případů, 1985 asercí).
+- Hostové testy jádra na PC: všechny projdou (95 testovacích případů).
 - Překlad pro ESP32-S3 v `espressif/idf` ve verzi z `esp-idf-version.txt` včetně
   `idf.py merge-bin` (lokálně v Dockeru; v CI po prvním běhu workflow).
 
@@ -291,7 +304,8 @@ implementace rozhraní z `ports.hpp`. Testy ověřují logiku jádra, ne hardwar
   slyšet dozvuk vlastní odpovědi jako řeč.
 - Wake-up slovo (od 10. 12. 2026) je ověřené jen v hostových testech na syntetických
   nahrávkách a překladem; na desce ne (rychlost inference, práh, falešná spuštění).
-- Není AEC. Aktualizace na dálku je ověřená jen hostovými testy, překladem a v emulátoru.
+- Není AEC. Aktualizace na dálku a rádio jsou ověřené jen hostovými testy, překladem
+  a v emulátoru QEMU proti místnímu serveru bez TLS.
 
 **Známé odchylky kodeku od TypeScriptu:** escape `\u0000` v řetězci, osamocené surrogate
 escapy (`\ud800`) a zanoření JSON hlubší než 1000 úrovní C++ odmítne, `JSON.parse` je přijme.

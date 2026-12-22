@@ -469,6 +469,37 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "play_radio"
+            },
+            "exchangeId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "url": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^https:\\/\\/[!-~]+$"
+            }
+          },
+          "required": [
+            "type",
+            "exchangeId",
+            "name",
+            "url"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "response_end"
             },
             "exchangeId": {

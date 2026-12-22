@@ -24,7 +24,7 @@ export const PersonaSchema = z
   .max(32)
   .regex(/^[a-z0-9_]+$/);
 
-/** Co klient umí navíc, např. `firmware_update`. Neznámé hodnoty backend ignoruje. */
+/** Co klient umí navíc: `firmware_update`, `radio`. Neznámé hodnoty backend ignoruje. */
 export const CapabilitySchema = z
   .string()
   .min(1)
@@ -177,6 +177,19 @@ export const PlayLocalSoundSchema = z.object({
   volume: z.number().int().min(0).max(MAX_VOLUME_LEVEL).optional(),
 });
 
+/** Internetové rádio (PROTOCOL.md 4.8). Zvuk si klient stahuje sám, ne přes backend. */
+export const PlayRadioSchema = z.object({
+  type: z.literal('play_radio'),
+  exchangeId: ExchangeIdSchema,
+  /** Název stanice pro zobrazení a log. */
+  name: z.string().min(1).max(64),
+  /** Stream MP3 nebo AAC (ADTS); jen HTTPS. */
+  url: z
+    .string()
+    .max(512)
+    .regex(/^https:\/\/[!-~]+$/),
+});
+
 /** Potvrzená verze firmwaru. Adresu si zařízení skládá samo, backend ji neurčuje. */
 export const FirmwareUpdateSchema = z.object({
   type: z.literal('firmware_update'),
@@ -218,6 +231,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   TranscriptSchema,
   ResponseStartSchema,
   PlayLocalSoundSchema,
+  PlayRadioSchema,
   ResponseEndSchema,
   FirmwareUpdateSchema,
   ErrorSchema,
@@ -251,6 +265,7 @@ export type WelcomeMessage = z.infer<typeof WelcomeSchema>;
 export type TranscriptMessage = z.infer<typeof TranscriptSchema>;
 export type ResponseStartMessage = z.infer<typeof ResponseStartSchema>;
 export type PlayLocalSoundMessage = z.infer<typeof PlayLocalSoundSchema>;
+export type PlayRadioMessage = z.infer<typeof PlayRadioSchema>;
 export type ResponseEndMessage = z.infer<typeof ResponseEndSchema>;
 export type FirmwareUpdateMessage = z.infer<typeof FirmwareUpdateSchema>;
 export type ErrorMessage = z.infer<typeof ErrorSchema>;

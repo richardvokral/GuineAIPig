@@ -342,11 +342,26 @@ nevyzkoušeno):**
   uspání funkce na Vercelu se ztratí.
 - Ověřeno: hostové testy 91/91, testy backendu 152 (i proti skutečnému Postgresu 17), protokolu
   110, klienta 36, webu 47, integrace 7, e2e 13, překlad firmwaru (1,77 MB, 44 % místa volných).
-  V emulátoru QEMU (varianta s flash v režimu DIO) naběhlo nové rozdělení paměti a nepotvrzená
-  verze 0.3.0 se po restartu vrátila na 0.2.0, která to ohlásila. **Neověřeno:** stažení z GitHubu
-  do desky, paměť při dvou TLS spojeních, potvrzení po spojení, `/firmware` na Vercelu.
-- **Richard musí:** (1) jednou nahrát 0.2.0 přes USB kvůli novému rozdělení paměti
+  V emulátoru QEMU (varianta s flash v režimu DIO) naběhlo nové rozdělení paměti, verze 0.2.0
+  stáhla 0.3.0 z místního serveru, restartovala se do ní a potvrdila ji; nepotvrzená se po
+  restartu vrátila na 0.2.0, která to ohlásila. **Neověřeno:** stažení z GitHubu do desky, paměť při dvou TLS spojeních, potvrzení po spojení, `/firmware` na Vercelu.
+- **Richard musí:** (1) jednou nahrát nejnovější firmware přes USB kvůli novému rozdělení paměti
   (`docs/FIRST_FLASH.md` 10, nastavení zůstane), (2) připojit Neon (`docs/DEPLOYMENT.md` 4.3).
+
+**Internetové rádio (22. 12. 2026, protokol 1.9.0, firmware 0.3.0, na desce nevyzkoušeno):**
+- „Pusť rádio Beat“, „zapni Radiožurnál“, „pusť hudbu“ → backend pozná stanici z přepisu bez LLM
+  a pošle `play_radio` s adresou; zvuk stahuje zařízení samo. 17 stanic v
+  `apps/backend/src/radio.ts`; bez názvu hraje Radiožurnál, „pusť hudbu“ hraje Color. Neznámou
+  stanici hračka odmítne a na dotaz řekne, co umí. Popis: `PROTOCOL.md` 4.8, `DEVICE.md`.
+- Vypíná se **jen tlačítkem**. Výpadek backendu nevadí, výpadek streamu se zkouší obnovit,
+  potom zvuk chyby. Během rádia se neinstaluje aktualizace.
+- Simulátor hraje totéž v prohlížeči; v režimu MOCK tlačítko „Příkaz „Pusť rádio Beat!““.
+- Ověřeno: hostové testy 95/95, testy protokolu 119, backendu 191, klienta 37, webu 48,
+  integrace 7, e2e 15, překlad firmwaru (1,96 MB, 38 % místa volných). V emulátoru QEMU hrály
+  nahrané ukázky tří skutečných streamů (MP3 i AAC) z místního serveru bez mezer a zvuk odpovídal
+  ffmpegu (korelace 0,995 až 0,997); výpadek dat, spadlé spojení i chyba 404 dopadly podle návrhu.
+- **Neověřeno:** cokoli na desce, hlavně HTTPS stream při současném WebSocketu (paměť),
+  plynulost na Wi-Fi, hlasitost rádia a rozpoznávání názvů stanic skutečným přepisem.
 
 ## Historie
 
@@ -383,3 +398,4 @@ nevyzkoušeno):**
 | 22. 12. 2026 | Review rychlosti: odpověď po částech šetří 0,4–0,5 s (změřeno na LLM), návrhy dalšího zrychlení. |
 | 22. 12. 2026 | PRD 0.3: rádio, aktualizace firmwaru na dálku, veverka místo morčete. Hotspot na desce funguje (Richard). |
 | 22. 12. 2026 | Aktualizace firmwaru na dálku s potvrzením v administraci, protokol 1.8.0, firmware 0.2.0 (na desce nevyzkoušeno). |
+| 22. 12. 2026 | Internetové rádio: backend, simulátor i firmware 0.3.0, protokol 1.9.0 (na desce nevyzkoušeno). |
