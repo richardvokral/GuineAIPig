@@ -35,6 +35,7 @@ function config(port = 0, overrides: Partial<Config> = {}): Config {
     mode: 'mock',
     tokenSecret: SECRET,
     allowedOrigins: [],
+    databaseUrl: undefined,
     dailyExchangeLimit: 100,
     limits: { ...DEFAULT_LIMITS },
     logLevel: 'error',

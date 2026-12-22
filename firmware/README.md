@@ -15,7 +15,7 @@ s hostovými testy proti sdíleným fixtures a oddělené adaptéry pro audio, s
 | `esp-idf-version.txt`           | **Jediné místo s verzí ESP-IDF.** Čte ji CI (`.github/workflows/ci.yml`) i návod níže.                                                                                                                                                                                                                                 |
 | `CMakeLists.txt`                | Projekt ESP-IDF `guineapig`, verze aplikace `0.1.0`.                                                                                                                                                                                                                                                                   |
 | `sdkconfig.defaults`            | Cíl `esp32s3`, 8 MB flash (QIO), 8 MB Octal PSRAM, vlastní tabulka oddílů, balík kořenových CA pro `wss://`.                                                                                                                                                                                                           |
-| `partitions.csv`                | `nvs` (0x9000), `phy_init`, aplikace `factory` 3 MB od 0x10000. Zbytek flash zůstává pro pozdější OTA.                                                                                                                                                                                                                 |
+| `partitions.csv` | `nvs` (0x9000), `phy_init`, dvě místa pro firmware po 3 MB (`ota_0` od 0x10000, `ota_1` od 0x310000) a `otadata` (0x610000) kvůli aktualizaci na dálku. |
 | `dependencies.lock`             | Zámek správce komponent: přesné verze a hashe komponent z registru.                                                                                                                                                                                                                                                    |
 | `components/guineapig_core/`    | **Jádro: čisté C++17 bez ESP-IDF.** Konstanty protokolu, kodek všech zpráv z `PROTOCOL.md` (cJSON), port `deviceStep`, `watchdogMs`, `networkEvent` a počátečního stavu, prodleva reconnectu a politika kódů zavření, klient protokolu (port `GuineaPigClient`), řadič zařízení, detektor ticha (port `SilenceDetector`) a čtení WAV. Rozhraní adaptérů v `ports.hpp`. |
 | `components/guineapig_network/` | Adaptér sítě: Wi-Fi stanice a `WebSocketTransport` nad `esp_websocket_client`. **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                                                                                  |
@@ -192,7 +192,21 @@ stejně jako konverzace (`no_speech`, krátké kvíknutí).
 - **Firmware build**: `espressif/esp-idf-ci-action` s verzí z `esp-idf-version.txt` a cílem
   `esp32s3`, `idf.py build && idf.py merge-bin`. Artefakt `guineapig-firmware-esp32s3`
   obsahuje `bootloader/bootloader.bin`, `partition_table/partition-table.bin`,
-  `guineapig.bin`, `merged-binary.bin` a `flash_args`.
+  `guineapig.bin`, `ota_data_initial.bin`, `merged-binary.bin` a `flash_args`.
+- **Firmware release**: když se v `main` zvýší `PROJECT_VER` v `CMakeLists.txt` a všechny
+  ostatní úlohy projdou, vydá firmware na GitHubu jako `firmware-v<verze>`.
+
+## Aktualizace na dálku
+
+PRD 3.6, protokol `PROTOCOL.md` 4.7. **Na desce nevyzkoušeno.**
+
+- Kdy stahovat, přepnout, potvrdit nebo vrátit: `guineapig_core/src/update.cpp` (hostové testy
+  `test_update.cpp`). Stahování a zápis do flash: `guineapig_network/src/firmware_updater.cpp`.
+- Adresu skládá zařízení z `CONFIG_GUINEAPIG_FIRMWARE_URL` a verze, backend posílá jen verzi.
+- Před přepnutím se do NVS zapíše `update_id` a `update_ver`. Když po startu běží jiná verze,
+  nová nenaběhla a zařízení to ohlásí v `hello.failedUpdate`.
+- Vydání nové verze: zvýšit `PROJECT_VER` (jen `číslo.číslo.číslo`), commit do `main`, počkat na
+  CI, v administraci potvrdit.
 
 ## Nahrání artefaktu z CI do desky
 
@@ -277,7 +291,7 @@ implementace rozhraní z `ports.hpp`. Testy ověřují logiku jádra, ne hardwar
   slyšet dozvuk vlastní odpovědi jako řeč.
 - Wake-up slovo (od 10. 12. 2026) je ověřené jen v hostových testech na syntetických
   nahrávkách a překladem; na desce ne (rychlost inference, práh, falešná spuštění).
-- Není AEC ani OTA.
+- Není AEC. Aktualizace na dálku je ověřená jen hostovými testy, překladem a v emulátoru.
 
 **Známé odchylky kodeku od TypeScriptu:** escape `\u0000` v řetězci, osamocené surrogate
 escapy (`\ud800`) a zanoření JSON hlubší než 1000 úrovní C++ odmítne, `JSON.parse` je přijme.

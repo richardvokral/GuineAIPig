@@ -7,6 +7,7 @@ import {
   type ServerMessage,
 } from '@guineaipig/protocol';
 import { loadConfig, type Config } from '../src/config.js';
+import type { FirmwareService } from '../src/firmware.js';
 import { silentLogger } from '../src/logger.js';
 import { createMockProviders } from '../src/providers/mock.js';
 import type { Providers } from '../src/providers/types.js';
@@ -21,6 +22,7 @@ export function testConfig(overrides: Partial<Config> = {}, limits: Partial<Limi
     mode: 'mock',
     tokenSecret: undefined,
     allowedOrigins: [],
+    databaseUrl: undefined,
     dailyExchangeLimit: 1000,
     limits: { ...DEFAULT_LIMITS, ...limits },
     logLevel: 'error',
@@ -38,12 +40,14 @@ export async function start(
   overrides: Partial<Config> = {},
   limits: Partial<Limits> = {},
   providers?: Partial<Providers>,
+  firmware?: FirmwareService,
 ): Promise<RunningServer> {
   const config = testConfig(overrides, limits);
   return startServer({
     config,
     providers: { ...createMockProviders(config.mockLatencyMs), ...providers },
     logger: silentLogger,
+    ...(firmware ? { firmware } : {}),
   });
 }
 

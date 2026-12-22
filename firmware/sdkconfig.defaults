@@ -21,3 +21,10 @@ CONFIG_MDNS_ENABLE_CONSOLE_CLI=n
 # Úloha událostí zpracovává výsledky hledání Wi-Fi (std::string, std::vector): větší zásobník
 # než výchozích 2304 B.
 CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4608
+
+# Aktualizace na dálku: verze, která se po restartu nepotvrdí, se vrátí na předchozí.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Paměť TLS do PSRAM: vedle spojení s backendem běží i stahování (firmware, rádio) a dvě
+# spojení by se do vnitřní paměti nemusela vejít.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y

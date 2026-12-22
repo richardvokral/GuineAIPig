@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "cJSON.h"
+#include "guineapig/update.hpp"
 
 namespace guineapig {
 
@@ -301,6 +302,28 @@ class Fields {
     return true;
   }
 
+  /** Volitelný seznam názvů `[a-z0-9_]` po 1–32 znacích. */
+  bool optionalNames(const char* key, std::size_t maxCount,
+                     std::optional<std::vector<std::string>>& out) {
+    const cJSON* list = member(json_, key);
+    if (list == nullptr) return true;
+    if (!cJSON_IsArray(list)) return fail(key, "expected array");
+    std::vector<std::string> names;
+    for (const cJSON* item = list->child; item != nullptr; item = item->next) {
+      if (names.size() == maxCount) return fail(key, "too many items");
+      std::string name;
+      if (!readString(key, item, 1, 32, name, Pattern::localSound)) return false;
+      names.push_back(std::move(name));
+    }
+    out = std::move(names);
+    return true;
+  }
+
+  bool firmwareVersion(const char* key, std::string& out) {
+    if (!string(key, 1, 32, out)) return false;
+    return isFirmwareVersion(out) || fail(key, "invalid format");
+  }
+
   Fields nested(const cJSON* json, const char* key) const {
     return Fields(json, prefix_ + key + ".", error_);
   }
@@ -348,6 +371,20 @@ bool readPersona(Fields& f, std::optional<std::string>& out) {
   return f.optionalString("persona", 1, 32, out, Pattern::localSound);
 }
 
+bool readFailedUpdate(Fields& f, std::optional<FailedUpdate>& out) {
+  const cJSON* json = nullptr;
+  if (!f.optionalObject("failedUpdate", json)) return false;
+  if (json == nullptr) return true;
+  Fields u = f.nested(json, "failedUpdate");
+  FailedUpdate update;
+  if (!u.id("updateId", update.updateId) || !u.firmwareVersion("version", update.version) ||
+      !u.enumeration("reason", update.reason)) {
+    return false;
+  }
+  out = std::move(update);
+  return true;
+}
+
 bool readHello(Fields& f, HelloMessage& m) {
   if (!f.integer("protocol", 1, m.protocol)) return false;
   const cJSON* client = f.object("client");
@@ -355,7 +392,8 @@ bool readHello(Fields& f, HelloMessage& m) {
   Fields c = f.nested(client, "client");
   return c.enumeration("kind", m.client.kind) && c.id("id", m.client.id) &&
          c.string("version", 1, 32, m.client.version) &&
-         f.optionalString("token", 1, 2048, m.token) && readPersona(f, m.persona);
+         f.optionalString("token", 1, 2048, m.token) && readPersona(f, m.persona) &&
+         f.optionalNames("capabilities", 16, m.capabilities) && readFailedUpdate(f, m.failedUpdate);
 }
 
 bool readAudioStart(Fields& f, AudioStartMessage& m) {
@@ -444,6 +482,10 @@ bool readResponseEnd(Fields& f, ResponseEndMessage& m) {
   return true;
 }
 
+bool readFirmwareUpdate(Fields& f, FirmwareUpdateMessage& m) {
+  return f.id("updateId", m.updateId) && f.firmwareVersion("version", m.version);
+}
+
 bool readError(Fields& f, ErrorMessage& m) {
   return f.enumeration("code", m.code) && f.string("message", 0, 500, m.message) &&
          f.boolean("fatal", m.fatal) && f.optionalId("exchangeId", m.exchangeId);
@@ -515,6 +557,13 @@ class Writer {
     cJSON_AddBoolToObject(root_, key, value ? 1 : 0);
     return *this;
   }
+  Writer& names(const char* key, const std::vector<std::string>& values) {
+    cJSON* list = cJSON_AddArrayToObject(root_, key);
+    for (const std::string& value : values) {
+      cJSON_AddItemToArray(list, cJSON_CreateString(value.c_str()));
+    }
+    return *this;
+  }
   Writer object(const char* key) { return Writer(cJSON_AddObjectToObject(root_, key)); }
 
   std::string print() const {
@@ -538,6 +587,13 @@ void write(Writer& w, const HelloMessage& m) {
       .str("version", m.client.version);
   if (m.token) w.str("token", *m.token);
   if (m.persona) w.str("persona", *m.persona);
+  if (m.capabilities) w.names("capabilities", *m.capabilities);
+  if (m.failedUpdate) {
+    w.object("failedUpdate")
+        .str("updateId", m.failedUpdate->updateId)
+        .str("version", m.failedUpdate->version)
+        .str("reason", nameOf(m.failedUpdate->reason));
+  }
 }
 
 void write(Writer& w, const AudioStartMessage& m) {
@@ -616,6 +672,10 @@ void write(Writer& w, const ResponseEndMessage& m) {
   put("responseAudioMs", m.metrics->responseAudioMs);
 }
 
+void write(Writer& w, const FirmwareUpdateMessage& m) {
+  w.str("type", "firmware_update").str("updateId", m.updateId).str("version", m.version);
+}
+
 void write(Writer& w, const ErrorMessage& m) {
   w.str("type", "error")
       .str("code", nameOf(m.code))
@@ -683,6 +743,9 @@ DecodeResult<ServerMessage> decodeServerMessage(std::string_view raw, int64_t ma
         }
         if (type == "response_end") {
           return readAs<V, ResponseEndMessage>(f, error, readResponseEnd);
+        }
+        if (type == "firmware_update") {
+          return readAs<V, FirmwareUpdateMessage>(f, error, readFirmwareUpdate);
         }
         if (type == "error") return readAs<V, ErrorMessage>(f, error, readError);
         if (type == "ping") return readAs<V, PingMessage>(f, error, readPing<PingMessage>);

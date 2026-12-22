@@ -8,6 +8,7 @@ set(GUINEAPIG_CORE_SOURCES
     src/device.cpp
     src/messages.cpp
     src/setup.cpp
+    src/update.cpp
     src/vad.cpp
     src/wav.cpp
 )

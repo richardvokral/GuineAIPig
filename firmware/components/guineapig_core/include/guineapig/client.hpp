@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "guineapig/constants.hpp"
 #include "guineapig/device.hpp"
@@ -72,6 +73,8 @@ class ClientListener {
   /** Blok audia odpovědi (PCM s16le 16 kHz, little-endian bajty) pro aktuální výměnu. */
   virtual void onAudio(std::string_view /*exchangeId*/, const uint8_t* /*data*/,
                        std::size_t /*size*/) {}
+  /** Backend nabízí potvrzenou verzi firmwaru (PROTOCOL.md 4.7). */
+  virtual void onFirmwareUpdate(const FirmwareUpdateMessage& /*update*/) {}
   virtual void onRtt(int64_t /*ms*/) {}
 };
 
@@ -83,6 +86,10 @@ struct ClientOptions {
   std::function<std::optional<std::string>()> getToken;
   /** Uložená osobnost pro `hello.persona` (nullopt = výchozí). */
   std::function<std::optional<std::string>()> getPersona;
+  /** Pro `hello.capabilities`. */
+  std::vector<std::string> capabilities;
+  /** Pro `hello.failedUpdate`. */
+  std::function<std::optional<FailedUpdate>()> getFailedUpdate;
   /** Čas v ms (monotónní stačí). */
   std::function<int64_t()> now;
   /** Náhodné číslo z [0, 1) pro rozptyl prodlevy reconnectu. */

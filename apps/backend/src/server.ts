@@ -6,19 +6,23 @@ import {
 } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
+import { z } from 'zod';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import {
+  FirmwareVersionSchema,
   MAX_FRAME_BYTES,
   verifyToken,
   type BackendStatus,
   type HealthResponse,
 } from '@guineaipig/protocol';
 import type { Config } from './config.js';
+import { FirmwareService, UnknownFirmwareError } from './firmware.js';
 import { ConversationStore } from './history.js';
 import { DailyBudget, RateLimiter } from './limits.js';
 import type { Logger } from './logger.js';
 import type { Providers } from './providers/types.js';
 import { Session, type Transport } from './session.js';
+import { MemorySettings, PostgresSettings } from './settings.js';
 import { UsageStats } from './stats.js';
 import { SERVER_VERSION } from './version.js';
 
@@ -34,7 +38,9 @@ export interface RunningServer extends Backend {
   readonly port: number;
 }
 
-export type Route = 'ws' | 'healthz' | 'status' | 'root' | undefined;
+const ROUTES = ['ws', 'healthz', 'status', 'firmware', 'root'] as const;
+
+export type Route = (typeof ROUTES)[number] | undefined;
 
 /**
  * Cesta → obsluha. Rozhoduje poslední segment cesty, takže stejný server funguje na
@@ -45,15 +51,34 @@ export function resolveRoute(url: string | undefined): Route {
   const named = parsed.searchParams.get('route');
   const segment = parsed.pathname.replace(/\/+$/, '').split('/').pop() ?? '';
   const name = named ?? (segment === '' ? 'root' : segment);
-  return name === 'ws' || name === 'healthz' || name === 'status' || name === 'root'
-    ? name
-    : undefined;
+  return ROUTES.find((route) => route === name);
 }
 
 export interface ServerDeps {
   config: Config;
   providers: Providers;
   logger: Logger;
+  /** Jen pro testy; jinak podle `config.databaseUrl`. */
+  firmware?: FirmwareService;
+}
+
+const MAX_BODY_BYTES = 1_000;
+const FirmwareApprovalSchema = z.object({ version: FirmwareVersionSchema.nullable() });
+
+/** Tělo požadavku jako JSON; `undefined` = moc dlouhé nebo neplatné. */
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.byteLength;
+    if (size > MAX_BODY_BYTES) return undefined;
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 function toBytes(data: RawData): Uint8Array {
@@ -82,7 +107,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown, headers = 
 }
 
 /**
- * `/status` jen s tokenem `admin` (PROTOCOL.md 7 a 9). Bez tajemství je autentizace vypnutá
+ * `/status` a `/firmware` jen s tokenem `admin` (PROTOCOL.md 7 a 9). Bez tajemství je autentizace vypnutá
  * jako u WebSocketu (jen lokální mock; nasazený backend tajemství mít musí).
  */
 export async function authorizeAdmin(
@@ -102,20 +127,59 @@ function rejectUpgrade(socket: Duplex, status: number, text: string): void {
 }
 
 /** HTTP + WebSocket server bez `listen` (na Vercelu ho spouští platforma). */
-export function createBackend({ config, providers, logger }: ServerDeps): Backend {
+export function createBackend({ config, providers, logger, ...deps }: ServerDeps): Backend {
   const sessions = new Set<Session>();
   const history = new ConversationStore(config.historyTtlMs, config.historyMaxTurns);
   const rateLimiter = new RateLimiter(config.limits.maxExchangesPerMinute, 60_000);
   const dailyBudget = new DailyBudget(config.dailyExchangeLimit);
   const stats = new UsageStats();
+  const firmware =
+    deps.firmware ??
+    new FirmwareService({
+      settings: config.databaseUrl
+        ? new PostgresSettings(config.databaseUrl)
+        : new MemorySettings(),
+    });
   const startedAt = Date.now();
   const uptimeS = () => Math.round((Date.now() - startedAt) / 1000);
 
-  async function handleStatus(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (!(await authorizeAdmin(req.headers.authorization, config.tokenSecret))) {
-      sendJson(res, 401, { error: 'admin token required' }, { 'www-authenticate': 'Bearer' });
+  /** Obsluha jen pro správce: ověří token a chybu změní na HTTP 500. */
+  function admin(
+    req: IncomingMessage,
+    res: ServerResponse,
+    handle: () => void | Promise<void>,
+  ): void {
+    const run = async () => {
+      if (!(await authorizeAdmin(req.headers.authorization, config.tokenSecret))) {
+        sendJson(res, 401, { error: 'admin token required' }, { 'www-authenticate': 'Bearer' });
+        return;
+      }
+      await handle();
+    };
+    run().catch((error: unknown) => {
+      logger.error('admin_request_failed', { url: req.url, error: String(error) });
+      if (!res.headersSent) sendJson(res, 500, { error: 'internal error' });
+    });
+  }
+
+  async function handleApproval(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = FirmwareApprovalSchema.safeParse(await readJson(req));
+    if (!body.success) {
+      sendJson(res, 400, { error: 'expected {"version": "x.y.z"} or {"version": null}' });
       return;
     }
+    try {
+      await firmware.approve(body.data.version);
+    } catch (error) {
+      if (!(error instanceof UnknownFirmwareError)) throw error;
+      sendJson(res, 404, { error: error.message });
+      return;
+    }
+    logger.info('firmware_approved', { version: body.data.version });
+    sendJson(res, 200, await firmware.status());
+  }
+
+  function handleStatus(res: ServerResponse): void {
     const body: BackendStatus = {
       mode: providers.mode,
       version: SERVER_VERSION,
@@ -145,10 +209,15 @@ export function createBackend({ config, providers, logger }: ServerDeps): Backen
       return;
     }
     if (req.method === 'GET' && route === 'status') {
-      handleStatus(req, res).catch((error: unknown) => {
-        logger.error('status_failed', { error: String(error) });
-        if (!res.headersSent) sendJson(res, 500, { error: 'internal error' });
-      });
+      admin(req, res, () => handleStatus(res));
+      return;
+    }
+    if (req.method === 'GET' && route === 'firmware') {
+      admin(req, res, async () => sendJson(res, 200, await firmware.status()));
+      return;
+    }
+    if (req.method === 'POST' && route === 'firmware') {
+      admin(req, res, () => handleApproval(req, res));
       return;
     }
     if (req.method === 'GET' && route === 'root') {
@@ -191,6 +260,7 @@ export function createBackend({ config, providers, logger }: ServerDeps): Backen
       replyMaxChars: config.ai.replyMaxChars,
       stats,
       connection: config.connection,
+      firmware,
     });
     sessions.add(session);
     ws.on('message', (data, isBinary) => session.handleMessage(toBytes(data), isBinary));

@@ -41,6 +41,58 @@
     }
   },
   {
+    "name": "hello from device that can update its firmware",
+    "direction": "client",
+    "message": {
+      "type": "hello",
+      "protocol": 1,
+      "client": {
+        "kind": "device",
+        "id": "atom_01",
+        "version": "0.2.0"
+      },
+      "capabilities": ["firmware_update", "something_newer"]
+    }
+  },
+  {
+    "name": "hello from device after a rolled back update",
+    "direction": "client",
+    "message": {
+      "type": "hello",
+      "protocol": 1,
+      "client": {
+        "kind": "device",
+        "id": "atom_01",
+        "version": "0.2.0"
+      },
+      "capabilities": ["firmware_update"],
+      "failedUpdate": {
+        "updateId": "u1a2b3",
+        "version": "0.3.0",
+        "reason": "rolled_back"
+      }
+    }
+  },
+  {
+    "name": "hello from device after a failed download",
+    "direction": "client",
+    "message": {
+      "type": "hello",
+      "protocol": 1,
+      "client": {
+        "kind": "device",
+        "id": "atom_01",
+        "version": "0.2.0"
+      },
+      "capabilities": [],
+      "failedUpdate": {
+        "updateId": "u1a2b3",
+        "version": "0.3.0",
+        "reason": "download"
+      }
+    }
+  },
+  {
     "name": "audio_start from button",
     "direction": "client",
     "message": {
@@ -285,6 +337,15 @@
       "exchangeId": "a1",
       "reason": "completed",
       "text": "Kvík, babičko! Jak se dnes máš?"
+    }
+  },
+  {
+    "name": "firmware_update",
+    "direction": "server",
+    "message": {
+      "type": "firmware_update",
+      "updateId": "u1a2b3",
+      "version": "0.3.0"
     }
   }
 ]

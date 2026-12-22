@@ -24,6 +24,29 @@ export const PersonaSchema = z
   .max(32)
   .regex(/^[a-z0-9_]+$/);
 
+/** Co klient umí navíc, např. `firmware_update`. Neznámé hodnoty backend ignoruje. */
+export const CapabilitySchema = z
+  .string()
+  .min(1)
+  .max(32)
+  .regex(/^[a-z0-9_]+$/);
+
+/** Verze vydaného firmwaru, např. `0.2.0` (PROTOCOL.md 4.7). */
+export const FirmwareVersionSchema = z
+  .string()
+  .max(32)
+  .regex(/^[0-9]+\.[0-9]+\.[0-9]+$/);
+
+/** `download` = nešla stáhnout nebo zapsat; `rolled_back` = nenaběhla, běží předchozí verze. */
+export const UpdateFailureReasonSchema = z.enum(['download', 'rolled_back']);
+
+export const FailedUpdateSchema = z.object({
+  /** `updateId` z `firmware_update`. */
+  updateId: IdSchema,
+  version: FirmwareVersionSchema,
+  reason: UpdateFailureReasonSchema,
+});
+
 export const ErrorCodeSchema = z.enum([
   'invalid_message',
   'unsupported_protocol',
@@ -62,6 +85,10 @@ export const HelloSchema = z.object({
   token: z.string().min(1).max(2048).optional(),
   /** Osobnost uložená v klientovi (z dřívějšího `response_start.persona`). */
   persona: PersonaSchema.optional(),
+  /** Bez uvedené schopnosti backend příslušnou zprávu neposílá. */
+  capabilities: z.array(CapabilitySchema).max(16).optional(),
+  /** Poslední aktualizace, která se nepovedla. */
+  failedUpdate: FailedUpdateSchema.optional(),
 });
 
 export const AudioStartSchema = z.object({
@@ -150,6 +177,14 @@ export const PlayLocalSoundSchema = z.object({
   volume: z.number().int().min(0).max(MAX_VOLUME_LEVEL).optional(),
 });
 
+/** Potvrzená verze firmwaru. Adresu si zařízení skládá samo, backend ji neurčuje. */
+export const FirmwareUpdateSchema = z.object({
+  type: z.literal('firmware_update'),
+  /** Mění se s každým potvrzením; verzi se stejným ID zařízení po návratu znovu nezkouší. */
+  updateId: IdSchema,
+  version: FirmwareVersionSchema,
+});
+
 const DurationMs = z.number().int().nonnegative();
 
 export const MetricsSchema = z.object({
@@ -184,6 +219,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   ResponseStartSchema,
   PlayLocalSoundSchema,
   ResponseEndSchema,
+  FirmwareUpdateSchema,
   ErrorSchema,
   PingSchema,
   PongSchema,
@@ -200,6 +236,9 @@ export type ServerMode = z.infer<typeof ServerModeSchema>;
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 export type Metrics = z.infer<typeof MetricsSchema>;
 
+export type UpdateFailureReason = z.infer<typeof UpdateFailureReasonSchema>;
+export type FailedUpdate = z.infer<typeof FailedUpdateSchema>;
+
 export type HelloMessage = z.infer<typeof HelloSchema>;
 export type AudioStartMessage = z.infer<typeof AudioStartSchema>;
 export type AudioEndMessage = z.infer<typeof AudioEndSchema>;
@@ -213,6 +252,7 @@ export type TranscriptMessage = z.infer<typeof TranscriptSchema>;
 export type ResponseStartMessage = z.infer<typeof ResponseStartSchema>;
 export type PlayLocalSoundMessage = z.infer<typeof PlayLocalSoundSchema>;
 export type ResponseEndMessage = z.infer<typeof ResponseEndSchema>;
+export type FirmwareUpdateMessage = z.infer<typeof FirmwareUpdateSchema>;
 export type ErrorMessage = z.infer<typeof ErrorSchema>;
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;
 

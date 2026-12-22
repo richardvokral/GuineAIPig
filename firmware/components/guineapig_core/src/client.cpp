@@ -115,6 +115,8 @@ void ProtocolClient::handleOpen() {
     std::optional<std::string> persona = options_.getPersona();
     if (persona && !persona->empty()) hello.persona = std::move(persona);
   }
+  if (!options_.capabilities.empty()) hello.capabilities = options_.capabilities;
+  if (options_.getFailedUpdate) hello.failedUpdate = options_.getFailedUpdate();
   send(hello);
 }
 
@@ -324,6 +326,10 @@ void ProtocolClient::handleText(std::string_view raw) {
       event.clientFirstAudioMs = clientFirstAudioMs;
       emit(event);
     }
+    return;
+  }
+  if (const auto* update = std::get_if<FirmwareUpdateMessage>(&message)) {
+    listener_.onFirmwareUpdate(*update);
     return;
   }
   if (auto* error = std::get_if<ErrorMessage>(&message)) {

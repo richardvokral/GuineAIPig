@@ -65,6 +65,9 @@ inline constexpr std::string_view kBackendUrl = "backend_url";
 inline constexpr std::string_view kDeviceToken = "device_token";
 /** Osobnost morčete (PROTOCOL.md 4.5), např. "babicka". Přepisuje ji věta „já jsem babička“. */
 inline constexpr std::string_view kPersona = "persona";
+/** Aktualizace firmwaru, do které se zařízení naposledy přepnulo (guineapig/update.hpp). */
+inline constexpr std::string_view kUpdateId = "update_id";
+inline constexpr std::string_view kUpdateVersion = "update_ver";
 // Ladicí hodnoty: celé číslo zapsané jako text; bez klíče platí výchozí hodnota z Kconfig.
 /** Hlasitost reproduktoru 0–10. Přepisuje ji i hlasový příkaz „hlasitost 8“. */
 inline constexpr std::string_view kVolume = "volume";

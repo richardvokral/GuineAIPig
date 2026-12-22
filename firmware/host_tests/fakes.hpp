@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -109,6 +110,25 @@ class FakeSounds : public guineapig::SoundBank {
 
  private:
   std::vector<uint8_t> data_[guineapig::kLocalSounds.size()];
+};
+
+/** Nastavení v paměti místo NVS. */
+class MemorySettings : public guineapig::SettingsStore {
+ public:
+  std::optional<std::string> getString(std::string_view key) override {
+    const auto it = values.find(std::string(key));
+    if (it == values.end()) return std::nullopt;
+    return it->second;
+  }
+  bool setString(std::string_view key, std::string_view value) override {
+    values[std::string(key)] = std::string(value);
+    return true;
+  }
+  bool erase(std::string_view key) override {
+    values.erase(std::string(key));
+    return true;
+  }
+  std::map<std::string, std::string> values;
 };
 
 inline std::string welcomeJson(int64_t pingIntervalMs = 15000, int64_t maxUtteranceMs = 15000) {

@@ -1,9 +1,9 @@
 /**
  * HTTP rozhraní backendu vedle WebSocketu (PROTOCOL.md oddíl 9): `/healthz` pro kontrolu
- * dostupnosti, `/status` pro administraci webu. Typy sdílí backend i web.
+ * dostupnosti, `/status` a `/firmware` pro administraci webu. Typy sdílí backend i web.
  */
 import type { Limits } from './constants.js';
-import type { ClientKind, ErrorCode, Metrics, ServerMode } from './messages.js';
+import type { ClientKind, ErrorCode, FailedUpdate, Metrics, ServerMode } from './messages.js';
 
 /** `GET /healthz`: veřejné, bez citlivých údajů. */
 export interface HealthResponse {
@@ -65,4 +65,50 @@ export interface BackendStatus {
   latencySample: number;
   /** Naposledy viděné klienty, nejnovější první. */
   clients: ClientSeen[];
+}
+
+/** Vydaná verze firmwaru (GitHub Release se souborem `guineapig.bin`). */
+export interface FirmwareRelease {
+  version: string;
+  /** ISO 8601. */
+  publishedAt: string;
+  /** Velikost souboru v bajtech. */
+  size: number;
+  /** Stránka vydání na GitHubu. */
+  pageUrl: string;
+}
+
+export interface ApprovedFirmware {
+  updateId: string;
+  version: string;
+  /** ISO 8601. */
+  approvedAt: string;
+}
+
+/** Co zařízení hlásilo při posledním připojení. */
+export interface FirmwareDevice {
+  id: string;
+  version: string;
+  /** ISO 8601. */
+  lastSeenAt: string;
+  /** Umí aktualizaci na dálku (`hello.capabilities`). */
+  canUpdate: boolean;
+  failedUpdate?: FailedUpdate;
+}
+
+/** `GET /firmware` a odpověď na `POST /firmware`: jen s tokenem `admin`. */
+export interface FirmwareStatus {
+  /** `database` = přežije restart; `memory` = chybí `DATABASE_URL`, restart potvrzení smaže. */
+  storage: 'database' | 'memory';
+  approved: ApprovedFirmware | null;
+  /** Nejnovější první. */
+  releases: FirmwareRelease[];
+  /** Seznam vydání se nepodařilo načíst z GitHubu. */
+  releasesError?: string;
+  devices: FirmwareDevice[];
+}
+
+/** Tělo `POST /firmware`: potvrdit vydanou verzi, nebo potvrzení zrušit (`null`). */
+export interface FirmwareApproval {
+  version: string | null;
 }

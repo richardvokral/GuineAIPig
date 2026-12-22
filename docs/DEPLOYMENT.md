@@ -12,7 +12,7 @@ Railway zůstává jako alternativa pro backend (oddíl 6).
 
 | Část | Kde | Konfigurace v repozitáři |
 | --- | --- | --- |
-| Backend (`apps/backend`): WebSocket `/ws`, `/healthz`, `/status` | Vercel, projekt s Root Directory `apps/backend`, jedna funkce `api/ws.js`, region Frankfurt (`fra1`) | `apps/backend/vercel.json`, `apps/backend/api/ws.js` |
+| Backend (`apps/backend`): WebSocket `/ws`, `/healthz`, `/status`, `/firmware` | Vercel, projekt s Root Directory `apps/backend`, jedna funkce `api/ws.js`, region Frankfurt (`fra1`) | `apps/backend/vercel.json`, `apps/backend/api/ws.js` |
 | Web (`apps/web`): `/simulator`, `/admin`, `/api/token` | Vercel, projekt s Root Directory `apps/web`, region `fra1` | `apps/web/vercel.json` |
 | Backend – alternativa | Railway, služba `backend`, Amsterdam | `.railway/railway.ts` |
 
@@ -49,7 +49,7 @@ Ceny a limity jsou z dokumentace k 6. 12. 2026, před nasazením je ověř.
 - `AI_MODE=live` bez `SESSION_TOKEN_SECRET` a bez klíčů vybraných poskytovatelů nenastartuje.
 - Web na Vercelu bez `WEB_ACCESS_PASSWORD` vrací na všechno **503**. `/api/token` vydá token jen
   za heslem webu, takže backend není veřejný placený endpoint (PRD 5).
-- `/status` backendu chce token `admin`, který si podepisuje jen server webu.
+- `/status` a `/firmware` backendu chtějí token `admin`, který si podepisuje jen server webu.
 
 ## 3. Klíče a hlas (jen pro `AI_MODE=live`)
 
@@ -92,7 +92,7 @@ openssl rand -base64 48
 1. Vercel → Add New → Project → importuj repozitář `GuineAIPig`.
 2. **Root Directory: `apps/backend`**, Framework Preset: Other. Nech zapnuté „Include files
    outside the root directory in the Build Step“ (výchozí). Install, build, region `fra1`,
-   délku funkce 300 s a přepisy `/ws`, `/healthz`, `/status` → `/api/ws` nastavuje
+   délku funkce 300 s a přepisy `/ws`, `/healthz`, `/status`, `/firmware` → `/api/ws` nastavuje
    `apps/backend/vercel.json`; Node.js 22 bere Vercel z `engines` v `apps/backend/package.json`
    (novější výchozí verze by instalaci kvůli `engine-strict` shodila).
 3. Settings → Functions: **Fluid compute zapnuté** (u nových projektů výchozí; bez něj
@@ -121,6 +121,17 @@ openssl rand -base64 48
 Používej **produkční adresy** (`*.vercel.app` projektu). Preview adresy chrání Vercel
 Authentication (Deployment Protection) a backend by je navíc odmítl kvůli `ALLOWED_ORIGINS`.
 Commitujeme jen do `main`, takže každý push nasadí produkci obou projektů.
+
+### 4.3 Databáze pro potvrzení firmwaru (Neon)
+
+Bez ní všechno funguje, jen backend po chvíli nečinnosti zapomene, kterou verzi firmwaru jsi
+v administraci potvrdil. Bezplatný tarif Neonu stačí: jde o pár řádků a pár dotazů denně.
+
+1. Vercel → projekt **backendu** → **Storage** → **Create Database** → **Neon** → region
+   Frankfurt, tarif Free → **Connect** k projektu backendu (Production). Vercel sám doplní
+   proměnnou `DATABASE_URL`; nikam ji nekopíruj, je v ní heslo.
+2. **Deployments** → poslední nasazení → **Redeploy**. Tabulku si backend vytvoří sám.
+3. `/admin` → část **Firmware**: varování o chybějící databázi zmizelo.
 
 ## 5. Ověření (podmínka fáze 1)
 

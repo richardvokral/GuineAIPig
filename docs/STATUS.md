@@ -331,6 +331,23 @@ Richard nepsal.
 s potvrzením v administraci (3.6), z morčete bude veverka (3.7, osobnosti až v dalším kroku).
 Pořadí práce: aktualizace, potom rádio.
 
+**Aktualizace firmwaru na dálku (22. 12. 2026, protokol 1.8.0, firmware 0.2.0, na desce
+nevyzkoušeno):**
+- CI po zvýšení `PROJECT_VER` vydá firmware na GitHubu (`firmware-v…`), správce verzi potvrdí
+  v `/admin` → Firmware, hračka ji stáhne při příštím připojení po 20 s klidu a potichu se
+  restartuje. V úsporném režimu se sama ohlásí po 24 h. Popis: `PROTOCOL.md` 4.7.
+- Když se nová verze do 10 minut nespojí s backendem nebo se deska restartuje, vrátí se
+  předchozí a administrace to ukáže; stejné potvrzení se podruhé nezkouší.
+- Potvrzení ukládá backend do Postgresu (`DATABASE_URL`, Neon); bez něj jen v paměti a po
+  uspání funkce na Vercelu se ztratí.
+- Ověřeno: hostové testy 91/91, testy backendu 152 (i proti skutečnému Postgresu 17), protokolu
+  110, klienta 36, webu 47, integrace 7, e2e 13, překlad firmwaru (1,77 MB, 44 % místa volných).
+  V emulátoru QEMU (varianta s flash v režimu DIO) naběhlo nové rozdělení paměti a nepotvrzená
+  verze 0.3.0 se po restartu vrátila na 0.2.0, která to ohlásila. **Neověřeno:** stažení z GitHubu
+  do desky, paměť při dvou TLS spojeních, potvrzení po spojení, `/firmware` na Vercelu.
+- **Richard musí:** (1) jednou nahrát 0.2.0 přes USB kvůli novému rozdělení paměti
+  (`docs/FIRST_FLASH.md` 10, nastavení zůstane), (2) připojit Neon (`docs/DEPLOYMENT.md` 4.3).
+
 ## Historie
 
 | Datum | Co se stalo |
@@ -365,3 +382,4 @@ Pořadí práce: aktualizace, potom rádio.
 | 12. 12. 2026 | Stránka nastavení v morčeti (mobil), až pět Wi-Fi sítí, hotspot `Morce-XXXX`, soubor `nastaveni.txt`. |
 | 22. 12. 2026 | Review rychlosti: odpověď po částech šetří 0,4–0,5 s (změřeno na LLM), návrhy dalšího zrychlení. |
 | 22. 12. 2026 | PRD 0.3: rádio, aktualizace firmwaru na dálku, veverka místo morčete. Hotspot na desce funguje (Richard). |
+| 22. 12. 2026 | Aktualizace firmwaru na dálku s potvrzením v administraci, protokol 1.8.0, firmware 0.2.0 (na desce nevyzkoušeno). |

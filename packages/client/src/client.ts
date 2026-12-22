@@ -438,6 +438,8 @@ export class GuineaPigClient {
           });
         }
         return;
+      case 'firmware_update':
+        return; // jen pro zařízení; simulátor firmware nemá
       case 'error':
         this.emit('exchange', {
           type: 'error',

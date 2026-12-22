@@ -23,6 +23,16 @@ jobs:
     name: Lint, typecheck, test, build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Trvalé nastavení backendu (Neon) se zkouší proti skutečnému Postgresu.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -115,8 +125,53 @@ jobs:
           path: |
             firmware/build/bootloader/bootloader.bin
             firmware/build/partition_table/partition-table.bin
+            firmware/build/ota_data_initial.bin
             firmware/build/guineapig.bin
             firmware/build/merged-binary.bin
             firmware/build/flash_args
           if-no-files-found: error
           retention-days: 30
+
+  # Nová verze firmwaru: když se zvýší PROJECT_VER ve firmware/CMakeLists.txt, vydá se na
+  # GitHubu. Do hračky se dostane až po potvrzení v administraci webu (PRD 3.6).
+  firmware-release:
+    name: Firmware release (only when PROJECT_VER is new)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [check, e2e, wakeword, firmware-host-tests, firmware-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read firmware version
+        id: version
+        run: |
+          version=$(sed -nE 's/^set\(PROJECT_VER "([0-9]+\.[0-9]+\.[0-9]+)"\)$/\1/p' firmware/CMakeLists.txt)
+          test -n "$version"
+          tag="firmware-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then new=false; else new=true; fi
+          echo "Firmware $version, new: $new"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+      - name: Download the firmware built in this run
+        if: steps.version.outputs.new == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: guineapig-firmware-esp32s3
+          path: out
+      - name: Publish release
+        if: steps.version.outputs.new == 'true'
+        run: |
+          gh release create "${{ steps.version.outputs.tag }}" \
+            --target "$GITHUB_SHA" \
+            --title "Firmware ${{ steps.version.outputs.version }}" \
+            --notes "Aktualizace na dálku: potvrdit verzi v administraci webu. Nahrání přes USB: docs/FIRST_FLASH.md, oddíl 5." \
+            out/guineapig.bin \
+            out/ota_data_initial.bin \
+            out/bootloader/bootloader.bin \
+            out/partition_table/partition-table.bin \
+            out/merged-binary.bin

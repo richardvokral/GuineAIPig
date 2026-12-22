@@ -87,6 +87,8 @@ const EnvSchema = z.object({
   PERSONA: optionalText(1500),
   OPENAI_API_KEY: optionalText(500),
   ELEVENLABS_API_KEY: optionalText(500),
+  // Neon Postgres pro trvalé nastavení (PRD 3.6). Bez ní jen v paměti procesu.
+  DATABASE_URL: optionalText(1000),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   LOG_TRANSCRIPTS: booleanFromEnv,
   MOCK_LATENCY_MS: z.coerce.number().int().min(0).max(10_000).default(300),
@@ -156,6 +158,8 @@ export interface Config {
   /** undefined = autentizace vypnutá (jen v režimu mock). */
   tokenSecret: string | undefined;
   allowedOrigins: string[];
+  /** undefined = trvalé nastavení jen v paměti procesu. */
+  databaseUrl: string | undefined;
   dailyExchangeLimit: number;
   limits: Limits;
   logLevel: LogLevel;
@@ -238,6 +242,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     mode: e.AI_MODE,
     tokenSecret: e.SESSION_TOKEN_SECRET,
     allowedOrigins: e.ALLOWED_ORIGINS,
+    databaseUrl: e.DATABASE_URL,
     dailyExchangeLimit: e.DAILY_EXCHANGE_LIMIT,
     limits: {
       ...DEFAULT_LIMITS,

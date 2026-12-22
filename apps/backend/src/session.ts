@@ -23,6 +23,7 @@ import {
 } from '@guineaipig/protocol';
 import { detectCommand } from './commands.js';
 import type { ConnectionPolicy } from './config.js';
+import type { FirmwareService } from './firmware.js';
 import type { ConversationStore } from './history.js';
 import type { UsageStats } from './stats.js';
 import type { DailyBudget, RateLimiter } from './limits.js';
@@ -62,6 +63,8 @@ export interface SessionDeps {
   stats?: UsageStats;
   /** Úsporný režim a obnova spojení; bez něj vypnuto. */
   connection?: ConnectionPolicy;
+  /** Aktualizace firmwaru na dálku (PROTOCOL.md 4.7); bez něj se nenabízí. */
+  firmware?: FirmwareService;
   now?: () => number;
 }
 
@@ -266,6 +269,23 @@ export class Session {
       clientVersion: hello.client.version,
       persona: this.persona,
     });
+    if (hello.client.kind === 'device') void this.offerFirmware(hello);
+  }
+
+  /** Po `welcome`, aby na databázi nečekala konverzace. */
+  private async offerFirmware(hello: HelloMessage): Promise<void> {
+    try {
+      const update = await this.deps.firmware?.deviceConnected(hello);
+      if (!update || this.phase !== 'ready') return;
+      this.send(update);
+      this.log('info', 'firmware_offered', {
+        from: hello.client.version,
+        to: update.version,
+        updateId: update.updateId,
+      });
+    } catch (error) {
+      this.log('error', 'firmware_offer_failed', { error: String(error) });
+    }
   }
 
   private keepAlive(): void {

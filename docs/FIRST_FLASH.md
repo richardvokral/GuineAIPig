@@ -20,7 +20,8 @@ i po odpojení od USB, není ověřené.
 1. **Firmware:** na GitHubu otevřít **Actions** → poslední zelený běh workflow **CI** na
    `main` → dole **Artifacts** → `guineapig-firmware-esp32s3`. Je potřeba být přihlášený.
    ZIP rozbalit, například do `C:\morce\fw`. Artefakty se po 30 dnech mažou; nový vznikne
-   s každým commitem do `main`.
+   s každým commitem do `main`. Vydané verze jsou bez přihlášení a bez mazání v **Releases**
+   (`firmware-v…`), tam jsou stejné soubory jednotlivě.
 2. **esptool** (Python 3 už je nainstalovaný kvůli `wakeword/listen.py`):
 
    ```powershell
@@ -267,8 +268,32 @@ Spojení s backendem signál nemá; pozná se podle řádků v logu a v administ
 proto nahrávat buď před nastavením, nebo jen aplikaci, která nastavení zachová:
 
 ```powershell
-python -m esptool --chip esp32s3 --port COM5 write-flash 0x10000 guineapig.bin
+python -m esptool --chip esp32s3 --port COM5 write-flash 0x610000 ota_data_initial.bin 0x10000 guineapig.bin
 ```
+
+Soubor `ota_data_initial.bin` říká desce, že má spustit firmware z adresy 0x10000. Bez něj by po
+aktualizaci na dálku mohla dál běžet verze z druhého místa v paměti.
+
+## 10. Přechod na aktualizace na dálku (jednou, přes USB)
+
+**Na desce nevyzkoušeno**; rozdělení paměti a návrat k předchozí verzi prošly v emulátoru.
+
+Verze 0.2.0 a novější mají v paměti dvě místa pro firmware. Kdo má v desce verzi 0.1.0, musí
+jednou nahrát i nový zavaděč a rozdělení paměti. **Uložené nastavení (Wi-Fi, token, hesla)
+zůstane.** Z vydání `firmware-v0.2.0` v **Releases** stáhnout čtyři soubory do jedné složky,
+desku přepnout do režimu stahování (krok 2) a:
+
+```powershell
+python -m esptool --chip esp32s3 --port COM5 write-flash 0x0 bootloader.bin 0x8000 partition-table.bin 0x610000 ota_data_initial.bin 0x10000 guineapig.bin
+```
+
+`merged-binary.bin` tady nepoužívat, nastavení by smazal. Po restartu má hračka jednou kvíknout,
+po připojení k Wi-Fi dvakrát, a v administraci webu se v části **Firmware** ukáže s verzí 0.2.0.
+
+Další verze už jdou na dálku: v administraci u vydané verze kliknout na **Potvrdit**. Hračka se
+o ní dozví při příštím připojení (oslovení, tlačítko, nejpozději za den), po 20 s klidu ji stáhne
+a potichu se restartuje. Když se nová verze do 10 minut nespojí s backendem nebo se mezitím
+vypne proud, vrátí se předchozí a administrace to ukáže; další pokus je nové potvrzení.
 
 ## Údaje o desce z dokumentace M5Stack
 

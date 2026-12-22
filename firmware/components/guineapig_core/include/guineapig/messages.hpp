@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 #include "guineapig/constants.hpp"
 
@@ -40,6 +41,9 @@ enum class ErrorCode : uint8_t {
   internal_error,
 };
 
+/** `download` = nešla stáhnout nebo zapsat; `rolled_back` = nenaběhla, běží předchozí. */
+enum class UpdateFailureReason : uint8_t { download, rolled_back };
+
 std::string_view nameOf(ClientKind value);
 std::string_view nameOf(AudioTrigger value);
 std::string_view nameOf(AudioEndReason value);
@@ -47,6 +51,7 @@ std::string_view nameOf(CancelReason value);
 std::string_view nameOf(ResponseEndReason value);
 std::string_view nameOf(ServerMode value);
 std::string_view nameOf(ErrorCode value);
+std::string_view nameOf(UpdateFailureReason value);
 
 bool parse(std::string_view name, ClientKind& out);
 bool parse(std::string_view name, AudioTrigger& out);
@@ -55,6 +60,7 @@ bool parse(std::string_view name, CancelReason& out);
 bool parse(std::string_view name, ResponseEndReason& out);
 bool parse(std::string_view name, ServerMode& out);
 bool parse(std::string_view name, ErrorCode& out);
+bool parse(std::string_view name, UpdateFailureReason& out);
 
 /** Chyby, které vždy ukončují spojení. */
 bool isAlwaysFatal(ErrorCode code);
@@ -67,6 +73,13 @@ struct ClientInfo {
   std::string version;
 };
 
+/** Poslední nepovedená aktualizace firmwaru (PROTOCOL.md 4.7). */
+struct FailedUpdate {
+  std::string updateId;
+  std::string version;
+  UpdateFailureReason reason = UpdateFailureReason::download;
+};
+
 struct HelloMessage {
   /** Libovolné kladné celé číslo, aby backend mohl odpovědět unsupported_protocol. */
   int64_t protocol = kProtocolVersion;
@@ -74,6 +87,9 @@ struct HelloMessage {
   std::optional<std::string> token;
   /** Osobnost uložená v zařízení (PROTOCOL.md 4.5). */
   std::optional<std::string> persona;
+  /** Co klient umí navíc, např. "firmware_update". */
+  std::optional<std::vector<std::string>> capabilities;
+  std::optional<FailedUpdate> failedUpdate;
 };
 
 struct AudioStartMessage {
@@ -156,6 +172,12 @@ struct ResponseEndMessage {
   std::optional<std::string> text;
 };
 
+/** Potvrzená verze firmwaru; adresu si zařízení skládá samo (guineapig/update.hpp). */
+struct FirmwareUpdateMessage {
+  std::string updateId;
+  std::string version;
+};
+
 struct ErrorMessage {
   ErrorCode code = ErrorCode::internal_error;
   std::string message;
@@ -165,7 +187,8 @@ struct ErrorMessage {
 
 using ServerMessage =
     std::variant<WelcomeMessage, TranscriptMessage, ResponseStartMessage, PlayLocalSoundMessage,
-                 ResponseEndMessage, ErrorMessage, PingMessage, PongMessage>;
+                 ResponseEndMessage, FirmwareUpdateMessage, ErrorMessage, PingMessage,
+                 PongMessage>;
 
 /** Hodnota `type` dané zprávy. */
 std::string_view messageType(const ClientMessage& message);

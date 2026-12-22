@@ -123,5 +123,55 @@
     "name": "response_start with empty persona",
     "direction": "server",
     "raw": "{\"type\":\"response_start\",\"exchangeId\":\"a1\",\"text\":\"Ahoj\",\"persona\":\"\"}"
+  },
+  {
+    "name": "hello with capabilities that are not a list",
+    "direction": "client",
+    "raw": "{\"type\":\"hello\",\"protocol\":1,\"client\":{\"kind\":\"device\",\"id\":\"atom_01\",\"version\":\"0.2.0\"},\"capabilities\":\"firmware_update\"}"
+  },
+  {
+    "name": "hello with an invalid capability name",
+    "direction": "client",
+    "raw": "{\"type\":\"hello\",\"protocol\":1,\"client\":{\"kind\":\"device\",\"id\":\"atom_01\",\"version\":\"0.2.0\"},\"capabilities\":[\"Firmware Update\"]}"
+  },
+  {
+    "name": "hello with a capability that is not text",
+    "direction": "client",
+    "raw": "{\"type\":\"hello\",\"protocol\":1,\"client\":{\"kind\":\"device\",\"id\":\"atom_01\",\"version\":\"0.2.0\"},\"capabilities\":[1]}"
+  },
+  {
+    "name": "hello with too many capabilities",
+    "direction": "client",
+    "raw": "{\"type\":\"hello\",\"protocol\":1,\"client\":{\"kind\":\"device\",\"id\":\"atom_01\",\"version\":\"0.2.0\"},\"capabilities\":[\"c0\",\"c1\",\"c2\",\"c3\",\"c4\",\"c5\",\"c6\",\"c7\",\"c8\",\"c9\",\"c10\",\"c11\",\"c12\",\"c13\",\"c14\",\"c15\",\"c16\"]}"
+  },
+  {
+    "name": "hello with an unknown update failure",
+    "direction": "client",
+    "raw": "{\"type\":\"hello\",\"protocol\":1,\"client\":{\"kind\":\"device\",\"id\":\"atom_01\",\"version\":\"0.2.0\"},\"failedUpdate\":{\"updateId\":\"u1\",\"version\":\"0.3.0\",\"reason\":\"bored\"}}"
+  },
+  {
+    "name": "hello with a failed update without version",
+    "direction": "client",
+    "raw": "{\"type\":\"hello\",\"protocol\":1,\"client\":{\"kind\":\"device\",\"id\":\"atom_01\",\"version\":\"0.2.0\"},\"failedUpdate\":{\"updateId\":\"u1\",\"reason\":\"download\"}}"
+  },
+  {
+    "name": "firmware_update without updateId",
+    "direction": "server",
+    "raw": "{\"type\":\"firmware_update\",\"version\":\"0.3.0\"}"
+  },
+  {
+    "name": "firmware_update with a path instead of a version",
+    "direction": "server",
+    "raw": "{\"type\":\"firmware_update\",\"updateId\":\"u1\",\"version\":\"../../evil/0.3.0\"}"
+  },
+  {
+    "name": "firmware_update with a two-part version",
+    "direction": "server",
+    "raw": "{\"type\":\"firmware_update\",\"updateId\":\"u1\",\"version\":\"0.3\"}"
+  },
+  {
+    "name": "firmware_update with an empty version part",
+    "direction": "server",
+    "raw": "{\"type\":\"firmware_update\",\"updateId\":\"u1\",\"version\":\"0..3\"}"
   }
 ]

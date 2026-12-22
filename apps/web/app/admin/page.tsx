@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import type {
   BackendStatus,
+  FirmwareStatus,
   HealthResponse,
   LatencyMetric,
   LatencySummary,
 } from '@guineaipig/protocol';
 import { DeviceSetup } from '@/components/DeviceSetup';
+import { FirmwareUpdates } from '@/components/FirmwareUpdates';
 import { adminStatusHeaders, backendHttpBase, DEFAULT_BACKEND_WS_URL } from '@/lib/web-config';
 
 export const metadata: Metadata = { title: 'Administrace' };
@@ -16,10 +18,15 @@ type Fetched<T> = { data?: T; error?: string; ms: number };
 async function fetchJson<T>(
   url: string,
   headers: Record<string, string> = {},
+  timeoutMs = 3000,
 ): Promise<Fetched<T>> {
   const started = Date.now();
   try {
-    const res = await fetch(url, { cache: 'no-store', headers, signal: AbortSignal.timeout(3000) });
+    const res = await fetch(url, {
+      cache: 'no-store',
+      headers,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
     if (!res.ok) return { error: `HTTP ${res.status}`, ms: Date.now() - started };
     return { data: (await res.json()) as T, ms: Date.now() - started };
   } catch (error) {
@@ -214,11 +221,12 @@ function Usage({ status }: { status: BackendStatus }) {
 export default async function AdminPage() {
   const wsUrl = process.env.BACKEND_WS_URL || DEFAULT_BACKEND_WS_URL;
   const base = backendHttpBase(wsUrl);
-  const [health, status] = await Promise.all([
+  const adminHeaders = await adminStatusHeaders(process.env);
+  const [health, status, firmware] = await Promise.all([
     fetchJson<HealthResponse>(`${base}/healthz`),
-    adminStatusHeaders(process.env).then((headers) =>
-      fetchJson<BackendStatus>(`${base}/status`, headers),
-    ),
+    fetchJson<BackendStatus>(`${base}/status`, adminHeaders),
+    // Delší čas: databáze se po nečinnosti probouzí a seznam verzí je na GitHubu.
+    fetchJson<FirmwareStatus>(`${base}/firmware`, adminHeaders, 15_000),
   ]);
   const h = health.data;
 
@@ -275,6 +283,16 @@ export default async function AdminPage() {
           )}
         </dl>
       </section>
+      {firmware.data ? (
+        <FirmwareUpdates initial={firmware.data} />
+      ) : (
+        h && (
+          <section className="card">
+            <h2>Firmware</h2>
+            <p className="error-text">Přehled /firmware: {firmware.error}</p>
+          </section>
+        )
+      )}
       {status.data && <Usage status={status.data} />}
       <section className="card">
         <h2>Web</h2>

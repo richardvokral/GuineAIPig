@@ -56,6 +56,44 @@
               "minLength": 1,
               "maxLength": 32,
               "pattern": "^[a-z0-9_]+$"
+            },
+            "capabilities": {
+              "maxItems": 16,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32,
+                "pattern": "^[a-z0-9_]+$"
+              }
+            },
+            "failedUpdate": {
+              "type": "object",
+              "properties": {
+                "updateId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z0-9_-]+$"
+                },
+                "version": {
+                  "type": "string",
+                  "maxLength": 32,
+                  "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "download",
+                    "rolled_back"
+                  ]
+                }
+              },
+              "required": [
+                "updateId",
+                "version",
+                "reason"
+              ]
             }
           },
           "required": [
@@ -491,6 +529,31 @@
             "type",
             "exchangeId",
             "reason"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "firmware_update"
+            },
+            "updateId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "version": {
+              "type": "string",
+              "maxLength": 32,
+              "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+            }
+          },
+          "required": [
+            "type",
+            "updateId",
+            "version"
           ]
         },
         {

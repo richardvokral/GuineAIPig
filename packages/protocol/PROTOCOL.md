@@ -47,7 +47,7 @@ generuje ho klient a v rámci spojení má být jedinečný.
 
 | `type` | Pole | Význam |
 | --- | --- | --- |
-| `hello` | `protocol: 1`, `client: { kind: "simulator" \| "device", id, version }`, `token?`, `persona?` | Úvod spojení. `id` 1–64 znaků `[A-Za-z0-9_-]`, `version` 1–32 znaků. `token` viz oddíl 7, `persona` oddíl 4.5. |
+| `hello` | `protocol: 1`, `client: { kind: "simulator" \| "device", id, version }`, `token?`, `persona?`, `capabilities?`, `failedUpdate?` | Úvod spojení. `id` 1–64 znaků `[A-Za-z0-9_-]`, `version` 1–32 znaků. `token` viz oddíl 7, `persona` oddíl 4.5. `capabilities` (od 1.8.0) = co klient umí navíc: nejvýš 16 názvů po 1–32 znacích `[a-z0-9_]`; bez uvedené schopnosti backend příslušnou zprávu neposílá, neznámé názvy ignoruje. `failedUpdate` viz oddíl 4.7. |
 | `audio_start` | `exchangeId`, `trigger: "button" \| "wake_word" \| "ptt" \| "file" \| "follow_up"`, `simulated?: boolean` | Začátek promluvy. Následují binární rámce z mikrofonu. `simulated: true` = událost vyvolaná simulátorem (např. simulované wake-up slovo). `follow_up` = morče po své odpovědi samo poslouchá další otázku (`DEVICE.md`). |
 | `audio_end` | `exchangeId`, `reason: "released" \| "silence" \| "max_length" \| "file_end"` | Konec promluvy. |
 | `cancel` | `exchangeId`, `reason: "button" \| "user" \| "client_error" \| "no_speech"` | Zrušení výměny: zastavit zpracování i přehrávání. Idempotentní. `no_speech` = klient během poslechu nezaslechl řeč (výměna skončí bez přepisu a bez placených volání). |
@@ -63,6 +63,7 @@ generuje ho klient a v rámci spojení má být jedinečný.
 | `response_start` | `exchangeId`, `text`, `persona?` | Začátek hlasové odpovědi. `text` je celé znění, nebo při odpovědi po částech (oddíl 4.6) jen její začátek. Následují binární rámce s audiem. `persona` viz oddíl 4.5. |
 | `play_local_sound` | `exchangeId`, `sound`, `volume?` | Pokyn přehrát lokální zvuk (oddíl 4.4). Používá se místo TTS u příkazů („pískej“). |
 | `response_end` | `exchangeId`, `reason: "completed" \| "cancelled" \| "error"`, `metrics?`, `text?` | Konec výměny. Viz invariant níže. `text` = celé znění odpovědi, když `response_start.text` nesl jen začátek (oddíl 4.6). |
+| `firmware_update` | `updateId`, `version` | Potvrzená verze firmwaru (oddíl 4.7). Jen pro zařízení se schopností `firmware_update`, mimo výměnu. |
 | `error` | `code`, `message`, `fatal: boolean`, `exchangeId?` | Chyba. Kódy v oddílu 6. `message` je pro log, ne pro dítě. |
 | `ping` | `id`, `t` | Udržení spojení. |
 | `pong` | `id`, `t` | Odpověď na `ping` klienta. |
@@ -179,6 +180,31 @@ první větu pošle do TTS hned a zbytek dosyntetizuje za ní. Pro klienta se m�
    z `response_start`. Při zrušení nebo chybě pole chybí.
 3. Proměnná backendu `REPLY_STREAMING=false` vrátí původní chování (celá odpověď najednou).
 
+### 4.7 Aktualizace firmwaru (od 1.8.0)
+
+Verzi vybírá správce v administraci webu (oddíl 9). Zařízení se o ní dozví při nejbližším
+`hello` a stáhne si ji samo přímo z GitHubu, ne přes backend.
+
+```text
+zařízení                                 backend
+  │── hello {version: "0.2.0", capabilities: ["firmware_update"]} ─▶│
+  │◀──────────────────────────────────────────────────── welcome ──│
+  │◀──────────── firmware_update {updateId: "u1", version: "0.3.0"} │  potvrzená verze ≠ běžící
+```
+
+- Backend zprávu pošle krátce po `welcome` (nečeká se na ni), jen když se potvrzená verze liší
+  od `client.version`. Potvrdit jde i starší vydanou verzi.
+- `version` má tvar `číslo.číslo.číslo`. **Adresu souboru si zařízení skládá samo** z pevného
+  začátku ve firmwaru: `<vydání na GitHubu>/firmware-v<version>/guineapig.bin`. Backend ani
+  nikdo, kdo by ho ovládl, tak nemůže podstrčit soubor odjinud.
+- Zařízení stahuje, jen když nic nedělá; aktivace stahování přeruší a zkusí se později znovu.
+- Po restartu se nová verze potvrdí až po prvním `welcome`. Do té doby se při dalším restartu
+  vrátí předchozí verze.
+- `updateId` je nové s každým potvrzením. Verzi, po které se vrátila předchozí, zařízení se
+  stejným `updateId` znovu nezkouší; nové potvrzení téže verze ji zkusí znovu.
+- `hello.failedUpdate: { updateId, version, reason }` hlásí poslední nepovedenou aktualizaci:
+  `download` = nešla stáhnout nebo zapsat, `rolled_back` = nenaběhla a běží předchozí verze.
+
 ## 5. Limity a timeouty
 
 Backend je posílá ve `welcome.limits` a sám je vynucuje. Výchozí hodnoty:
@@ -257,7 +283,7 @@ podpis  = base64url(HMAC-SHA256(SESSION_TOKEN_SECRET, "gp1." + payload))
   od webu (`/api/token`), který zná stejné `SESSION_TOKEN_SECRET` jako backend.
 - `token.kind` se musí shodovat s `hello.client.kind`. Maximální platnost tokenu je 24 h,
   pro `kind: "device"` 366 dní.
-- `kind: "admin"` platí jen pro HTTP `/status` (oddíl 9), na WebSocketu neprojde (žádný klient
+- `kind: "admin"` platí jen pro HTTP `/status` a `/firmware` (oddíl 9), na WebSocketu neprojde (žádný klient
   nemá `kind` `admin`). Web ho vydává sám sobě s platností 60 s.
 - Token zařízení (od 1.5.0) vydává administrace webu (`POST /api/device-token`) s platností
   366 dní; zařízení ho má uložený v NVS (`device_token`) a posílá ho při každém `hello`.
@@ -281,11 +307,14 @@ podpis  = base64url(HMAC-SHA256(SESSION_TOKEN_SECRET, "gp1." + payload))
 
 ## 9. HTTP rozhraní backendu
 
-Vedle WebSocketu má backend dva HTTP endpointy (typy v `src/http.ts`):
+Vedle WebSocketu má backend HTTP endpointy (typy v `src/http.ts`):
 
 | Endpoint | Přístup | Obsah |
 | --- | --- | --- |
 | `GET /healthz` | veřejný | `status`, `mode`, `version`, `uptimeS`, počet spojení, `authRequired` |
 | `GET /status` | `Authorization: Bearer <token kind admin>`; bez `SESSION_TOKEN_SECRET` (jen mock) volný | Limity, dnešní spotřeba (výměny podle výsledku, příkazy, chyby podle kódu, sekundy audia), latence posledních 50 dokončených výměn (p50, p90, max), naposledy viděné klienty |
+| `GET /firmware` | jako `/status` | Vydané verze firmwaru, potvrzená verze, co naposledy hlásila zařízení |
+| `POST /firmware` | jako `/status` | Tělo `{"version": "0.3.0"}` potvrdí vydanou verzi, `{"version": null}` potvrzení zruší. Odpověď jako `GET`. Nevydaná verze = 404. |
 
-`/status` neobsahuje přepisy ani odpovědi. Statistiky jsou jen v paměti procesu.
+`/status` neobsahuje přepisy ani odpovědi. Statistiky jsou jen v paměti procesu. Potvrzená verze
+a hlášení zařízení jsou v databázi (`DATABASE_URL`), bez ní také jen v paměti.

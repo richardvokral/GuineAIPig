@@ -12,6 +12,7 @@
     { "source": "/ws", "destination": "/api/ws?route=ws" },
     { "source": "/healthz", "destination": "/api/ws?route=healthz" },
     { "source": "/status", "destination": "/api/ws?route=status" },
+    { "source": "/firmware", "destination": "/api/ws?route=firmware" },
     { "source": "/", "destination": "/api/ws?route=root" }
   ]
 }

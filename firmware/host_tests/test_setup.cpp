@@ -4,30 +4,12 @@
 #include <map>
 #include <string>
 
+#include "fakes.hpp"
 #include "guineapig/setup.hpp"
 
 using namespace guineapig;
 
 namespace {
-
-/** Nastavení v paměti místo NVS. */
-class MemorySettings : public SettingsStore {
- public:
-  std::optional<std::string> getString(std::string_view key) override {
-    const auto it = values.find(std::string(key));
-    if (it == values.end()) return std::nullopt;
-    return it->second;
-  }
-  bool setString(std::string_view key, std::string_view value) override {
-    values[std::string(key)] = std::string(value);
-    return true;
-  }
-  bool erase(std::string_view key) override {
-    values.erase(std::string(key));
-    return true;
-  }
-  std::map<std::string, std::string> values;
-};
 
 bool contains(const std::string& text, std::string_view part) {
   return text.find(part) != std::string::npos;
@@ -36,7 +18,7 @@ bool contains(const std::string& text, std::string_view part) {
 }  // namespace
 
 TEST_CASE("Wi-Fi networks are read from numbered settings slots") {
-  MemorySettings settings;
+  test::MemorySettings settings;
   CHECK(loadWifiNetworks(settings).empty());
   settings.values = {{"wifi_ssid", "Doma"},   {"wifi_pass", "heslo-doma"},
                      {"wifi_ssid3", "Babicka"}, {"wifi_pass3", "heslo-babi"},
@@ -64,7 +46,7 @@ TEST_CASE("the strongest known network in range is chosen") {
 }
 
 TEST_CASE("setup password must be 8 to 63 characters") {
-  MemorySettings settings;
+  test::MemorySettings settings;
   CHECK_FALSE(setupPassword(settings).has_value());
   settings.values["setup_pass"] = "kratke";
   CHECK_FALSE(setupPassword(settings).has_value());
@@ -109,7 +91,7 @@ TEST_CASE("form bodies are URL-decoded") {
 }
 
 TEST_CASE("setup page shows settings but never secrets") {
-  MemorySettings settings;
+  test::MemorySettings settings;
   settings.values = {{"wifi_ssid", "Doma <1>"},     {"wifi_pass", "tajne-heslo-wifi"},
                      {"device_token", "gp1.tajny"}, {"setup_pass", "morcatko1"},
                      {"volume", "6"},               {"wake_word", "ahoj"}};
@@ -134,7 +116,7 @@ TEST_CASE("setup page shows settings but never secrets") {
 }
 
 TEST_CASE("a valid form is stored") {
-  MemorySettings settings;
+  test::MemorySettings settings;
   settings.values = {{"wifi_ssid", "Doma"},       {"wifi_pass", "heslo-doma"},
                      {"wifi_ssid2", "Stara"},     {"wifi_pass2", "heslo-stare"},
                      {"device_token", "gp1.puvodni"}, {"setup_pass", "morcatko1"},
@@ -164,7 +146,7 @@ TEST_CASE("a valid form is stored") {
 }
 
 TEST_CASE("renaming a network without a password makes it an open network") {
-  MemorySettings settings;
+  test::MemorySettings settings;
   settings.values = {{"wifi_ssid", "Doma"}, {"wifi_pass", "heslo-doma"}};
   CHECK(applySetupForm(settings, parseForm("ssid1=Jina&pass1=")).empty());
   CHECK(settings.values.at("wifi_ssid") == "Jina");
@@ -172,7 +154,7 @@ TEST_CASE("renaming a network without a password makes it an open network") {
 }
 
 TEST_CASE("an invalid form changes nothing and lists every problem") {
-  MemorySettings settings;
+  test::MemorySettings settings;
   settings.values = {{"wifi_ssid", "Doma"}, {"volume", "6"}};
   const auto before = settings.values;
   const auto errors = applySetupForm(
@@ -186,7 +168,7 @@ TEST_CASE("an invalid form changes nothing and lists every problem") {
 }
 
 TEST_CASE("secrets can be replaced from the form") {
-  MemorySettings settings;
+  test::MemorySettings settings;
   CHECK(applySetupForm(settings, parseForm("device_token=gp1.novy&setup_pass=nove-heslo-9"))
             .empty());
   CHECK(settings.values.at("device_token") == "gp1.novy");

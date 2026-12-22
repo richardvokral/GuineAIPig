@@ -17,6 +17,8 @@ constexpr std::array<std::string_view, 4> kCancelReasonNames = {"button", "user"
                                                                 "no_speech"};
 constexpr std::array<std::string_view, 3> kResponseEndReasonNames = {"completed", "cancelled",
                                                                      "error"};
+constexpr std::array<std::string_view, 2> kUpdateFailureReasonNames = {"download",
+                                                                       "rolled_back"};
 constexpr std::array<std::string_view, 2> kServerModeNames = {"mock", "live"};
 constexpr std::array<std::string_view, 16> kErrorCodeNames = {
     "invalid_message", "unsupported_protocol", "unauthorized",        "hello_timeout",
@@ -41,6 +43,9 @@ std::string_view nameOf(ResponseEndReason value) {
 }
 std::string_view nameOf(ServerMode value) { return detail::enumName(kServerModeNames, value); }
 std::string_view nameOf(ErrorCode value) { return detail::enumName(kErrorCodeNames, value); }
+std::string_view nameOf(UpdateFailureReason value) {
+  return detail::enumName(kUpdateFailureReasonNames, value);
+}
 
 bool parse(std::string_view name, ClientKind& out) {
   return detail::parseEnumName(kClientKindNames, name, out);
@@ -63,6 +68,9 @@ bool parse(std::string_view name, ServerMode& out) {
 bool parse(std::string_view name, ErrorCode& out) {
   return detail::parseEnumName(kErrorCodeNames, name, out);
 }
+bool parse(std::string_view name, UpdateFailureReason& out) {
+  return detail::parseEnumName(kUpdateFailureReasonNames, name, out);
+}
 
 bool isAlwaysFatal(ErrorCode code) {
   return code == ErrorCode::unsupported_protocol || code == ErrorCode::unauthorized ||
@@ -83,6 +91,7 @@ constexpr std::string_view typeName() {
   if constexpr (std::is_same_v<T, ResponseStartMessage>) return "response_start";
   if constexpr (std::is_same_v<T, PlayLocalSoundMessage>) return "play_local_sound";
   if constexpr (std::is_same_v<T, ResponseEndMessage>) return "response_end";
+  if constexpr (std::is_same_v<T, FirmwareUpdateMessage>) return "firmware_update";
   if constexpr (std::is_same_v<T, ErrorMessage>) return "error";
   return {};
 }

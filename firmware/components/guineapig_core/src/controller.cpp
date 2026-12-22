@@ -41,6 +41,8 @@ ClientOptions clientOptions(const ControllerConfig& config, std::function<int64_
   options.clientKind = ClientKind::device;
   options.getToken = config.getToken;
   options.getPersona = config.getPersona;
+  options.capabilities = config.capabilities;
+  options.getFailedUpdate = config.getFailedUpdate;
   options.now = std::move(now);
   options.random = std::move(random);
   return options;
@@ -207,6 +209,12 @@ void DeviceController::tick() {
     log("watchdog expired: " + std::string(nameOf(stage)));
     dispatch(DeviceEvent::of(EventType::watchdog));
   }
+  if (connection_ == ConnectionState::standby && device_.activity == Activity::idle &&
+      now_() - lastWelcomeAt_ >= kDailyCheckMs) {
+    lastWelcomeAt_ = now_();
+    log("daily check: connecting");
+    client_.connect();
+  }
 }
 
 std::optional<int64_t> DeviceController::nextDeadline() const {
@@ -231,6 +239,12 @@ void DeviceController::onConnection(ConnectionState state, std::string_view deta
 
 void DeviceController::onWelcome(const WelcomeMessage& welcome) {
   log("welcome: session " + welcome.sessionId + ", mode " + std::string(nameOf(welcome.mode)));
+  lastWelcomeAt_ = now_();
+  if (config_.onWelcome) config_.onWelcome();
+}
+
+void DeviceController::onFirmwareUpdate(const FirmwareUpdateMessage& update) {
+  if (config_.onFirmwareUpdate) config_.onFirmwareUpdate(update);
 }
 
 void DeviceController::onExchange(const ExchangeEvent& event) {

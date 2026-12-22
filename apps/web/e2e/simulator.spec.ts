@@ -176,6 +176,12 @@ test('admin page shows the backend online in mock mode', async ({ page }) => {
   await expect(page.getByText('MOCK', { exact: true })).toBeVisible();
 });
 
+test('admin page shows the firmware section without a database', async ({ page }) => {
+  await page.goto('/admin');
+  await expect(page.getByTestId('firmware')).toContainText('DATABASE_URL');
+  await expect(page.getByTestId('firmware-approved')).toHaveText('Žádná verze není potvrzená.');
+});
+
 test('admin page shows daily usage and the simulator that connected', async ({ page }) => {
   await connect(page);
   await page.getByTestId('test-tone').click();

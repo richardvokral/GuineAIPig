@@ -31,10 +31,12 @@
 #include "freertos/task.h"
 #include "guineapig/controller.hpp"
 #include "guineapig/embedded_wake_word.hpp"
+#include "guineapig/firmware_updater.hpp"
 #include "guineapig/i2s_audio.hpp"
 #include "guineapig/nvs_settings_store.hpp"
 #include "guineapig/setup.hpp"
 #include "guineapig/setup_server.hpp"
+#include "guineapig/update.hpp"
 #include "guineapig/wake_word.hpp"
 #include "guineapig/websocket_transport.hpp"
 #include "guineapig/wifi_station.hpp"
@@ -65,19 +67,21 @@ struct AppEvent {
     playback_done,
     capture_failed,
     wifi_up,
-    setup_hotspot
+    setup_hotspot,
+    firmware
   };
   Kind kind = Kind::button;
   TransportEvent transport;
   std::vector<int16_t> samples;
   uint32_t generation = 0;
+  DownloadResult download = DownloadResult::failed;
 };
 
 QueueHandle_t gQueue = nullptr;
 
-void post(std::unique_ptr<AppEvent> event) {
+void post(std::unique_ptr<AppEvent> event, TickType_t wait = 0) {
   AppEvent* raw = event.release();
-  if (xQueueSend(gQueue, &raw, 0) != pdTRUE) {
+  if (xQueueSend(gQueue, &raw, wait) != pdTRUE) {
     delete raw;
     ESP_LOGW(kTag, "fronta smyčky je plná, událost zahozena");
   }
@@ -90,6 +94,10 @@ void post(AppEvent::Kind kind) {
 }
 
 int64_t nowMs() { return esp_timer_get_time() / 1000; }
+
+void logLine(std::string_view line) {
+  ESP_LOGI(kTag, "%.*s", static_cast<int>(line.size()), line.data());
+}
 
 double randomUnit() { return static_cast<double>(esp_random()) / 4294967296.0; }
 
@@ -379,8 +387,20 @@ extern "C" void app_main(void) {
   if (!audio.begin()) ESP_LOGE(kTag, "audio nejde spustit");
   audio.startIdleListening();
   EmbeddedSoundBank sounds;
+  // Restart kvůli aktualizaci přijde bez cizího přičinění, třeba v noci: ten je potichu.
+  const bool afterUpdate = FirmwareUpdater::runningUnconfirmed();
   // Hledání závad: jedno kvíknutí = firmware běží a zvuk funguje.
-  playStatusSqueaks(audio, sounds, 1);
+  if (!afterUpdate) playStatusSqueaks(audio, sounds, 1);
+
+  // ---------- aktualizace firmwaru ----------
+  FirmwareUpdater updater(CONFIG_GUINEAPIG_FIRMWARE_URL, [](DownloadResult result) {
+    auto app = std::make_unique<AppEvent>();
+    app->kind = AppEvent::Kind::firmware;
+    app->download = result;
+    post(std::move(app), portMAX_DELAY);  // bez výsledku by aktualizace zůstala viset
+  });
+  UpdateManager updates(esp_app_get_description()->version, afterUpdate, settings, updater, &nowMs,
+                        &logLine);
 
   // ---------- řadič ----------
   ControllerConfig config;
@@ -409,11 +429,16 @@ extern "C" void app_main(void) {
     ESP_LOGI(kTag, "hlasitost %d: %s, %s", level, applied ? "nastavena" : "NEJDE NASTAVIT",
              stored ? "ulozena" : "NEJDE ULOZIT");
   };
+  if (FirmwareUpdater::supported()) {
+    config.capabilities.emplace_back("firmware_update");
+  } else {
+    ESP_LOGW(kTag, "chybi oddil ota_1: aktualizace na dalku nejde, nahrat pres USB cely firmware");
+  }
+  config.getFailedUpdate = [&updates] { return updates.failedUpdate(); };
+  config.onFirmwareUpdate = [&updates](const FirmwareUpdateMessage& u) { updates.onOffer(u); };
+  config.onWelcome = [&updates] { updates.onWelcome(); };
   DeviceController controller(std::move(config), transport, audio, sounds, &nowMs, &randomUnit,
-                              [](std::string_view line) {
-                                ESP_LOGI(kTag, "%.*s", static_cast<int>(line.size()),
-                                         line.data());
-                              });
+                              &logLine);
   ESP_LOGI(kTag, "morče %s (verze %s)", clientId().c_str(), esp_app_get_description()->version);
 
   if (xTaskCreate(&buttonTask, "button", 3072, nullptr, 5, nullptr) != pdPASS) {
@@ -422,7 +447,7 @@ extern "C" void app_main(void) {
   controller.dispatch(DeviceEvent::of(EventType::power_on));
 
   // ---------- smyčka událostí ----------
-  bool wifiAnnounced = false;
+  bool wifiAnnounced = afterUpdate;
   for (;;) {
     AppEvent* raw = nullptr;
     if (xQueueReceive(gQueue, &raw, waitTicks(controller.nextDeadline())) == pdTRUE) {
@@ -456,6 +481,9 @@ extern "C" void app_main(void) {
             playStatusSqueaks(audio, sounds, 2);
           }
           break;
+        case AppEvent::Kind::firmware:
+          updates.onDownload(event->download);
+          break;
         case AppEvent::Kind::setup_hotspot:
           // Tlačítko držené 5 s: vlastní hotspot se stránkou nastavení, do restartu.
           if (wifi.startHotspot()) {
@@ -473,5 +501,6 @@ extern "C" void app_main(void) {
       }
     }
     controller.tick();
+    updates.tick(controller.state().activity == Activity::idle && !controller.state().playing);
   }
 }

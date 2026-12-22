@@ -9,6 +9,13 @@ menu "GuineAIPig"
             Hodnotu lze na konkrétní desce přepsat klíčem "backend_url" v NVS.
             Do repozitáře se žádná adresa nezapisuje.
 
+    config GUINEAPIG_FIRMWARE_URL
+        string "Začátek adresy vydaného firmwaru"
+        default "https://github.com/richardvokral/GuineAIPig/releases/download"
+        help
+            Odkud se stahuje aktualizace na dálku. Zařízení si za ni doplní
+            /firmware-v<verze>/guineapig.bin; verzi potvrzuje správce v administraci webu.
+
     config GUINEAPIG_FOLLOW_UP_MS
         int "Čekání na další otázku (ms)"
         range 0 10000

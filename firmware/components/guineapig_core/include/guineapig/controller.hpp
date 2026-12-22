@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "guineapig/client.hpp"
 #include "guineapig/device.hpp"
@@ -55,7 +56,16 @@ struct ControllerConfig {
   std::function<std::optional<std::string>()> getPersona;
   /** „Já jsem babička“ (response_start.persona): uložit novou osobnost. */
   std::function<void(std::string_view persona)> setPersona;
+  /** Co zařízení umí navíc (`hello.capabilities`). */
+  std::vector<std::string> capabilities;
+  /** Aktualizace firmwaru (guineapig/update.hpp); `onWelcome` při každém navázání spojení. */
+  std::function<std::optional<FailedUpdate>()> getFailedUpdate;
+  std::function<void(const FirmwareUpdateMessage& update)> onFirmwareUpdate;
+  std::function<void()> onWelcome;
 };
+
+/** Po téhle době bez spojení se zařízení v klidu samo připojí (nová verze firmwaru). */
+inline constexpr int64_t kDailyCheckMs = 24 * 60 * 60'000;
 
 using LogFn = std::function<void(std::string_view)>;
 
@@ -92,6 +102,7 @@ class DeviceController : private ClientListener {
   void onConnection(ConnectionState state, std::string_view detail,
                     std::optional<int64_t> retryInMs) override;
   void onWelcome(const WelcomeMessage& welcome) override;
+  void onFirmwareUpdate(const FirmwareUpdateMessage& update) override;
   void onExchange(const ExchangeEvent& event) override;
   void onAudio(std::string_view exchangeId, const uint8_t* data, std::size_t size) override;
 
@@ -115,6 +126,8 @@ class DeviceController : private ClientListener {
   bool dispatching_ = false;
   ConnectionState connection_ = ConnectionState::disconnected;
   std::optional<int64_t> watchdogDeadline_;
+  /** Kdy bylo naposledy navázané spojení (kvůli kontrole aktualizace jednou denně). */
+  int64_t lastWelcomeAt_ = 0;
   std::optional<WatchdogStage> watchdogStage_;
   /** Detektor ticha aktuálního poslechu (nový při každém start_capture). */
   SilenceDetector detector_;
