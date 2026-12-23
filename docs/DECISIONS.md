@@ -9,8 +9,8 @@ to není dotazem do databáze. Chce měnit modely v administraci a sledovat rych
 
 **Příčina trhání.** Firmware hraje první rámec hned a zásobu nemá. Skutečný proud hlasu ale chodí
 po kouscích s prodlevami. Měření z cloudu s hlasy OpenAI (23. 12. 2026): bez zásoby se zaseklo 9 z 9
-odpovědí o 73 až 382 ms, se zásobou žádná; začátek se zdržel o 0,27 až 0,61 s. S hlasy ElevenLabs
-neměřeno (v cloudu není klíč). Databáze zvuk trhat nemůže, čte se jednou před odpovědí.
+odpovědí o 73 až 382 ms, se zásobou žádná; začátek se zdržel o 0,27 až 0,61 s. S výchozím hlasem
+ElevenLabs zatím jediná odpověď skutečné hračky: zásoba ji zdržela o 2 ms, databáze o 0 ms. Databáze zvuk trhat nemůže, čte se jednou před odpovědí.
 
 | Rozhodnutí | Důvod |
 | --- | --- |

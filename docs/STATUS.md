@@ -391,7 +391,11 @@ firmwaru):**
 - `/admin` → Rychlost odpovědí: z čeho se skládá čekání na první zvuk podle hračky, modelů a hlasu,
   kolikrát se zvuk trhal a posledních 30 výměn. Ukládá se do databáze (`GET /exchanges`).
 - Ověřeno: testy, skutečné proudy hlasu OpenAI z cloudu (bez zásoby 9 z 9 trhaných, se zásobou 0),
-  skutečné odpovědi všech tří nabízených LLM. **Neověřeno:** trhání na hračce s hlasem ElevenLabs,
+  skutečné odpovědi všech tří nabízených LLM.
+- **První skutečná odpověď hračky po nasazení (záznam v databázi, 23. 12. 2026, výchozí hlas):**
+  první zvuk za 2,11 s, z toho čekání na databázi 0 ms, přepis 0,29 s, odpověď LLM 1,56 s, hlas
+  0,26 s, zásoba zvuku 2 ms; zvuk ani jednou nedošel. Je to jediné měření.
+- **Neověřeno:** poslechem na hračce, hlavně s hlasem, který se trhal,
   modely hlasu `eleven_v4_turbo` a `eleven_multilingual_v2`, Scribe v2.
 
 ## Historie
