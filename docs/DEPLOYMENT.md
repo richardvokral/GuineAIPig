@@ -122,9 +122,9 @@ Používej **produkční adresy** (`*.vercel.app` projektu). Preview adresy chr�
 Authentication (Deployment Protection) a backend by je navíc odmítl kvůli `ALLOWED_ORIGINS`.
 Commitujeme jen do `main`, takže každý push nasadí produkci obou projektů.
 
-### 4.3 Databáze pro nastavení hraček a potvrzení firmwaru (Neon)
+### 4.3 Databáze pro nastavení hraček, rychlost odpovědí a potvrzení firmwaru (Neon)
 
-Bez ní všechno funguje, jen backend po chvíli nečinnosti zapomene nastavení hraček a kterou verzi
+Bez ní všechno funguje, jen backend po chvíli nečinnosti zapomene nastavení hraček, naměřené časy odpovědí a kterou verzi
 firmwaru jsi v administraci potvrdil. Bezplatný tarif Neonu stačí: jde o pár řádků a pár dotazů denně.
 
 1. Vercel → projekt **backendu** → **Storage** → **Create Database** → **Neon** → region

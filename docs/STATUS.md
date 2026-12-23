@@ -376,10 +376,23 @@ názvům a jaká je volná paměť; návrat k předchozí verzi na desce nezkou�
   v databázi pod klíči `toy.<id>`. Rozhodnutí v `docs/DECISIONS.md`.
 - Ověřeno testy: backend (dvě hračky zároveň, každá se svým nastavením, výpadek databáze, volba
   hlasem), e2e úpravy v administraci, vzhled na počítači i mobilu. **Neověřeno:** na Vercelu
-  s Neonem a skutečnou hračkou, seznam hlasů se skutečným klíčem ElevenLabs.
+  s Neonem a skutečnou hračkou, seznam hlasů se skutečným klíčem ElevenLabs. (Richard 23. 12.
+  2026: nastavení na webu vidí a hlas změnil; hlas se pak začal trochu trhat, viz níže.)
 - **Návrh dalšího kroku (neschválený):** firmware 0.4.0, který z administrace převezme hlasitost,
   citlivost mikrofonu, délku ticha a wake-up slovo, a potvrzení firmwaru jen pro vybranou hračku
   (nejdřív vyzkoušet na testovacím kusu).
+
+**Trhaný hlas, volba modelů, sledování rychlosti (23. 12. 2026, protokol 1.11.0, bez nového
+firmwaru):**
+- Backend posílá začátek odpovědi se zásobou asi 400 ms (`apps/backend/src/playout.ts`). Příčina
+  a měření v `docs/DECISIONS.md`.
+- `/admin` → Hračky: model přepisu, odpovědí a hlasu pro každou hračku. Když vybraný hlas selže,
+  mluví výchozí.
+- `/admin` → Rychlost odpovědí: z čeho se skládá čekání na první zvuk podle hračky, modelů a hlasu,
+  kolikrát se zvuk trhal a posledních 30 výměn. Ukládá se do databáze (`GET /exchanges`).
+- Ověřeno: testy, skutečné proudy hlasu OpenAI z cloudu (bez zásoby 9 z 9 trhaných, se zásobou 0),
+  skutečné odpovědi všech tří nabízených LLM. **Neověřeno:** trhání na hračce s hlasem ElevenLabs,
+  modely hlasu `eleven_v4_turbo` a `eleven_multilingual_v2`, Scribe v2.
 
 ## Historie
 
@@ -419,3 +432,4 @@ názvům a jaká je volná paměť; návrat k předchozí verzi na desce nezkou�
 | 22. 12. 2026 | Internetové rádio: backend, simulátor i firmware 0.3.0, protokol 1.9.0 (na desce nevyzkoušeno). |
 | 23. 12. 2026 | Aktualizace na dálku 0.2.0 → 0.3.0 a rádio fungují na desce (Richard). |
 | 23. 12. 2026 | Nastavení každé hračky zvlášť v administraci (osobnost, hlas, tempo, rádio), protokol 1.10.0, bez nového firmwaru. |
+| 23. 12. 2026 | Zásoba zvuku proti trhání hlasu, modely pro každou hračku a sledování rychlosti v databázi, protokol 1.11.0. |

@@ -106,10 +106,12 @@ XiaoZhi provozuje desku na 24 kHz pro vstup i výstup. Před psaním firmwaru pi
 - Při nenalezení známých sítí umožnit ruční vyvolání portálu; delší stisk tlačítka pro režim nastavení.
 - **Stavy signalizovat krátkými zvuky** (poslouchám, režim nastavení, offline, chyba). Deska nemá LED.
 - Webová administrace: stav online/offline, poslední spojení, testovací logy, osobnost, hlas, hlasitost a verze firmwaru (postupně).
+- **Sledování rychlosti odpovědí** (hotovo): časy jednotlivých fází se ukládají do databáze bez
+  přepisů a administrace je porovnává podle hračky, modelů a hlasu.
 - **Nastavení každé hračky zvlášť** (počítat asi s pěti kusy). Hračku určuje identifikátor z MAC
   adresy čipu, který posílá při každém připojení; v administraci jde pojmenovat.
   - Bez nového firmwaru (hotovo): název, jméno, osobnost včetně vlastního popisu, hlas, tempo
-    řeči, výchozí rádio. Platí od další věty.
+    řeči, výchozí rádio, modely pro přepis, odpověď a hlas. Platí od další věty.
   - S novým firmwarem (další krok, zatím neschválený): hlasitost, citlivost mikrofonu, délka
     ticha, wake-up slovo a verze firmwaru pro jednotlivou hračku. Dnes jdou tyto hodnoty měnit
     na stránce nastavení v hračce a hlasitost i hlasem.

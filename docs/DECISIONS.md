@@ -2,6 +2,28 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 23. 12. 2026 — Trhaný hlas, volba modelů, sledování rychlosti
+
+Richard: po výměně hlasu v administraci se hlas v hračce začal trochu přeskakovat; ptá se, jestli
+to není dotazem do databáze. Chce měnit modely v administraci a sledovat rychlost.
+
+**Příčina trhání.** Firmware hraje první rámec hned a zásobu nemá. Skutečný proud hlasu ale chodí
+po kouscích s prodlevami. Měření z cloudu s hlasy OpenAI (23. 12. 2026): bez zásoby se zaseklo 9 z 9
+odpovědí o 73 až 382 ms, se zásobou žádná; začátek se zdržel o 0,27 až 0,61 s. S hlasy ElevenLabs
+neměřeno (v cloudu není klíč). Databáze zvuk trhat nemůže, čte se jednou před odpovědí.
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Zásobu dělá backend (`apps/backend/src/playout.ts`), ne firmware | Fronta v zařízení pojme 32 s zvuku, stačí poslat začátek najednou. Bez nahrávání firmwaru a platí i pro simulátor. |
+| Zásoba 400 ms; hlasu pomalejšímu než řeč víc podle změřené rychlosti, nejvýš 1,5 s čekání | ElevenLabs uvádí u přehrávačů jako běžných 500 ms (elevenlabs.io/docs/eleven-api/concepts/latency). Rychlý hlas ji vyrobí za zlomek té doby. |
+| Rámce odpovědi 64 ms místo 100 ms | Jeden rámec = jeden blok fronty ve firmwaru. Se 100 ms se bloky plnily neúplně a odpověď delší než asi 25 s by se do fronty nevešla. |
+| Databáze smí odpověď zdržet nejvýš o 200 ms, pak platí poslední známé nastavení; hračka se načte už při připojení | Neon se po nečinnosti probouzí. Kolik se opravdu čekalo, je v záznamu rychlosti. |
+| Modely se volí pro každou hračku ze seznamu v kódu (`apps/backend/src/providers/models.ts`) | Nový model jde zkusit na testovacím kusu. Volný text by dovolil model, který nefunguje. Ruší rozhodnutí z 10. 12. 2026, že model mění jen `LLM_MODEL`; proměnné zůstávají jako výchozí hodnoty. |
+| V nabídce LLM `gpt-6-luna`, `gpt-6-sol`, `gpt-6.2-sol` | Medián do první věty z 12 dotazů: Luna 0,66 s, 6 Sol 0,66 s, 5.4 mini 0,70 s, 6.1 Terra 1,24 s, 6.2 Sol 1,34 s (uvažování vypnout nejde). Terra je pomalejší než Sol, mini končí dřív než řada 6. Ceny za 1M tokenů: Luna 0,10 / 0,50 $, Sol 2 / 10 $. |
+| V nabídce hlasu `eleven_flash_v2_5`, `eleven_v4_turbo`, `eleven_multilingual_v2` | Flash i v4 Turbo mají v dokumentaci ~100 ms a 0,04 $ za 1 000 znaků, Multilingual 0,08 $. Dokumentace u v4 Turbo popisuje websocket, HTTP stream výslovně nepotvrzuje: nevyzkoušeno. Řeč OpenAI končí 6. 1. 2027. |
+| Když vybraný hlas nebo model hlasu selže, hračka odpoví výchozím | Hlas může zaniknout nebo ho tarif nedovolí (hlasy z knihovny na Free přes API nejdou). Hračka nesmí oněmět; chyba je vidět v administraci. |
+| Časy výměn v tabulce `exchanges` v Neonu, bez přepisů, nejvýš 20 000 | Na Vercelu proces brzy skončí a paměť s ním. Zapisuje se až po odpovědi. Původní latence v `/status` je zrušená. |
+
 ## 23. 12. 2026 — Nastavení každé hračky zvlášť
 
 Richard: víc věcí měnit na webu, nastavení patří ke konkrétní hračce (bude jich asi pět), pokud
@@ -71,7 +93,7 @@ a hračka si ji vezme, až se připojí. Z morčete bude veverka, osobnosti až 
 - **Práh řeči zůstává 20 ‰.** Zvýšení na 40 ‰ Richard odmítl; na desce jde změnit klíčem
   `speech_thr`.
 - **Model LLM se dál nastavuje jen proměnnou `LLM_MODEL`.** Změna z administrace by
-  potřebovala trvalé úložiště, které projekt nemá; zatím jen návrh.
+  potřebovala trvalé úložiště, které projekt nemá; zatím jen návrh. (Změněno 23. 12. 2026.)
 
 ## 12. 12. 2026 — Nastavení z mobilu, více Wi-Fi sítí, hotspot
 
