@@ -25,11 +25,11 @@ export interface LlmModel {
 }
 
 export const LLM_MODELS: readonly LlmModel[] = [
-  { model: 'gpt-6-luna', label: 'GPT-6 Luna (nejlevnější)' },
-  { model: 'gpt-6-sol', label: 'GPT-6 Sol (chytřejší, stejně rychlý, 20× dražší)' },
+  { model: 'gpt-6-luna', label: 'GPT-6 Luna (nejrychlejší a nejlevnější)' },
+  { model: 'gpt-6-sol', label: 'GPT-6 Sol (chytřejší, asi o 0,3 s pomalejší, 20× dražší)' },
   {
     model: 'gpt-6.2-sol',
-    label: 'GPT-6.2 Sol (nejchytřejší, asi o 0,7 s pomalejší, 20× dražší)',
+    label: 'GPT-6.2 Sol (nejchytřejší, asi o 0,3 s pomalejší, 20× dražší)',
     // Uvažování vypnout nejde; tokeny navíc, aby zbylo i na odpověď.
     reasoning: { reasoningEffort: 'low', maxOutputTokens: 1500 },
   },

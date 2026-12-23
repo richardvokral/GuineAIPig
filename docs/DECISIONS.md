@@ -2,6 +2,30 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 23. 12. 2026 — Kratší vymýšlení odpovědi
+
+Richard: jak zkrátit vymýšlení odpovědi; z nabídnutých možností zvolil obě. Na hračce trvalo
+v 7 odpovědích 0,41 až 1,70 s (medián 1,0 s).
+
+Měření z cloudu, `gpt-6-luna`, 56 dotazů na variantu, čas do hotové první věty:
+
+| Varianta | Medián | 9 z 10 do | Déle než 1 s |
+| --- | --- | --- | --- |
+| Původní | 0,74 s | 1,22 s | 11 z 56 |
+| Zrychlený režim | 0,54 s | 0,93 s | 5 z 56 |
+| Krátká první věta | 0,59 s | 0,90 s | 3 z 56 |
+| Obojí | 0,42 s | 0,67 s | 3 z 56 |
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Zrychlený režim OpenAI (`service_tier: fast`) výchozí, vypne ho `LLM_FAST_MODE=false` | Stejný model, 2× cena (Luna 0,20 / 1,00 $ za 1M tokenů; developers.openai.com/api/docs/pricing). OpenAI konkrétní zrychlení neslibuje a při přetížení může požadavek vyřídit běžnou rychlostí za běžnou cenu. Ověřeno, že ho berou všechny tři nabízené modely. |
+| První věta odpovědi nejvýš šest slov, ve všech osobnostech | Hračka začne mluvit, až je první věta hotová; dřív měla kolem 75 znaků. Zbytek se podle měření stihne připravit, než krátká věta dozní (108 odpovědí, odhad 70 ms na znak). |
+| Hranice první části zůstává 24 znaků | Snížení na 16 by ušetřilo asi 0,05 s, ale samostatně by se četly velmi krátké věty. |
+| Popisky modelů: Sol i 6.2 Sol asi o 0,3 s pomalejší než Luna | Ve zrychleném režimu s novým pokynem: Luna 0,51 s, Sol 0,81 s, 6.2 Sol 0,75 s (osobnost pro babičku, 12 až 24 dotazů). Nahrazuje čísla níže. |
+
+Neudělané: spojení s OpenAI otevřené už během mluvení. Dvě nejpomalejší odpovědi hračky přišly po
+pauze, příčina ale ověřená není.
+
 ## 23. 12. 2026 — Trhaný hlas, volba modelů, sledování rychlosti
 
 Richard: po výměně hlasu v administraci se hlas v hračce začal trochu přeskakovat; ptá se, jestli

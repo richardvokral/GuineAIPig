@@ -77,6 +77,11 @@ const EnvSchema = z.object({
     .enum(['none', 'minimal', 'low', 'medium', 'high', 'omit'])
     .default('none'),
   LLM_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(16).max(4000).default(400),
+  // Zrychlený režim OpenAI: stejný model, dvojnásobná cena. `false` = běžná rychlost.
+  LLM_FAST_MODE: z
+    .enum(['true', 'false', '1', '0', ''])
+    .optional()
+    .transform((v) => v !== 'false' && v !== '0'),
   REPLY_MAX_CHARS: z.coerce.number().int().min(50).max(2000).default(400),
   // Odpověď po částech (PROTOCOL.md 4.6). `false` = původní chování: celá odpověď najednou.
   REPLY_STREAMING: z
@@ -141,6 +146,8 @@ export interface AiConfig {
     /** `omit` = parametr se neposílá (modely bez reasoning). */
     reasoningEffort: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'omit';
     maxOutputTokens: number;
+    /** Zrychlený režim (`service_tier: fast`). */
+    fastMode: boolean;
   };
   tts: { provider: TtsProvider; model: string; voice: string; speed?: number };
   /** Nejdelší odpověď ve znacích (zobrazí se i přečte stejná). */
@@ -223,6 +230,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       model: e.LLM_MODEL ?? DEFAULT_MODELS.llm[e.LLM_PROVIDER],
       reasoningEffort: e.LLM_REASONING_EFFORT,
       maxOutputTokens: e.LLM_MAX_OUTPUT_TOKENS,
+      fastMode: e.LLM_FAST_MODE,
     },
     tts: {
       provider: e.TTS_PROVIDER,

@@ -395,6 +395,9 @@ firmwaru):**
 - **První skutečná odpověď hračky po nasazení (záznam v databázi, 23. 12. 2026, výchozí hlas):**
   první zvuk za 2,11 s, z toho čekání na databázi 0 ms, přepis 0,29 s, odpověď LLM 1,56 s, hlas
   0,26 s, zásoba zvuku 2 ms; zvuk ani jednou nedošel. Je to jediné měření.
+- **Kratší vymýšlení odpovědi:** zrychlený režim OpenAI (vypne ho `LLM_FAST_MODE=false`) a krátká
+  první věta ve všech osobnostech. V měření z cloudu 0,42 s místo 0,74 s do hotové první věty; na
+  hračce zatím neměřeno.
 - **Neověřeno:** poslechem na hračce, hlavně s hlasem, který se trhal,
   modely hlasu `eleven_v4_turbo` a `eleven_multilingual_v2`, Scribe v2.
 
@@ -437,3 +440,4 @@ firmwaru):**
 | 23. 12. 2026 | Aktualizace na dálku 0.2.0 → 0.3.0 a rádio fungují na desce (Richard). |
 | 23. 12. 2026 | Nastavení každé hračky zvlášť v administraci (osobnost, hlas, tempo, rádio), protokol 1.10.0, bez nového firmwaru. |
 | 23. 12. 2026 | Zásoba zvuku proti trhání hlasu, modely pro každou hračku a sledování rychlosti v databázi, protokol 1.11.0. |
+| 23. 12. 2026 | Kratší vymýšlení odpovědi: zrychlený režim OpenAI a krátká první věta. |

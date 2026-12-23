@@ -112,6 +112,7 @@ export class OpenAiChatModel implements ChatModel {
       store: false,
     };
     if (this.llm.reasoningEffort !== 'omit') body.reasoning = { effort: this.llm.reasoningEffort };
+    if (this.llm.fastMode) body.service_tier = 'fast';
     if (stream) body.stream = true;
     return send(this.fetchImpl, this.name, 'llm_failed', `${OPENAI_API}/v1/responses`, {
       method: 'POST',

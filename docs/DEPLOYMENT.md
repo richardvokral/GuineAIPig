@@ -74,7 +74,7 @@ Výchozí poskytovatelé a modely (vše jde změnit proměnnými, viz `.env.exam
 | Krok | Výchozí | Alternativa |
 | --- | --- | --- |
 | Přepis | `STT_PROVIDER=elevenlabs`, `scribe_v3` | `openai`, `gpt-transcribe` (čeština v dokumentaci neuvedená) |
-| Odpověď | `openai`, `LLM_MODEL=gpt-6-luna`, `LLM_REASONING_EFFORT=none` | `gpt-6.1-terra` (dražší) |
+| Odpověď | `openai`, `LLM_MODEL=gpt-6-luna`, `LLM_REASONING_EFFORT=none`, zrychlený režim (2× cena; vypne ho `LLM_FAST_MODE=false`) | `gpt-6.1-terra` (dražší) |
 | Hlas | `TTS_PROVIDER=elevenlabs`, `eleven_flash_v2_5`, hlas Jessica do 31. 12. 2026, pak `TTS_VOICE` povinné | `openai`, `gpt-4o-mini-tts`, hlas `marin` (OpenAI ho vypíná 6. 1. 2027) |
 
 Jen OpenAI (bez ElevenLabs): `STT_PROVIDER=openai`, `TTS_PROVIDER=openai`.

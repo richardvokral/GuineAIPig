@@ -272,6 +272,7 @@ describe('OpenAI', () => {
     model: 'gpt-6-luna',
     reasoningEffort: 'none' as const,
     maxOutputTokens: 400,
+    fastMode: true,
     ...overrides,
   });
 
@@ -318,6 +319,7 @@ describe('OpenAI', () => {
       max_output_tokens: 400,
       store: false,
       reasoning: { effort: 'none' },
+      service_tier: 'fast',
       input: [
         { role: 'user', content: 'Ahoj' },
         { role: 'assistant', content: 'Ahoj!' },
@@ -328,7 +330,7 @@ describe('OpenAI', () => {
     expect(b.instructions).toContain('osobní údaje');
   });
 
-  it('omits reasoning when asked to', async () => {
+  it('omits reasoning and fast mode when asked to', async () => {
     const { calls, fetchImpl } = fakeFetch(() =>
       json({
         status: 'completed',
@@ -337,13 +339,14 @@ describe('OpenAI', () => {
     );
     const chat = new OpenAiChatModel(
       KEY,
-      llm({ reasoningEffort: 'omit' }),
+      llm({ reasoningEffort: 'omit', fastMode: false }),
       { name: undefined, personality: undefined },
       400,
       fetchImpl,
     );
     await chat.reply({ history: [], userText: 'Ahoj' }, { signal: signal() });
     expect(body(calls[0]!)).not.toHaveProperty('reasoning');
+    expect(body(calls[0]!)).not.toHaveProperty('service_tier');
   });
 
   it('answers a refusal with a safe fallback and reports empty incomplete output', async () => {
@@ -421,7 +424,13 @@ describe('OpenAI streaming', () => {
   const chatModel = (fetchImpl: Fetch) =>
     new OpenAiChatModel(
       'key',
-      { provider: 'openai', model: 'gpt-test', reasoningEffort: 'none', maxOutputTokens: 100 },
+      {
+        provider: 'openai',
+        model: 'gpt-test',
+        reasoningEffort: 'none',
+        maxOutputTokens: 100,
+        fastMode: true,
+      },
       { name: undefined, personality: undefined },
       300,
       fetchImpl,
@@ -479,6 +488,7 @@ describe('persona', () => {
   it('builds a prompt for a named persona and keeps the safety rules', () => {
     const prompt = systemPrompt({ persona: 'babicka', personality: 'Jsi líné.', maxChars: 300 });
     expect(prompt).toContain('babičko');
+    expect(prompt).toContain('První věta je krátká');
     expect(prompt).not.toContain('Jsi líné.');
     expect(prompt).not.toContain('jako pro předškoláka');
     expect(prompt).toContain('osobní údaje');

@@ -126,6 +126,8 @@ const SAFETY_RULES = [
 
 const STYLE_RULES = [
   'Odpověď má jednu až tři krátké věty. Odpověď se bude číst nahlas.',
+  // Hračka začne mluvit, jakmile je první věta hotová (PROTOCOL.md 4.6).
+  'První věta je krátká, nejvýš šest slov, a hned reaguje na to, co slyšíš.',
   'Piš jen obyčejný text: žádné odrážky, nadpisy, tučné písmo, emoji ani odkazy.',
   'Čísla piš slovy.',
 ];

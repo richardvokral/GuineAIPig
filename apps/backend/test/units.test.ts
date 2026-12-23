@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ConfigError, loadConfig, VERCEL_CONNECTION_POLICY } from '../src/config.js';
 import { UsageStats } from '../src/stats.js';
 import { ConversationStore } from '../src/history.js';
@@ -31,8 +31,8 @@ describe('reply in parts', () => {
       if (fail) throw new Error('source failed');
     }
     const ahead = prefetch(source(false));
-    await sleep(30, new AbortController().signal);
-    expect(produced).toBe(3);
+    // Přečte vše napřed, i když si zatím nikdo nic nevyzvedl.
+    await vi.waitFor(() => expect(produced).toBe(3));
     const items: number[] = [];
     for await (const item of ahead) items.push(item);
     expect(items).toEqual([1, 2, 3]);
@@ -44,6 +44,12 @@ describe('reply in parts', () => {
       return out;
     };
     await expect(read()).rejects.toThrow('source failed');
+  });
+
+  it('LLM fast mode is on by default and LLM_FAST_MODE=false turns it off', () => {
+    expect(loadConfig({}).ai.llm.fastMode).toBe(true);
+    expect(loadConfig({ LLM_FAST_MODE: '' }).ai.llm.fastMode).toBe(true);
+    expect(loadConfig({ LLM_FAST_MODE: 'false' }).ai.llm.fastMode).toBe(false);
   });
 
   it('is on by default and REPLY_STREAMING=false turns it off', () => {
