@@ -13,11 +13,15 @@ import {
   MAX_FRAME_BYTES,
   verifyToken,
   type BackendStatus,
+  type DeviceSettings,
   type DevicesStatus,
+  type ExchangesStatus,
   type HealthResponse,
 } from '@guineaipig/protocol';
 import type { Config } from './config.js';
+import { Database } from './database.js';
 import { DeviceService, DeviceUpdateSchema, UnknownDeviceError } from './devices.js';
+import { MemoryExchangeLog, PostgresExchangeLog, type ExchangeLog } from './exchanges.js';
 import { FirmwareService, UnknownFirmwareError } from './firmware.js';
 import { ConversationStore } from './history.js';
 import { DailyBudget, RateLimiter } from './limits.js';
@@ -42,7 +46,7 @@ export interface RunningServer extends Backend {
   readonly port: number;
 }
 
-const ROUTES = ['ws', 'healthz', 'status', 'firmware', 'devices', 'root'] as const;
+const ROUTES = ['ws', 'healthz', 'status', 'firmware', 'devices', 'exchanges', 'root'] as const;
 
 export type Route = (typeof ROUTES)[number] | undefined;
 
@@ -64,12 +68,16 @@ export interface ServerDeps {
   logger: Logger;
   /** Jen pro testy; jinak podle `config.databaseUrl`. */
   settings?: SettingsStore;
+  /** Jen pro testy; jinak podle `config.databaseUrl`. */
+  exchanges?: ExchangeLog;
   /** Jen pro testy; jinak nad `settings`. */
   firmware?: FirmwareService;
 }
 
 const MAX_BODY_BYTES = 10_000;
 const VOICES_TIMEOUT_MS = 5_000;
+/** Kolik posledních výměn dostane administrace. */
+const EXCHANGES_LIMIT = 500;
 const FirmwareApprovalSchema = z.object({ version: FirmwareVersionSchema.nullable() });
 
 /** Tělo požadavku jako JSON; `undefined` = moc dlouhé nebo neplatné. */
@@ -114,7 +122,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown, headers = 
 }
 
 /**
- * `/status`, `/firmware` a `/devices` jen s tokenem `admin` (PROTOCOL.md 7 a 9). Bez tajemství
+ * `/status`, `/firmware`, `/devices` a `/exchanges` jen s tokenem `admin` (PROTOCOL.md 7 a 9). Bez tajemství
  * je autentizace vypnutá jako u WebSocketu (jen lokální mock; nasazený backend tajemství mít musí).
  */
 export async function authorizeAdmin(
@@ -140,9 +148,11 @@ export function createBackend({ config, providers, logger, ...deps }: ServerDeps
   const rateLimiter = new RateLimiter(config.limits.maxExchangesPerMinute, 60_000);
   const dailyBudget = new DailyBudget(config.dailyExchangeLimit);
   const stats = new UsageStats();
+  const database = config.databaseUrl ? new Database(config.databaseUrl) : undefined;
   const settings =
-    deps.settings ??
-    (config.databaseUrl ? new PostgresSettings(config.databaseUrl) : new MemorySettings());
+    deps.settings ?? (database ? new PostgresSettings(database) : new MemorySettings());
+  const exchanges =
+    deps.exchanges ?? (database ? new PostgresExchangeLog(database) : new MemoryExchangeLog());
   const firmware = deps.firmware ?? new FirmwareService({ settings });
   const devices = new DeviceService({ settings, seen: () => firmware.devices(), logger });
   const startedAt = Date.now();
@@ -215,9 +225,20 @@ export function createBackend({ config, providers, logger, ...deps }: ServerDeps
           label: temporary ? `${name} (dočasný)` : name,
         })),
         stations: STATIONS.map(({ name }) => ({ id: name, label: name })),
+        models: providers.models.options,
       },
       ...(voices.error !== undefined ? { voicesError: voices.error } : {}),
     };
+  }
+
+  /** Pole s modelem, který tenhle backend nenabízí. */
+  function unknownModel(values: DeviceSettings): string | undefined {
+    const { stt, llm, tts } = providers.models.options;
+    const fields = { sttModel: stt, llmModel: llm, ttsModel: tts };
+    return (Object.keys(fields) as Array<keyof typeof fields>).find((field) => {
+      const id = values[field];
+      return id !== undefined && !fields[field].choices.some((choice) => choice.id === id);
+    });
   }
 
   async function handleDeviceUpdate(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -225,6 +246,11 @@ export function createBackend({ config, providers, logger, ...deps }: ServerDeps
     if (!body.success) {
       const issue = body.error.issues[0];
       sendJson(res, 400, { error: `${issue?.path.join('.') || 'body'}: ${issue?.message}` });
+      return;
+    }
+    const wrong = unknownModel(body.data.settings);
+    if (wrong) {
+      sendJson(res, 400, { error: `settings.${wrong}: unknown model` });
       return;
     }
     try {
@@ -287,6 +313,16 @@ export function createBackend({ config, providers, logger, ...deps }: ServerDeps
       admin(req, res, async () => sendJson(res, 200, await devicesStatus()));
       return;
     }
+    if (req.method === 'GET' && route === 'exchanges') {
+      admin(req, res, async () => {
+        const body: ExchangesStatus = {
+          storage: settings.storage,
+          exchanges: await exchanges.list(EXCHANGES_LIMIT),
+        };
+        sendJson(res, 200, body);
+      });
+      return;
+    }
     if (req.method === 'POST' && route === 'devices') {
       admin(req, res, () => handleDeviceUpdate(req, res));
       return;
@@ -333,6 +369,7 @@ export function createBackend({ config, providers, logger, ...deps }: ServerDeps
       connection: config.connection,
       firmware,
       devices,
+      exchanges,
     });
     sessions.add(session);
     ws.on('message', (data, isBinary) => session.handleMessage(toBytes(data), isBinary));

@@ -2,14 +2,14 @@ import type { Metadata } from 'next';
 import type {
   BackendStatus,
   DevicesStatus,
+  ExchangesStatus,
   FirmwareStatus,
   HealthResponse,
-  LatencyMetric,
-  LatencySummary,
 } from '@guineaipig/protocol';
 import { Devices } from '@/components/Devices';
 import { DeviceSetup } from '@/components/DeviceSetup';
 import { FirmwareUpdates } from '@/components/FirmwareUpdates';
+import { Speed } from '@/components/Speed';
 import { adminStatusHeaders, backendHttpBase, DEFAULT_BACKEND_WS_URL } from '@/lib/web-config';
 
 export const metadata: Metadata = { title: 'Administrace' };
@@ -39,27 +39,8 @@ async function fetchJson<T>(
   }
 }
 
-const LATENCY_LABELS: Record<LatencyMetric, string> = {
-  totalMs: 'Celkem (konec promluvy → konec odpovědi)',
-  firstAudioMs: 'První audio odpovědi',
-  sttMs: 'Přepis (STT)',
-  llmMs: 'Odpověď (LLM)',
-  ttsMs: 'Hlas (TTS)',
-};
-
 const s = (ms: number) => `${(ms / 1000).toLocaleString('cs-CZ')} s`;
 const yesNo = (v: boolean) => (v ? 'ano' : 'ne');
-
-function LatencyRow({ label, value }: { label: string; value: LatencySummary | undefined }) {
-  return (
-    <tr>
-      <td>{label}</td>
-      <td>{value ? `${value.p50} ms` : '–'}</td>
-      <td>{value ? `${value.p90} ms` : '–'}</td>
-      <td>{value ? `${value.max} ms` : '–'}</td>
-    </tr>
-  );
-}
 
 function Usage({ status, names }: { status: BackendStatus; names: Record<string, string> }) {
   const { today, limits } = status;
@@ -114,38 +95,13 @@ function Usage({ status, names }: { status: BackendStatus; names: Record<string,
           </dd>
         </dl>
         <p className="muted">
-          Hlas a tempo jdou změnit pro každou hračku zvlášť v části Hračky. Výchozí hodnoty se mění
-          proměnnými backendu <code>AI_MODE</code>, <code>STT_PROVIDER</code>,{' '}
-          <code>TTS_PROVIDER</code>, <code>*_MODEL</code> a <code>TTS_VOICE</code>
+          Tohle jsou výchozí modely. Každé hračce jdou modely, hlas i tempo nastavit zvlášť v části
+          Hračky. Výchozí hodnoty se mění proměnnými backendu <code>AI_MODE</code>,{' '}
+          <code>STT_PROVIDER</code>, <code>TTS_PROVIDER</code>, <code>*_MODEL</code> a{' '}
+          <code>TTS_VOICE</code>
           (docs/DEPLOYMENT.md). Bez <code>TTS_VOICE</code> mluví ElevenLabs dočasným hlasem Jessica,
           který končí 31. 12. 2026.
         </p>
-      </section>
-      <section className="card">
-        <h2>Latence</h2>
-        {status.latencySample === 0 ? (
-          <p className="muted">Zatím žádná dokončená výměna.</p>
-        ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Poslední výměny ({status.latencySample})</th>
-                <th>p50</th>
-                <th>p90</th>
-                <th>max</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(Object.keys(LATENCY_LABELS) as LatencyMetric[]).map((metric) => (
-                <LatencyRow
-                  key={metric}
-                  label={LATENCY_LABELS[metric]}
-                  value={status.latency[metric]}
-                />
-              ))}
-            </tbody>
-          </table>
-        )}
       </section>
       <section className="card">
         <h2>Limity</h2>
@@ -223,18 +179,22 @@ export default async function AdminPage() {
   const wsUrl = process.env.BACKEND_WS_URL || DEFAULT_BACKEND_WS_URL;
   const base = backendHttpBase(wsUrl);
   const adminHeaders = await adminStatusHeaders(process.env);
-  const [health, status, firmware, devices] = await Promise.all([
+  const [health, status, firmware, devices, exchanges] = await Promise.all([
     fetchJson<HealthResponse>(`${base}/healthz`),
     fetchJson<BackendStatus>(`${base}/status`, adminHeaders),
     // Delší čas: databáze se po nečinnosti probouzí a seznam verzí je na GitHubu.
     fetchJson<FirmwareStatus>(`${base}/firmware`, adminHeaders, 15_000),
     fetchJson<DevicesStatus>(`${base}/devices`, adminHeaders, 15_000),
+    fetchJson<ExchangesStatus>(`${base}/exchanges`, adminHeaders, 15_000),
   ]);
   const h = health.data;
   const names = Object.fromEntries(
     (devices.data?.devices ?? []).flatMap(({ id, settings }) =>
       settings.label ? [[id, settings.label]] : [],
     ),
+  );
+  const voices = Object.fromEntries(
+    (devices.data?.options.voices ?? []).map(({ id, label }) => [id, label]),
   );
 
   return (
@@ -294,6 +254,16 @@ export default async function AdminPage() {
           <section className="card">
             <h2>Hračky</h2>
             <p className="error-text">Přehled /devices: {devices.error}</p>
+          </section>
+        )
+      )}
+      {exchanges.data ? (
+        <Speed data={exchanges.data} names={names} voices={voices} />
+      ) : (
+        h && (
+          <section className="card">
+            <h2>Rychlost odpovědí</h2>
+            <p className="error-text">Přehled /exchanges: {exchanges.error}</p>
           </section>
         )
       )}

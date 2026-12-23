@@ -75,6 +75,11 @@ do prvního audia),
 `firstAudioMs` (od přijetí `audio_end` do odeslání prvního audio rámce), `totalMs`
 (od `audio_end` do `response_end`), `responseAudioMs` (délka odeslaného audia).
 
+**Zásoba zvuku.** Zařízení hraje první rámec hned a vlastní zásobu nemá. Backend proto začátek
+odpovědi drží, dokud nemá asi 400 ms zvuku (u hlasu pomalejšího než řeč víc, nejvýš 1,5 s čekání),
+a pak ho pošle najednou. Když klientovi zvuk přesto dojde, naplní zásobu znovu. Rámce odpovědi mají
+64 ms (2 048 B), poslední rámec části může být kratší.
+
 ## 4. Konverzační výměna
 
 ### 4.1 Běžný průběh
@@ -337,17 +342,22 @@ Vedle WebSocketu má backend HTTP endpointy (typy v `src/http.ts`):
 | Endpoint | Přístup | Obsah |
 | --- | --- | --- |
 | `GET /healthz` | veřejný | `status`, `mode`, `version`, `uptimeS`, počet spojení, `authRequired` |
-| `GET /status` | `Authorization: Bearer <token kind admin>`; bez `SESSION_TOKEN_SECRET` (jen mock) volný | Limity, dnešní spotřeba (výměny podle výsledku, příkazy, chyby podle kódu, sekundy audia), latence posledních 50 dokončených výměn (p50, p90, max), naposledy viděné klienty |
+| `GET /status` | `Authorization: Bearer <token kind admin>`; bez `SESSION_TOKEN_SECRET` (jen mock) volný | Limity, dnešní spotřeba (výměny podle výsledku, příkazy, chyby podle kódu, sekundy audia), naposledy viděné klienty |
 | `GET /firmware` | jako `/status` | Vydané verze firmwaru, potvrzená verze, co naposledy hlásila zařízení |
 | `POST /firmware` | jako `/status` | Tělo `{"version": "0.3.0"}` potvrdí vydanou verzi, `{"version": null}` potvrzení zruší. Odpověď jako `GET`. Nevydaná verze = 404. |
-| `GET /devices` | jako `/status` | Hračky, které se už někdy připojily, nastavení každé z nich a možnosti (osobnosti, hlasy, stanice). Od 1.10.0. |
+| `GET /devices` | jako `/status` | Hračky, které se už někdy připojily, nastavení každé z nich a možnosti (osobnosti, hlasy, stanice, modely). Od 1.10.0. |
 | `POST /devices` | jako `/status` | Tělo `{"id": "atom-…", "settings": {…}}` nahradí celé nastavení hračky; chybějící pole = výchozí hodnota. Odpověď jako `GET`. Neplatná hodnota = 400, hračka, která se nikdy nepřipojila = 404. |
+| `GET /exchanges` | jako `/status` | Časy posledních 500 výměn, nejnovější první (typ `ExchangeRecord`): fáze odpovědi, použité modely a hlas, výsledek, kolikrát klientovi došel zvuk. Od 1.11.0. |
 
-`/status` neobsahuje přepisy ani odpovědi. Statistiky jsou jen v paměti procesu. Potvrzená verze,
-hlášení zařízení a nastavení hraček jsou v databázi (`DATABASE_URL`), bez ní také jen v paměti.
+`/status` ani `/exchanges` neobsahují přepisy ani odpovědi. Statistiky v `/status` jsou jen
+v paměti procesu. Potvrzená verze, hlášení zařízení, nastavení hraček a časy výměn (nejvýš 20 000)
+jsou v databázi (`DATABASE_URL`), bez ní také jen v paměti.
 
 **Nastavení hračky** (od 1.10.0, typ `DeviceSettings`): `label` (název v administraci), `name`,
-`persona`, `personality` a `audience` (jen s osobností `custom`), `voice`, `speed` a `station`.
+`persona`, `personality` a `audience` (jen s osobností `custom`), `voice`, `speed`, `station`
+a od 1.11.0 `sttModel`, `llmModel` a `ttsModel` (ID `poskytovatel:model` z nabídky).
 Hračku určuje `client.id`; Atom ho skládá z MAC adresy čipu. Hodnoty používá jen backend, zařízení
 je nedostává, proto fungují s každou verzí firmwaru. Backend je čte při každém `audio_start`
-zařízení, takže změna platí od další promluvy. Když databáze neodpoví do 3 s, platí poslední známé.
+zařízení, takže změna platí od další promluvy. Když se nestihne načíst během nahrávání, čeká se na něj nejvýš 200 ms a pak platí poslední
+známé; hračka, kterou proces ještě nezná, čeká nejvýš 3 s od `audio_start`. Když vybraný hlas nebo
+model hlasu selže, hračka odpoví výchozím.

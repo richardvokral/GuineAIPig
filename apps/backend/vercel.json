@@ -14,6 +14,7 @@
     { "source": "/status", "destination": "/api/ws?route=status" },
     { "source": "/firmware", "destination": "/api/ws?route=firmware" },
     { "source": "/devices", "destination": "/api/ws?route=devices" },
+    { "source": "/exchanges", "destination": "/api/ws?route=exchanges" },
     { "source": "/", "destination": "/api/ws?route=root" }
   ]
 }

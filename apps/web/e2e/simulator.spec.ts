@@ -239,9 +239,10 @@ test('admin edits each toy separately and the settings survive a reload', async 
   await first.getByLabel('Název v administraci').fill('Obývák');
   await first.getByLabel('Osobnost', { exact: true }).selectOption({ label: 'Vlastní popis' });
   await first.getByLabel('Popis osobnosti').fill('Jsi zvědavá veverka.');
-  await first.getByLabel('Hlas').selectOption({ label: 'MOCK hlas A' });
+  await first.getByLabel('Hlas', { exact: true }).selectOption({ label: 'MOCK hlas A' });
   await first.getByLabel('Tempo řeči').fill('1.1');
   await first.getByLabel('Výchozí rádio').selectOption('Beat');
+  await first.getByLabel('Model odpovědí').selectOption('mock-llm');
   await first.getByRole('button', { name: 'Uložit' }).click();
   await expect(first.getByRole('status')).toHaveText('Uloženo, platí od další věty.');
   // Název se objeví i u verzí firmwaru.
@@ -251,9 +252,10 @@ test('admin edits each toy separately and the settings survive a reload', async 
   await expect(first.locator('summary')).toContainText('Obývák');
   await first.locator('summary').click();
   await expect(first.getByLabel('Popis osobnosti')).toHaveValue('Jsi zvědavá veverka.');
-  await expect(first.getByLabel('Hlas')).toHaveValue('mock-a');
+  await expect(first.getByLabel('Hlas', { exact: true })).toHaveValue('mock-a');
   await expect(first.getByLabel('Tempo řeči')).toHaveValue('1.1');
   await expect(first.getByLabel('Výchozí rádio')).toHaveValue('Beat');
+  await expect(first.getByLabel('Model odpovědí')).toHaveValue('mock-llm');
   await expect(toy('atom-0000000000b2').locator('summary')).toContainText('Hračka bez názvu');
 });
 
@@ -264,7 +266,12 @@ test('admin page shows daily usage and the simulator that connected', async ({ p
   await page.goto('/admin');
   await expect(page.getByTestId('budget')).toContainText(/[1-9]\d* \/ 200/);
   await expect(page.getByTestId('clients')).toContainText('sim-');
-  await expect(page.getByText('Poslední výměny')).toBeVisible();
+  // Rychlost: součet fází je vidět v pruhu i v tabulce.
+  const speed = page.getByTestId('speed');
+  await expect(speed.getByRole('img').first()).toHaveAttribute('aria-label', /Přepis 0,0\d s/);
+  await expect(speed).toContainText('Simulátor');
+  await speed.getByText('Poslední výměny').click();
+  await expect(speed.getByText('v pořádku').first()).toBeVisible();
 });
 
 test('simulator settings survive a reload', async ({ page }) => {

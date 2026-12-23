@@ -39,7 +39,7 @@ export async function start(
   overrides: Partial<Config> = {},
   limits: Partial<Limits> = {},
   providers?: Partial<Providers>,
-  deps: Pick<ServerDeps, 'firmware' | 'settings'> = {},
+  deps: Pick<ServerDeps, 'firmware' | 'settings' | 'exchanges'> = {},
 ): Promise<RunningServer> {
   const config = testConfig(overrides, limits);
   return startServer({

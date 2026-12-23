@@ -1,4 +1,4 @@
-import type { ServerMode } from '@guineaipig/protocol';
+import type { ModelOptions, ServerMode } from '@guineaipig/protocol';
 
 /** Promluva ve formátu protokolu: PCM s16le mono. */
 export interface AudioInput {
@@ -69,11 +69,29 @@ export interface TextToSpeech {
   voices?(options: CallOptions): Promise<Voice[]>;
 }
 
-export interface Providers {
-  mode: ServerMode;
+/** Trojice, která odpovídá na jednu promluvu. */
+export interface Pipeline {
   stt: SpeechToText;
   chat: ChatModel;
   tts: TextToSpeech;
+}
+
+/** ID modelů z `ModelCatalog.options`; neznámé nebo chybějící = výchozí. */
+export interface ModelChoice {
+  stt?: string | undefined;
+  llm?: string | undefined;
+  tts?: string | undefined;
+}
+
+export interface ModelCatalog {
+  readonly options: { stt: ModelOptions; llm: ModelOptions; tts: ModelOptions };
+  pick(choice: ModelChoice): Pipeline;
+}
+
+/** Výchozí poskytovatelé a modely, které si může hračka zvolit místo nich. */
+export interface Providers extends Pipeline {
+  mode: ServerMode;
+  models: ModelCatalog;
 }
 
 export type ProviderErrorCode = 'stt_failed' | 'llm_failed' | 'tts_failed';

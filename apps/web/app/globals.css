@@ -713,3 +713,75 @@ main {
 .field .hint {
   margin: 4px 0 0;
 }
+
+/* Rychlost odpovědí: barvy podle fáze, ověřené pro barvoslepost na bílé kartě. */
+.phase-settingsMs {
+  background: #257de0;
+}
+
+.phase-sttMs {
+  background: #f47230;
+}
+
+.phase-llmMs {
+  background: #00b894;
+}
+
+.phase-ttsMs {
+  background: #f2a600;
+}
+
+.phase-bufferMs {
+  background: #ee7fac;
+}
+
+.speed-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+.speed-key {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.speed-group {
+  margin: 12px 0;
+}
+
+.speed-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.speed-bar {
+  display: flex;
+  gap: 2px;
+  height: 16px;
+  margin: 4px 0;
+}
+
+.speed-part {
+  flex-basis: 0;
+  min-width: 2px;
+}
+
+.speed-part:last-child {
+  border-radius: 0 4px 4px 0;
+}
+
+.speed-recent {
+  margin-top: 16px;
+}
+
+.speed-recent summary {
+  cursor: pointer;
+}

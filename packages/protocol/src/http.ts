@@ -1,9 +1,16 @@
 /**
  * HTTP rozhraní backendu vedle WebSocketu (PROTOCOL.md oddíl 9): `/healthz` pro kontrolu
- * dostupnosti, `/status`, `/firmware` a `/devices` pro administraci webu. Typy sdílí backend i web.
+ * dostupnosti, `/status`, `/firmware`, `/devices` a `/exchanges` pro administraci webu. Typy sdílí backend i web.
  */
 import type { Limits } from './constants.js';
-import type { ClientKind, ErrorCode, FailedUpdate, Metrics, ServerMode } from './messages.js';
+import type {
+  ClientKind,
+  ErrorCode,
+  FailedUpdate,
+  Metrics,
+  ResponseEndReason,
+  ServerMode,
+} from './messages.js';
 
 /** `GET /healthz`: veřejné, bez citlivých údajů. */
 export interface HealthResponse {
@@ -14,15 +21,6 @@ export interface HealthResponse {
   sessions: number;
   authRequired: boolean;
 }
-
-export interface LatencySummary {
-  count: number;
-  p50: number;
-  p90: number;
-  max: number;
-}
-
-export type LatencyMetric = Exclude<keyof Metrics, 'responseAudioMs'>;
 
 export interface ClientSeen {
   id: string;
@@ -60,9 +58,6 @@ export interface BackendStatus {
     audioInS: number;
     audioOutS: number;
   };
-  /** Latence posledních `latencySample` dokončených výměn (ms). */
-  latency: Partial<Record<LatencyMetric, LatencySummary>>;
-  latencySample: number;
   /** Naposledy viděné klienty, nejnovější první. */
   clients: ClientSeen[];
 }
@@ -131,11 +126,21 @@ export interface DeviceSettings {
   speed?: number;
   /** Stanice pro „pusť rádio“ bez názvu, z `options.stations`. */
   station?: string;
+  /** Modely z `options.models`, ID `poskytovatel:model`. */
+  sttModel?: string;
+  llmModel?: string;
+  ttsModel?: string;
 }
 
 export interface DeviceOption {
   id: string;
   label: string;
+}
+
+export interface ModelOptions {
+  /** ID modelu, který platí bez volby. */
+  default: string;
+  choices: DeviceOption[];
 }
 
 export interface DeviceInfo {
@@ -157,6 +162,7 @@ export interface DevicesStatus {
     /** Hlasy účtu; prázdné, když je poskytovatel nevypíše (hlas pak jde zadat jen jako ID). */
     voices: DeviceOption[];
     stations: DeviceOption[];
+    models: { stt: ModelOptions; llm: ModelOptions; tts: ModelOptions };
   };
   /** Seznam hlasů se nepodařilo načíst. */
   voicesError?: string;
@@ -166,4 +172,41 @@ export interface DevicesStatus {
 export interface DeviceSettingsUpdate {
   id: string;
   settings: DeviceSettings;
+}
+
+/**
+ * Jedna výměna v záznamu rychlosti. Bez přepisů a odpovědí. Součet `settingsMs` až `bufferMs`
+ * je zhruba `firstAudioMs`, tedy čekání od konce promluvy do odeslání prvního zvuku.
+ */
+export interface ExchangeRecord extends Metrics {
+  /** ISO 8601, konec výměny. */
+  at: string;
+  clientId: string;
+  kind: ClientKind;
+  reason: ResponseEndReason;
+  errorCode?: ErrorCode;
+  /** Vyřízeno bez LLM (lokální zvuk, rádio). */
+  command?: boolean;
+  utteranceMs: number;
+  /** Použité modely, ID `poskytovatel:model`. */
+  models: { stt: string; llm: string; tts: string };
+  /** ID hlasu, když ho má hračka nastavený. */
+  voice?: string;
+  /** Vybraný hlas nebo model hlasu selhal a mluvil výchozí; text chyby. */
+  voiceError?: string;
+  /** Jak dlouho odpověď čekala na nastavení z databáze. */
+  settingsMs?: number;
+  /** Jak dlouho se první zvuk držel, aby měl klient zásobu. */
+  bufferMs?: number;
+  /** Kolikrát a na jak dlouho klientovi během odpovědi došel zvuk (odhad backendu bez sítě). */
+  stalls?: number;
+  stallMs?: number;
+}
+
+/** `GET /exchanges`: jen s tokenem `admin`. */
+export interface ExchangesStatus {
+  /** Jako u `FirmwareStatus`. */
+  storage: 'database' | 'memory';
+  /** Nejnovější první. */
+  exchanges: ExchangeRecord[];
 }

@@ -22,6 +22,7 @@ const SETTINGS_PREFIX = 'toy.';
 const LOAD_TIMEOUT_MS = 3_000;
 
 const text = (max: number) => z.string().trim().min(1).max(max);
+const modelId = z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/);
 
 const FIELDS = {
   label: text(40),
@@ -32,6 +33,9 @@ const FIELDS = {
   voice: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
   speed: z.number().min(0.7).max(1.2),
   station: text(64),
+  sttModel: modelId,
+  llmModel: modelId,
+  ttsModel: modelId,
 };
 
 const SettingsSchema = z.object(FIELDS).partial();
@@ -72,9 +76,14 @@ export interface DeviceServiceOptions {
 }
 
 export class DeviceService {
-  private readonly known = new Map<string, DeviceSettings>();
+  private readonly cache = new Map<string, DeviceSettings>();
 
   constructor(private readonly options: DeviceServiceOptions) {}
+
+  /** Poslední nastavení, které tenhle proces načetl nebo uložil. */
+  known(id: string): DeviceSettings | undefined {
+    return this.cache.get(id);
+  }
 
   /** Nastavení pro konverzaci. Nikdy neselže: bez databáze platí poslední známé, jinak výchozí. */
   async load(id: string): Promise<DeviceSettings> {
@@ -96,7 +105,7 @@ export class DeviceService {
         clientId: id,
         error: String(error),
       });
-      return this.known.get(id) ?? {};
+      return this.known(id) ?? {};
     } finally {
       clearTimeout(timer);
     }
@@ -132,12 +141,12 @@ export class DeviceService {
   private async read(id: string): Promise<DeviceSettings> {
     const parsed = StoredSchema.safeParse(await this.options.settings.get(SETTINGS_PREFIX + id));
     const settings = parsed.success ? compact(parsed.data.settings) : {};
-    this.known.set(id, settings);
+    this.cache.set(id, settings);
     return settings;
   }
 
   private async write(id: string, settings: DeviceSettings): Promise<void> {
     await this.options.settings.set(SETTINGS_PREFIX + id, { id, settings });
-    this.known.set(id, settings);
+    this.cache.set(id, settings);
   }
 }

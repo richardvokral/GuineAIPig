@@ -13,9 +13,11 @@ import {
   verifyToken,
   type AudioEndMessage,
   type AudioStartMessage,
+  type ClientKind,
   type CloseCode,
   type DeviceSettings,
   type ErrorCode,
+  type ExchangeRecord,
   type HelloMessage,
   type Limits,
   type Metrics,
@@ -25,12 +27,14 @@ import {
 import { detectCommand } from './commands.js';
 import type { ConnectionPolicy } from './config.js';
 import type { DeviceService } from './devices.js';
+import type { ExchangeLog } from './exchanges.js';
 import type { FirmwareService } from './firmware.js';
 import type { ConversationStore } from './history.js';
 import { RADIO_REPLIES, detectRadio, stationByName, type RadioRequest } from './radio.js';
 import type { UsageStats } from './stats.js';
 import type { DailyBudget, RateLimiter } from './limits.js';
 import type { Logger } from './logger.js';
+import { Playout } from './playout.js';
 import {
   CUSTOM_PERSONA_ID,
   DEFAULT_PERSONA_ID,
@@ -39,7 +43,7 @@ import {
   finalizeReply,
   isPersona,
 } from './providers/persona.js';
-import { ProviderError, type ChatInput, type Providers } from './providers/types.js';
+import { ProviderError, type ChatInput, type Pipeline, type Providers } from './providers/types.js';
 import { firstSegmentEnd, prefetch } from './reply-stream.js';
 import { SERVER_VERSION } from './version.js';
 
@@ -71,6 +75,8 @@ export interface SessionDeps {
   firmware?: FirmwareService;
   /** Nastavení jednotlivých hraček z administrace; bez něj platí výchozí hodnoty. */
   devices?: DeviceService;
+  /** Záznam rychlosti odpovědí; bez něj se nic neukládá. */
+  exchanges?: ExchangeLog;
   now?: () => number;
 }
 
@@ -94,7 +100,15 @@ interface Exchange {
   loading: Promise<DeviceSettings>;
   /** Totéž načtené; do té doby výchozí hodnoty. */
   settings: DeviceSettings;
-  /** Bajty audia odpovědi odeslané klientovi. */
+  /** Jak dlouho se na nastavení čekalo. */
+  settingsMs: number;
+  /** Modely, které odpovídají; podle nastavení hračky. */
+  pipeline: Pipeline;
+  /** Vybraný hlas selhal a mluví výchozí. */
+  voiceError?: string;
+  metrics: Metrics;
+  playout: Playout;
+  /** Bajty audia odpovědi pro klienta. */
   sentBytes: number;
 }
 
@@ -103,15 +117,20 @@ const DEFAULT_REPLY_MAX_CHARS = 400;
 /** Na kratší zbytek odpovědi se druhá syntéza nespouští. */
 const MIN_REST_CHARS = 20;
 
-/** Odpověď se posílá po rámcích 100 ms. */
-const RESPONSE_FRAME_BYTES = msToAudioBytes(100);
+/**
+ * O kolik smí databáze zdržet odpověď, když neodpověděla už během nahrávání. Pak platí poslední
+ * známé nastavení hračky.
+ */
+const SETTINGS_GRACE_MS = 200;
+/** Hračka, kterou tenhle proces ještě nezná; čtení samo skončí dřív (`DeviceService.load`). */
+const FIRST_SETTINGS_WAIT_MS = 5_000;
 
 /** Jedna WebSocket relace: hello → welcome → konverzační výměny. Viz PROTOCOL.md. */
 export class Session {
   readonly id = randomUUID();
   private phase: Phase = 'awaiting_hello';
   private clientId = '';
-  private clientKind = '';
+  private clientKind: ClientKind = 'simulator';
   /** Klient umí `play_radio` (PROTOCOL.md 4.8). */
   private canPlayRadio = false;
   /** Osobnost z `hello` nebo zvolená hlasem (PROTOCOL.md 4.5); administrace má přednost. */
@@ -282,7 +301,10 @@ export class Session {
       clientVersion: hello.client.version,
       persona: this.persona,
     });
-    if (hello.client.kind === 'device') void this.offerFirmware(hello);
+    if (hello.client.kind === 'device') {
+      void this.deps.devices?.load(this.clientId); // než hračka domluví, bude známé
+      void this.offerFirmware(hello);
+    }
   }
 
   /** Po `welcome`, aby na databázi nečekala konverzace. */
@@ -360,6 +382,10 @@ export class Session {
       ended: false,
       loading: Promise.resolve({}),
       settings: {},
+      settingsMs: 0,
+      pipeline: this.deps.providers,
+      metrics: {},
+      playout: new Playout(this.now),
       sentBytes: 0,
     };
     this.exchange = ex;
@@ -441,9 +467,9 @@ export class Session {
   }
 
   private async process(ex: Exchange): Promise<void> {
-    const { providers, history } = this.deps;
+    const { history } = this.deps;
     const signal = ex.abort.signal;
-    const metrics: Metrics = {};
+    const { metrics } = ex;
     try {
       if (!this.deps.dailyBudget.tryConsume()) {
         this.fail(ex, 'daily_limit_reached', 'daily exchange limit reached');
@@ -452,9 +478,11 @@ export class Session {
 
       const audio = concat(ex.chunks, ex.bytes);
       ex.chunks = [];
+      await this.applySettings(ex, SETTINGS_GRACE_MS);
+      if (ex.ended) return;
       const t = this.now();
       const transcript = await this.call(ex, 'stt_failed', () =>
-        providers.stt.transcribe(
+        ex.pipeline.stt.transcribe(
           { pcm: bytesToPcm16(audio), sampleRate: AUDIO_FORMAT.sampleRate },
           { signal, language: 'cs' },
         ),
@@ -489,7 +517,9 @@ export class Session {
         return;
       }
 
-      ex.settings = await ex.loading;
+      const known = this.deps.devices?.known(this.clientId) !== undefined;
+      const graceLeft = Math.max(0, SETTINGS_GRACE_MS - ex.settingsMs);
+      await this.applySettings(ex, known ? graceLeft : FIRST_SETTINGS_WAIT_MS);
       if (ex.ended) return;
 
       const radio = detectRadio(userText, stationByName(ex.settings.station));
@@ -518,14 +548,10 @@ export class Session {
         ...(name !== undefined ? { name } : {}),
         ...(custom && personality !== undefined ? { custom: { personality, audience } } : {}),
       };
+      const { chat } = ex.pipeline;
       const fullText =
-        this.deps.replyStreaming && providers.chat.replyStream
-          ? await this.respondInParts(
-              ex,
-              input,
-              metrics,
-              providers.chat.replyStream(input, { signal }),
-            )
+        this.deps.replyStreaming && chat.replyStream
+          ? await this.respondInParts(ex, input, metrics, chat.replyStream(input, { signal }))
           : await this.respondAtOnce(ex, input, metrics);
       if (ex.ended) return;
       metrics.responseAudioMs = audioBytesToMs(ex.sentBytes);
@@ -558,10 +584,50 @@ export class Session {
     }
   }
 
-  /** Syntéza hlasem této hračky. */
-  private synthesize(ex: Exchange, text: string): AsyncIterable<Int16Array> {
+  /** Převezme nastavení hračky, pokud se do `maxWaitMs` načte; jinak poslední známé. */
+  private async applySettings(ex: Exchange, maxWaitMs: number): Promise<void> {
+    const { devices, providers } = this.deps;
+    if (this.clientKind !== 'device' || !devices) return;
+    const startedAt = this.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const loaded = await Promise.race([
+      ex.loading,
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), maxWaitMs);
+      }),
+    ]);
+    clearTimeout(timer);
+    ex.settingsMs += this.now() - startedAt;
+    ex.settings = loaded ?? devices.known(this.clientId) ?? {};
+    const { sttModel: stt, llmModel: llm, ttsModel: tts } = ex.settings;
+    if (stt ?? llm ?? tts) ex.pipeline = providers.models.pick({ stt, llm, tts });
+  }
+
+  /**
+   * Syntéza hlasem této hračky. Vybraný hlas nebo model může přestat platit (zrušený hlas,
+   * tarif), hračka kvůli tomu nesmí oněmět: odpoví výchozím hlasem.
+   */
+  private async *synthesize(ex: Exchange, text: string): AsyncGenerator<Int16Array> {
+    const { signal } = ex.abort;
     const { voice, speed } = ex.settings;
-    return this.deps.providers.tts.synthesize(text, { signal: ex.abort.signal, voice, speed });
+    const { tts } = ex.pipeline;
+    const fallback = this.deps.providers.tts;
+    if (ex.voiceError === undefined) {
+      let produced = false;
+      try {
+        for await (const pcm of tts.synthesize(text, { signal, voice, speed })) {
+          produced = true;
+          yield pcm;
+        }
+        return;
+      } catch (error) {
+        const isDefault = voice === undefined && tts === fallback;
+        if (produced || isDefault || signal.aborted) throw error;
+        ex.voiceError = (error instanceof Error ? error.message : String(error)).slice(0, 200);
+        this.log('warn', 'voice_fallback', { exchangeId: ex.id, error: ex.voiceError });
+      }
+    }
+    yield* fallback.synthesize(text, { signal, speed });
   }
 
   private completeCommand(ex: Exchange, command: string, metrics: Metrics): void {
@@ -590,7 +656,7 @@ export class Session {
       const reply = RADIO_REPLIES[this.canPlayRadio ? kind : 'unsupported'];
       this.remember(userText, reply);
       this.startResponse(ex, reply);
-      await this.speak(ex, this.synthesize(ex, reply), metrics, this.now());
+      await this.speak(ex, reply, this.synthesize(ex, reply), metrics, this.now());
       metrics.responseAudioMs = audioBytesToMs(ex.sentBytes);
     }
     this.completeCommand(ex, 'radio', metrics);
@@ -602,17 +668,16 @@ export class Session {
     input: ChatInput,
     metrics: Metrics,
   ): Promise<undefined> {
-    const { providers } = this.deps;
     const signal = ex.abort.signal;
     const t = this.now();
     const reply = (
-      await this.call(ex, 'llm_failed', () => providers.chat.reply(input, { signal }))
+      await this.call(ex, 'llm_failed', () => ex.pipeline.chat.reply(input, { signal }))
     ).trim();
     metrics.llmMs = this.now() - t;
     if (ex.ended) return undefined;
     this.remember(input.userText, reply);
     this.startResponse(ex, reply);
-    await this.speak(ex, this.synthesize(ex, reply), metrics, this.now());
+    await this.speak(ex, reply, this.synthesize(ex, reply), metrics, this.now());
     return undefined;
   }
 
@@ -641,7 +706,7 @@ export class Session {
         if (text === '') continue;
         metrics.llmMs = this.now() - t;
         this.startResponse(ex, text);
-        const speaking = this.speak(ex, this.synthesize(ex, text), metrics, this.now());
+        const speaking = this.speak(ex, text, this.synthesize(ex, text), metrics, this.now());
         // Chyba syntézy se zpracuje níže při `await`; tady jen nesmí zůstat neošetřená.
         speaking.catch(() => undefined);
         first = { text, rawEnd, speaking };
@@ -655,7 +720,7 @@ export class Session {
       metrics.llmMs = this.now() - t;
       this.remember(input.userText, reply);
       this.startResponse(ex, reply);
-      await this.speak(ex, this.synthesize(ex, reply), metrics, this.now());
+      await this.speak(ex, reply, this.synthesize(ex, reply), metrics, this.now());
       return undefined;
     }
 
@@ -672,7 +737,7 @@ export class Session {
     const restAudio = prefetch(this.synthesize(ex, rest));
     await first.speaking;
     if (ex.ended) return undefined;
-    await this.speak(ex, restAudio, metrics, this.now());
+    await this.speak(ex, rest, restAudio, metrics, this.now());
     return reply;
   }
 
@@ -696,39 +761,39 @@ export class Session {
     if (this.deps.logTranscripts) this.log('info', 'reply', { exchangeId: ex.id, reply: text });
   }
 
-  /** Pošle audio ze syntézy klientovi po rámcích; hlídá limit délky odpovědi. */
+  /** Pošle audio ze syntézy klientovi se zásobou napřed; hlídá limit délky odpovědi. */
   private async speak(
     ex: Exchange,
+    text: string,
     audio: AsyncIterable<Int16Array>,
     metrics: Metrics,
     startedAt: number,
   ): Promise<void> {
     const maxBytes = msToAudioBytes(this.deps.limits.maxResponseMs);
+    const sendAudio = (frames: Uint8Array[]) => {
+      if (frames.length > 0) metrics.firstAudioMs ??= this.now() - ex.audioEndAt;
+      for (const frame of frames) if (this.transport.isOpen) this.transport.send(frame);
+    };
+    ex.playout.expect(text);
     await this.call(ex, 'tts_failed', async () => {
       if (ex.sentBytes >= maxBytes) return;
       this.armTimer(ex, this.deps.limits.processingTimeoutMs, 'speech synthesis stalled');
       for await (const pcm of audio) {
         if (ex.ended) return;
         this.armTimer(ex, this.deps.limits.processingTimeoutMs, 'speech synthesis stalled');
+        metrics.ttsMs ??= this.now() - startedAt;
         let bytes: Uint8Array = pcm16ToBytes(pcm);
         if (ex.sentBytes + bytes.byteLength > maxBytes) {
           bytes = bytes.subarray(0, maxBytes - ex.sentBytes);
         }
-        for (let o = 0; o < bytes.byteLength; o += RESPONSE_FRAME_BYTES) {
-          if (metrics.ttsMs === undefined) {
-            metrics.ttsMs = this.now() - startedAt;
-            metrics.firstAudioMs = this.now() - ex.audioEndAt;
-          }
-          if (this.transport.isOpen) {
-            this.transport.send(bytes.subarray(o, o + RESPONSE_FRAME_BYTES));
-          }
-        }
+        sendAudio(ex.playout.push(bytes));
         ex.sentBytes += bytes.byteLength;
         if (ex.sentBytes >= maxBytes) {
           this.log('info', 'response_truncated', { exchangeId: ex.id });
-          return;
+          break;
         }
       }
+      if (!ex.ended) sendAudio(ex.playout.flush());
     });
   }
 
@@ -799,6 +864,34 @@ export class Session {
       ...(ex.command ? { command: true } : {}),
       ...(metrics ? { metrics } : {}),
       ...(errorCode ? { errorCode } : {}),
+    });
+    this.logExchange(ex, reason, errorCode);
+  }
+
+  /** Záznam rychlosti. Zapisuje se po odpovědi a nečeká se na něj. */
+  private logExchange(ex: Exchange, reason: ResponseEndReason, errorCode?: ErrorCode): void {
+    // Odmítnuté výměny nic nezměřily a mohlo by jich být neomezeně.
+    if (errorCode === 'rate_limited' || errorCode === 'daily_limit_reached') return;
+    const { pipeline, playout, settings } = ex;
+    const record: ExchangeRecord = {
+      at: new Date(this.now()).toISOString(),
+      clientId: this.clientId,
+      kind: this.clientKind,
+      reason,
+      ...(errorCode ? { errorCode } : {}),
+      ...(ex.command ? { command: true } : {}),
+      utteranceMs: audioBytesToMs(ex.bytes),
+      models: { stt: pipeline.stt.name, llm: pipeline.chat.name, tts: pipeline.tts.name },
+      ...(settings.voice !== undefined ? { voice: settings.voice } : {}),
+      ...(ex.voiceError !== undefined ? { voiceError: ex.voiceError } : {}),
+      settingsMs: ex.settingsMs,
+      ...ex.metrics,
+      ...(ex.metrics.firstAudioMs !== undefined
+        ? { bufferMs: playout.holdMs, stalls: playout.stalls, stallMs: playout.stallMs }
+        : {}),
+    };
+    this.deps.exchanges?.add(record).catch((error: unknown) => {
+      this.log('error', 'exchange_log_failed', { exchangeId: ex.id, error: String(error) });
     });
   }
 

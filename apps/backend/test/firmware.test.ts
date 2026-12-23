@@ -5,6 +5,7 @@ import {
   type HelloMessage,
   type ServerMessage,
 } from '@guineaipig/protocol';
+import { Database } from '../src/database.js';
 import { FirmwareService, UnknownFirmwareError, type FetchFn } from '../src/firmware.js';
 import type { RunningServer } from '../src/server.js';
 import { MemorySettings, PostgresSettings, type SettingsStore } from '../src/settings.js';
@@ -69,7 +70,7 @@ describe('settings store', () => {
   storeContract('memory', () => new MemorySettings());
   // Skutečný Postgres jen s adresou (v CI služba, lokálně volitelně).
   const url = process.env.TEST_DATABASE_URL;
-  if (url) storeContract('postgres', () => new PostgresSettings(url));
+  if (url) storeContract('postgres', () => new PostgresSettings(new Database(url)));
   else it.skip('postgres: TEST_DATABASE_URL is not set', () => undefined);
 });
 

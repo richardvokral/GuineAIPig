@@ -18,6 +18,9 @@ const FIELDS = [
   'voice',
   'speed',
   'station',
+  'sttModel',
+  'llmModel',
+  'ttsModel',
 ] as const satisfies ReadonlyArray<keyof DeviceSettings>;
 
 function toDraft(settings: DeviceSettings): Draft {
@@ -92,7 +95,7 @@ function DeviceForm({
   const [draft, setDraft] = useState(() => toDraft(device.settings));
   const [state, setState] = useState<'idle' | 'busy' | 'saved'>('idle');
   const [error, setError] = useState<string | undefined>();
-  const { personas, voices, stations } = status.options;
+  const { personas, voices, stations, models } = status.options;
   const set = (key: keyof DeviceSettings) => (value: string) => {
     setDraft((current) => ({ ...current, [key]: value }));
     setState('idle');
@@ -251,6 +254,19 @@ function DeviceForm({
             />
           )}
         </Field>
+        {MODEL_FIELDS.map(({ key, kind, label }) => (
+          <Field key={key} label={label}>
+            {(id) => (
+              <Choice
+                id={id}
+                value={draft[key]}
+                empty={`Výchozí (${models[kind].default})`}
+                options={models[kind].choices}
+                onChange={set(key)}
+              />
+            )}
+          </Field>
+        ))}
       </div>
       {error && <p className="error-text">Nepodařilo se uložit: {error}</p>}
       <div className="row">
@@ -262,6 +278,12 @@ function DeviceForm({
     </form>
   );
 }
+
+const MODEL_FIELDS = [
+  { key: 'sttModel', kind: 'stt', label: 'Model přepisu' },
+  { key: 'llmModel', kind: 'llm', label: 'Model odpovědí' },
+  { key: 'ttsModel', kind: 'tts', label: 'Model hlasu' },
+] as const;
 
 /** Nastavení jednotlivých hraček (PRD 3.4). */
 export function Devices({ initial }: { initial: DevicesStatus }) {

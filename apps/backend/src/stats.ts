@@ -1,5 +1,5 @@
 /**
- * Přehled spotřeby a latence pro administraci (`GET /status`, PROTOCOL.md oddíl 9).
+ * Přehled spotřeby pro administraci (`GET /status`, PROTOCOL.md oddíl 9).
  * Jen počty a časy, žádné přepisy ani audio. Jen v paměti procesu, den podle UTC.
  */
 import type {
@@ -7,21 +7,11 @@ import type {
   ClientKind,
   ClientSeen,
   ErrorCode,
-  LatencyMetric,
-  LatencySummary,
   Metrics,
   ResponseEndReason,
 } from '@guineaipig/protocol';
 
-export const LATENCY_SAMPLE = 50;
 const MAX_CLIENTS = 20;
-const LATENCY_METRICS: readonly LatencyMetric[] = [
-  'totalMs',
-  'firstAudioMs',
-  'sttMs',
-  'llmMs',
-  'ttsMs',
-];
 
 export interface ExchangeOutcome {
   reason: ResponseEndReason;
@@ -48,24 +38,6 @@ function emptyDay(date: string): Omit<Today, 'budgetUsed'> {
   };
 }
 
-/** Percentil z vzestupně seřazených hodnot (nejbližší pořadí). */
-export function percentile(sorted: readonly number[], p: number): number {
-  if (sorted.length === 0) return 0;
-  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
-  return sorted[index] ?? 0;
-}
-
-export function summarize(values: readonly number[]): LatencySummary | undefined {
-  if (values.length === 0) return undefined;
-  const sorted = [...values].sort((a, b) => a - b);
-  return {
-    count: sorted.length,
-    p50: percentile(sorted, 50),
-    p90: percentile(sorted, 90),
-    max: sorted[sorted.length - 1] ?? 0,
-  };
-}
-
 interface ClientEntry {
   kind: ClientKind;
   version: string;
@@ -75,7 +47,6 @@ interface ClientEntry {
 
 export class UsageStats {
   private day: Omit<Today, 'budgetUsed'>;
-  private readonly recent: Metrics[] = [];
   private readonly clients = new Map<string, ClientEntry>();
 
   constructor(private readonly now: () => number = Date.now) {
@@ -100,8 +71,6 @@ export class UsageStats {
       if (outcome.command) day.commands++;
       if (outcome.metrics) {
         day.audioOutS += (outcome.metrics.responseAudioMs ?? 0) / 1000;
-        this.recent.push(outcome.metrics);
-        if (this.recent.length > LATENCY_SAMPLE) this.recent.shift();
       }
     } else if (outcome.reason === 'cancelled') {
       day.cancelled++;
@@ -136,16 +105,8 @@ export class UsageStats {
     entry.lastSeenAt = this.now();
   }
 
-  snapshot(
-    budgetUsed: number,
-  ): Pick<BackendStatus, 'today' | 'latency' | 'latencySample' | 'clients'> {
+  snapshot(budgetUsed: number): Pick<BackendStatus, 'today' | 'clients'> {
     this.roll();
-    const latency: BackendStatus['latency'] = {};
-    for (const metric of LATENCY_METRICS) {
-      const values = this.recent.flatMap((m) => (m[metric] === undefined ? [] : [m[metric]]));
-      const summary = summarize(values);
-      if (summary) latency[metric] = summary;
-    }
     const clients: ClientSeen[] = [...this.clients]
       .map(([id, c]) => ({
         id,
@@ -163,8 +124,6 @@ export class UsageStats {
         audioOutS: Math.round(this.day.audioOutS * 10) / 10,
         budgetUsed,
       },
-      latency,
-      latencySample: this.recent.length,
       clients,
     };
   }

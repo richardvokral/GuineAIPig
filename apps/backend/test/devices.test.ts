@@ -6,9 +6,17 @@ import {
   type FirmwareDevice,
 } from '@guineaipig/protocol';
 import { DeviceService, DeviceUpdateSchema, UnknownDeviceError } from '../src/devices.js';
+import { MemoryExchangeLog } from '../src/exchanges.js';
 import { silentLogger } from '../src/logger.js';
 import { systemPrompt } from '../src/providers/persona.js';
-import type { ChatInput, Providers, SpeechOptions } from '../src/providers/types.js';
+import {
+  ProviderError,
+  type ChatInput,
+  type ModelChoice,
+  type Pipeline,
+  type Providers,
+  type SpeechOptions,
+} from '../src/providers/types.js';
 import type { RunningServer } from '../src/server.js';
 import { MemorySettings, type SettingsStore } from '../src/settings.js';
 import { TEST_SECRET, TestClient, delay, start } from './helpers.js';
@@ -109,6 +117,7 @@ describe('DeviceUpdateSchema', () => {
       { voice: '../v1/voices' },
       { speed: 3 },
       { station: 'Neznámá' },
+      { ttsModel: 'a b' },
       { volume: 5 },
     ]) {
       expect(accepts(bad), JSON.stringify(bad)).toBe(false);
@@ -193,12 +202,15 @@ describe('/devices and conversations', () => {
     expect((await request(port)).status).toBe(401);
     expect((await request(port, { id: 'atom-1', settings: {} }, device)).status).toBe(401);
     expect((await request(port, { id: 'atom-1', settings: {} }, admin)).status).toBe(404);
-    expect((await request(port, { id: 'atom-1', settings: { speed: 9 } }, admin)).status).toBe(400);
+    for (const settings of [{ speed: 9 }, { llmModel: 'openai:gpt-999' }]) {
+      expect((await request(port, { id: 'atom-1', settings }, admin)).status).toBe(400);
+    }
     const status = (await (await request(port, undefined, admin)).json()) as DevicesStatus;
     expect(status).toMatchObject({ storage: 'memory', devices: [] });
     expect(status.options.personas.map((p) => p.id)).toEqual(['default', 'babicka', 'custom']);
     expect(status.options.voices).toHaveLength(2);
     expect(status.options.stations).toContainEqual({ id: 'Beat', label: 'Beat' });
+    expect(status.options.models.llm.default).toBe('mock-llm');
   });
 
   it('applies to the next sentence of the right toy without reconnecting', async () => {
@@ -284,6 +296,97 @@ describe('/devices and conversations', () => {
     expect(await toy.next('response_start')).not.toHaveProperty('persona');
     await toy.next('response_end');
     expect(chats.at(-1)).toMatchObject({ custom: { personality: 'Jsi veverka.' } });
+  });
+
+  it('uses the models chosen for the toy', async () => {
+    const { chats, spoken, providers } = spies(() => 'Ahoj, jak se máš?');
+    const other = spies(() => 'Ahoj z jiného modelu.');
+    const choices = [{ id: 'other', label: 'Jiný' }];
+    const picks: ModelChoice[] = [];
+    server = await start(
+      {},
+      {},
+      {
+        ...providers,
+        models: {
+          options: {
+            stt: { default: 'stt', choices },
+            llm: { default: 'chat', choices },
+            tts: { default: 'tts', choices },
+          },
+          pick: (choice) => {
+            picks.push(choice);
+            return other.providers as Pipeline;
+          },
+        },
+      },
+    );
+    const toy = await TestClient.ready(server.port, { kind: 'device', id: 'atom-1' });
+    await delay(20);
+    await ask(toy, 'a1');
+    expect([chats.length, spoken.length, other.chats.length]).toEqual([1, 1, 0]);
+    await save(server.port, 'atom-1', { sttModel: 'other', llmModel: 'other' });
+    await ask(toy, 'a2');
+    expect(picks.at(-1)).toEqual({ stt: 'other', llm: 'other', tts: undefined });
+    expect(other.chats).toMatchObject([{ userText: 'Ahoj z jiného modelu.' }]);
+  });
+
+  it('speaks with the default voice when the chosen one fails', async () => {
+    const voices: Array<string | undefined> = [];
+    const exchanges = new MemoryExchangeLog();
+    server = await start(
+      {},
+      {},
+      {
+        ...spies(() => 'Ahoj, jak se máš?').providers,
+        tts: {
+          name: 'tts',
+          async *synthesize(_text, { voice }) {
+            await Promise.resolve();
+            voices.push(voice);
+            if (voice !== undefined) throw new ProviderError('tts_failed', 'tts: HTTP 404');
+            yield new Int16Array(1600);
+          },
+        },
+      },
+      { exchanges },
+    );
+    const toy = await TestClient.ready(server.port, { kind: 'device', id: 'atom-1' });
+    await delay(20);
+    await save(server.port, 'atom-1', { voice: 'zruseny' });
+    await ask(toy, 'a1');
+    expect(voices).toEqual(['zruseny', undefined]);
+    expect(toy.binaryBytes()).toBe(3200);
+    expect(await exchanges.list(1)).toMatchObject([
+      { voice: 'zruseny', voiceError: 'tts: HTTP 404', reason: 'completed' },
+    ]);
+  });
+
+  it('a slow database delays a known toy only slightly', async () => {
+    const memory = new MemorySettings();
+    let slow = false;
+    const settings: SettingsStore = {
+      storage: 'database',
+      get: async (key) => {
+        if (slow) await delay(1_500);
+        return memory.get(key);
+      },
+      set: (key, value) => memory.set(key, value),
+      delete: (key) => memory.delete(key),
+      list: (prefix) => memory.list(prefix),
+    };
+    const { chats, providers } = spies(() => 'Jak se jmenuješ?');
+    const exchanges = new MemoryExchangeLog();
+    server = await start({}, {}, providers, { settings, exchanges });
+    const toy = await TestClient.ready(server.port, { kind: 'device', id: 'atom-1' });
+    await delay(20);
+    await save(server.port, 'atom-1', { name: 'Rezka' });
+    slow = true;
+    await ask(toy, 'a1');
+    expect(chats).toMatchObject([{ name: 'Rezka' }]);
+    const [record] = await exchanges.list(1);
+    expect(record?.settingsMs).toBeGreaterThan(150);
+    expect(record?.settingsMs).toBeLessThan(300);
   });
 
   it('does not store or read anything for the simulator', async () => {

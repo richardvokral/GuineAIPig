@@ -581,6 +581,39 @@ describe('live configuration', () => {
       'openai:gpt-6.1-terra',
       'openai:gpt-4o-mini-tts',
     ]);
+    // Bez klíče ElevenLabs se jeho modely nenabízejí a hlas OpenAI jiný model nemá.
+    const { options } = providers.models;
+    expect(options.stt.choices.map((c) => c.id)).toEqual(['openai:gpt-transcribe']);
+    expect(options.llm.default).toBe('openai:gpt-6.1-terra');
+    expect(options.tts.choices).toEqual([]);
+    expect(providers.models.pick({ stt: 'elevenlabs:scribe_v3', llm: 'nope' })).toEqual({
+      stt: providers.stt,
+      chat: providers.chat,
+      tts: providers.tts,
+    });
+  });
+
+  it('a toy can use other models than the default ones', async () => {
+    const config = loadConfig({ ...live, OPENAI_API_KEY: 'o', ELEVENLABS_API_KEY: 'e' });
+    const { calls, fetchImpl } = fakeFetch(({ url }) =>
+      url.endsWith('/v1/responses') ? sse([delta('Ahoj.'), COMPLETED]) : streamed([pcmBytes(10)]),
+    );
+    const { models, tts, stt } = createProviders(config, fetchImpl);
+    const picked = models.pick({ llm: 'openai:gpt-6.2-sol', tts: 'elevenlabs:eleven_v4_turbo' });
+    expect(picked.stt).toBe(stt);
+    expect(models.pick({ tts: tts.name }).tts).toBe(tts);
+    for (const { choices } of Object.values(models.options)) {
+      expect(choices.length).toBeGreaterThan(1);
+    }
+
+    const input = { history: [], userText: 'Ahoj' };
+    for await (const text of picked.chat.replyStream!(input, { signal: signal() })) {
+      expect(text).toBe('Ahoj.');
+    }
+    // Tenhle model `none` odmítá.
+    expect(body(calls[0]!)).toMatchObject({ model: 'gpt-6.2-sol', reasoning: { effort: 'low' } });
+    await collect(picked.tts, 'Ahoj.');
+    expect(body(calls[1]!)).toMatchObject({ model_id: 'eleven_v4_turbo', language_code: 'cs' });
   });
 });
 

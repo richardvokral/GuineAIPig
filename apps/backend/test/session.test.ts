@@ -174,7 +174,7 @@ describe('/status', () => {
     });
   }
 
-  it('reports limits, usage, latency and clients without transcripts', async () => {
+  it('reports limits, usage and clients without transcripts', async () => {
     const s = await setup();
     const client = await ready({ id: 'status-client' });
     client.utterance('s1', 1000);
@@ -198,12 +198,10 @@ describe('/status', () => {
         cancelled: 0,
         errorsByCode: { no_speech: 1 },
       },
-      latencySample: 1,
     });
     expect(body.limits.maxUtteranceMs).toBe(15_000);
     expect(body.today.audioInS).toBeCloseTo(1.8, 1);
     expect(body.today.audioOutS).toBeGreaterThan(0);
-    expect(body.latency.totalMs?.count).toBe(1);
     expect(body.clients).toEqual([
       expect.objectContaining({ id: 'status-client', kind: 'simulator', connected: true }),
     ]);

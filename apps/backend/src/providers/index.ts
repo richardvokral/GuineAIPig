@@ -1,9 +1,34 @@
+import type { ModelOptions } from '@guineaipig/protocol';
 import type { Config } from '../config.js';
 import { ElevenLabsSpeechToText, ElevenLabsTextToSpeech } from './elevenlabs.js';
 import type { Fetch } from './http.js';
 import { createMockProviders } from './mock.js';
+import { LLM_MODELS, STT_MODELS, TTS_MODELS } from './models.js';
 import { OpenAiChatModel, OpenAiSpeechToText, OpenAiTextToSpeech } from './openai.js';
-import type { ChatModel, Providers, SpeechToText, TextToSpeech } from './types.js';
+import type { ChatModel, ModelCatalog, Providers, SpeechToText, TextToSpeech } from './types.js';
+
+/** Výchozí poskytovatel a k němu ostatní volby; stejné ID se nepřidává dvakrát. */
+class Choices<T extends { readonly name: string }> {
+  private readonly byId = new Map<string, { label: string; provider: T }>();
+
+  constructor(private readonly fallback: T) {}
+
+  add(label: string, provider: T): void {
+    const known = provider.name === this.fallback.name ? this.fallback : provider;
+    this.byId.set(provider.name, { label, provider: known });
+  }
+
+  pick(id: string | undefined): T {
+    return (id !== undefined ? this.byId.get(id)?.provider : undefined) ?? this.fallback;
+  }
+
+  get options(): ModelOptions {
+    return {
+      default: this.fallback.name,
+      choices: [...this.byId].map(([id, { label }]) => ({ id, label })),
+    };
+  }
+}
 
 /** Poskytovatelé podle konfigurace. `fetchImpl` jde podstrčit v testech. */
 export function createProviders(config: Config, fetchImpl: Fetch = fetch): Providers {
@@ -16,29 +41,42 @@ export function createProviders(config: Config, fetchImpl: Fetch = fetch): Provi
     return value;
   };
 
-  const stt: SpeechToText =
-    ai.stt.provider === 'elevenlabs'
-      ? new ElevenLabsSpeechToText(key('elevenlabs'), ai.stt.model, fetchImpl)
-      : new OpenAiSpeechToText(key('openai'), ai.stt.model, fetchImpl);
-
-  const chat: ChatModel = new OpenAiChatModel(
-    key('openai'),
-    ai.llm,
-    ai.persona,
-    ai.replyMaxChars,
-    fetchImpl,
-  );
-
-  const ttsOptions = {
-    model: ai.tts.model,
-    voice: ai.tts.voice,
-    maxChars: ai.replyMaxChars,
-    speed: ai.tts.speed,
+  const makeStt = ({ provider, model }: Config['ai']['stt']): SpeechToText =>
+    provider === 'elevenlabs'
+      ? new ElevenLabsSpeechToText(key(provider), model, fetchImpl)
+      : new OpenAiSpeechToText(key(provider), model, fetchImpl);
+  const makeChat = (llm: Config['ai']['llm']): ChatModel =>
+    new OpenAiChatModel(key('openai'), llm, ai.persona, ai.replyMaxChars, fetchImpl);
+  const makeTts = (model: string): TextToSpeech => {
+    const options = { model, voice: ai.tts.voice, maxChars: ai.replyMaxChars, speed: ai.tts.speed };
+    return ai.tts.provider === 'elevenlabs'
+      ? new ElevenLabsTextToSpeech(key('elevenlabs'), options, fetchImpl)
+      : new OpenAiTextToSpeech(key('openai'), options, fetchImpl);
   };
-  const tts: TextToSpeech =
-    ai.tts.provider === 'elevenlabs'
-      ? new ElevenLabsTextToSpeech(key('elevenlabs'), ttsOptions, fetchImpl)
-      : new OpenAiTextToSpeech(key('openai'), ttsOptions, fetchImpl);
 
-  return { mode: 'live', stt, chat, tts };
+  const stt = makeStt(ai.stt);
+  const chat = makeChat(ai.llm);
+  const tts = makeTts(ai.tts.model);
+
+  const sttChoices = new Choices(stt);
+  for (const { provider, model, label } of STT_MODELS) {
+    if (ai.keys[provider]) sttChoices.add(label, makeStt({ provider, model }));
+  }
+  const llmChoices = new Choices(chat);
+  for (const { model, label, reasoning } of LLM_MODELS) {
+    llmChoices.add(label, makeChat({ ...ai.llm, model, ...reasoning }));
+  }
+  const ttsChoices = new Choices(tts);
+  if (ai.tts.provider === 'elevenlabs') {
+    for (const { model, label } of TTS_MODELS) ttsChoices.add(label, makeTts(model));
+  }
+  const models: ModelCatalog = {
+    options: { stt: sttChoices.options, llm: llmChoices.options, tts: ttsChoices.options },
+    pick: (choice) => ({
+      stt: sttChoices.pick(choice.stt),
+      chat: llmChoices.pick(choice.llm),
+      tts: ttsChoices.pick(choice.tts),
+    }),
+  };
+  return { mode: 'live', stt, chat, tts, models };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig, VERCEL_CONNECTION_POLICY } from '../src/config.js';
-import { LATENCY_SAMPLE, percentile, UsageStats } from '../src/stats.js';
+import { UsageStats } from '../src/stats.js';
 import { ConversationStore } from '../src/history.js';
 import { DailyBudget, RateLimiter } from '../src/limits.js';
 import { MockSpeechToText, MockTextToSpeech, synthesizeSqueaks } from '../src/providers/mock.js';
@@ -239,21 +239,7 @@ describe('UsageStats', () => {
       audioOutS: 2,
     });
     now += 120_000;
-    const next = stats.snapshot(0);
-    expect(next.today).toMatchObject({ date: '2026-12-07', completed: 0, errors: 0 });
-    // Latence je klouzavé okno, ne denní.
-    expect(next.latency.totalMs).toEqual({ count: 2, p50: 300, p90: 900, max: 900 });
-  });
-
-  it('keeps only the last LATENCY_SAMPLE latencies', () => {
-    const stats = new UsageStats();
-    for (let i = 1; i <= LATENCY_SAMPLE + 10; i++) {
-      stats.recordExchange({ reason: 'completed', utteranceMs: 0, metrics: { totalMs: i } });
-    }
-    const { latency, latencySample } = stats.snapshot(0);
-    expect(latencySample).toBe(LATENCY_SAMPLE);
-    expect(latency.totalMs).toMatchObject({ count: LATENCY_SAMPLE, max: LATENCY_SAMPLE + 10 });
-    expect(latency.sttMs).toBeUndefined();
+    expect(stats.snapshot(0).today).toMatchObject({ date: '2026-12-07', completed: 0, errors: 0 });
   });
 
   it('tracks clients, newest first, and evicts disconnected ones', () => {
@@ -269,13 +255,6 @@ describe('UsageStats', () => {
     expect(clients[0]).toMatchObject({ id: 'c24', connected: false });
     // c0 je pořád připojený, proto nevypadl.
     expect(clients.find((c) => c.id === 'c0')).toMatchObject({ connected: true });
-  });
-
-  it('computes nearest-rank percentiles', () => {
-    expect(percentile([], 50)).toBe(0);
-    expect(percentile([1, 2, 3, 4], 50)).toBe(2);
-    expect(percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 90)).toBe(9);
-    expect(percentile([7], 90)).toBe(7);
   });
 });
 

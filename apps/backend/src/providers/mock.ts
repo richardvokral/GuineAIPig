@@ -2,7 +2,7 @@
  * MOCK poskytovatelé: žádné AI, žádné náklady. Slouží pro vývoj, testy a CI.
  * Přepisy i odpovědi jsou předem dané a zvuk je syntetické pískání, ne řeč.
  */
-import { AUDIO_FORMAT, rms } from '@guineaipig/protocol';
+import { AUDIO_FORMAT, rms, type ModelOptions } from '@guineaipig/protocol';
 import { DEFAULT_PERSONA_ID } from './persona.js';
 import {
   sleep,
@@ -140,10 +140,25 @@ export class MockTextToSpeech implements TextToSpeech {
 }
 
 export function createMockProviders(latencyMs: number): Providers {
-  return {
-    mode: 'mock',
+  const pipeline = {
     stt: new MockSpeechToText(latencyMs),
     chat: new MockChatModel(latencyMs),
     tts: new MockTextToSpeech(latencyMs),
+  };
+  const only = (id: string): ModelOptions => ({
+    default: id,
+    choices: [{ id, label: `MOCK model (${id})` }],
+  });
+  return {
+    mode: 'mock',
+    ...pipeline,
+    models: {
+      options: {
+        stt: only(pipeline.stt.name),
+        llm: only(pipeline.chat.name),
+        tts: only(pipeline.tts.name),
+      },
+      pick: () => pipeline,
+    },
   };
 }
