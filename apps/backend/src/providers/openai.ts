@@ -19,6 +19,7 @@ import {
   type CallOptions,
   type ChatInput,
   type ChatModel,
+  type SpeechOptions,
   type SpeechToText,
   type TextToSpeech,
 } from './types.js';
@@ -96,8 +97,10 @@ export class OpenAiChatModel implements ChatModel {
     const body: Record<string, unknown> = {
       model: this.llm.model,
       instructions: systemPrompt({
-        ...this.persona,
+        name: input.name ?? this.persona.name,
+        personality: this.persona.personality,
         persona: input.persona,
+        custom: input.custom,
         maxChars: this.maxChars,
       }),
       input: [
@@ -207,8 +210,10 @@ export class OpenAiTextToSpeech implements TextToSpeech {
     this.name = `openai:${options.model}`;
   }
 
-  async *synthesize(text: string, options: CallOptions): AsyncIterable<Int16Array> {
-    const { model, voice, maxChars, speed } = this.options;
+  async *synthesize(text: string, options: SpeechOptions): AsyncIterable<Int16Array> {
+    const { model, maxChars } = this.options;
+    const voice = options.voice ?? this.options.voice;
+    const speed = options.speed ?? this.options.speed;
     const body: Record<string, unknown> = {
       model,
       input: truncateAtSentence(text, maxChars),

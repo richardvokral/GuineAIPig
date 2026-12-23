@@ -13,16 +13,20 @@ import {
   MAX_FRAME_BYTES,
   verifyToken,
   type BackendStatus,
+  type DevicesStatus,
   type HealthResponse,
 } from '@guineaipig/protocol';
 import type { Config } from './config.js';
+import { DeviceService, DeviceUpdateSchema, UnknownDeviceError } from './devices.js';
 import { FirmwareService, UnknownFirmwareError } from './firmware.js';
 import { ConversationStore } from './history.js';
 import { DailyBudget, RateLimiter } from './limits.js';
 import type { Logger } from './logger.js';
+import { CUSTOM_PERSONA_ID, PERSONAS } from './providers/persona.js';
 import type { Providers } from './providers/types.js';
+import { STATIONS } from './radio.js';
 import { Session, type Transport } from './session.js';
-import { MemorySettings, PostgresSettings } from './settings.js';
+import { MemorySettings, PostgresSettings, type SettingsStore } from './settings.js';
 import { UsageStats } from './stats.js';
 import { SERVER_VERSION } from './version.js';
 
@@ -38,7 +42,7 @@ export interface RunningServer extends Backend {
   readonly port: number;
 }
 
-const ROUTES = ['ws', 'healthz', 'status', 'firmware', 'root'] as const;
+const ROUTES = ['ws', 'healthz', 'status', 'firmware', 'devices', 'root'] as const;
 
 export type Route = (typeof ROUTES)[number] | undefined;
 
@@ -59,10 +63,13 @@ export interface ServerDeps {
   providers: Providers;
   logger: Logger;
   /** Jen pro testy; jinak podle `config.databaseUrl`. */
+  settings?: SettingsStore;
+  /** Jen pro testy; jinak nad `settings`. */
   firmware?: FirmwareService;
 }
 
-const MAX_BODY_BYTES = 1_000;
+const MAX_BODY_BYTES = 10_000;
+const VOICES_TIMEOUT_MS = 5_000;
 const FirmwareApprovalSchema = z.object({ version: FirmwareVersionSchema.nullable() });
 
 /** Tělo požadavku jako JSON; `undefined` = moc dlouhé nebo neplatné. */
@@ -107,8 +114,8 @@ function sendJson(res: ServerResponse, status: number, body: unknown, headers = 
 }
 
 /**
- * `/status` a `/firmware` jen s tokenem `admin` (PROTOCOL.md 7 a 9). Bez tajemství je autentizace vypnutá
- * jako u WebSocketu (jen lokální mock; nasazený backend tajemství mít musí).
+ * `/status`, `/firmware` a `/devices` jen s tokenem `admin` (PROTOCOL.md 7 a 9). Bez tajemství
+ * je autentizace vypnutá jako u WebSocketu (jen lokální mock; nasazený backend tajemství mít musí).
  */
 export async function authorizeAdmin(
   authorization: string | undefined,
@@ -133,13 +140,11 @@ export function createBackend({ config, providers, logger, ...deps }: ServerDeps
   const rateLimiter = new RateLimiter(config.limits.maxExchangesPerMinute, 60_000);
   const dailyBudget = new DailyBudget(config.dailyExchangeLimit);
   const stats = new UsageStats();
-  const firmware =
-    deps.firmware ??
-    new FirmwareService({
-      settings: config.databaseUrl
-        ? new PostgresSettings(config.databaseUrl)
-        : new MemorySettings(),
-    });
+  const settings =
+    deps.settings ??
+    (config.databaseUrl ? new PostgresSettings(config.databaseUrl) : new MemorySettings());
+  const firmware = deps.firmware ?? new FirmwareService({ settings });
+  const devices = new DeviceService({ settings, seen: () => firmware.devices(), logger });
   const startedAt = Date.now();
   const uptimeS = () => Math.round((Date.now() - startedAt) / 1000);
 
@@ -177,6 +182,64 @@ export function createBackend({ config, providers, logger, ...deps }: ServerDeps
     }
     logger.info('firmware_approved', { version: body.data.version });
     sendJson(res, 200, await firmware.status());
+  }
+
+  async function devicesStatus(): Promise<DevicesStatus> {
+    const [list, voices] = await Promise.all([
+      devices.list(),
+      Promise.resolve(
+        providers.tts.voices?.({ signal: AbortSignal.timeout(VOICES_TIMEOUT_MS) }) ?? [],
+      ).then(
+        (found) => ({ found, error: undefined }),
+        (error: unknown) => ({
+          found: [],
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      ),
+    ]);
+    return {
+      storage: settings.storage,
+      devices: list.map(({ device, settings: values }) => ({
+        id: device.id,
+        version: device.version,
+        lastSeenAt: device.lastSeenAt,
+        settings: values,
+      })),
+      options: {
+        personas: [
+          ...Object.entries(PERSONAS).map(([id, { label }]) => ({ id, label })),
+          { id: CUSTOM_PERSONA_ID, label: 'Vlastní popis' },
+        ],
+        voices: voices.found.map(({ id, name, temporary }) => ({
+          id,
+          label: temporary ? `${name} (dočasný)` : name,
+        })),
+        stations: STATIONS.map(({ name }) => ({ id: name, label: name })),
+      },
+      ...(voices.error !== undefined ? { voicesError: voices.error } : {}),
+    };
+  }
+
+  async function handleDeviceUpdate(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = DeviceUpdateSchema.safeParse(await readJson(req));
+    if (!body.success) {
+      const issue = body.error.issues[0];
+      sendJson(res, 400, { error: `${issue?.path.join('.') || 'body'}: ${issue?.message}` });
+      return;
+    }
+    try {
+      await devices.save(body.data.id, body.data.settings);
+    } catch (error) {
+      if (!(error instanceof UnknownDeviceError)) throw error;
+      sendJson(res, 404, { error: error.message });
+      return;
+    }
+    // Jen názvy polí: vlastní popis může být osobní.
+    logger.info('device_settings_saved', {
+      clientId: body.data.id,
+      fields: Object.keys(body.data.settings),
+    });
+    sendJson(res, 200, await devicesStatus());
   }
 
   function handleStatus(res: ServerResponse): void {
@@ -220,6 +283,14 @@ export function createBackend({ config, providers, logger, ...deps }: ServerDeps
       admin(req, res, () => handleApproval(req, res));
       return;
     }
+    if (req.method === 'GET' && route === 'devices') {
+      admin(req, res, async () => sendJson(res, 200, await devicesStatus()));
+      return;
+    }
+    if (req.method === 'POST' && route === 'devices') {
+      admin(req, res, () => handleDeviceUpdate(req, res));
+      return;
+    }
     if (req.method === 'GET' && route === 'root') {
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
       res.end(`GuineAIPig backend ${SERVER_VERSION} (${providers.mode}). WebSocket: ${WS_PATH}\n`);
@@ -261,6 +332,7 @@ export function createBackend({ config, providers, logger, ...deps }: ServerDeps
       stats,
       connection: config.connection,
       firmware,
+      devices,
     });
     sessions.add(session);
     ws.on('message', (data, isBinary) => session.handleMessage(toBytes(data), isBinary));

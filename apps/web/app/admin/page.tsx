@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import type {
   BackendStatus,
+  DevicesStatus,
   FirmwareStatus,
   HealthResponse,
   LatencyMetric,
   LatencySummary,
 } from '@guineaipig/protocol';
+import { Devices } from '@/components/Devices';
 import { DeviceSetup } from '@/components/DeviceSetup';
 import { FirmwareUpdates } from '@/components/FirmwareUpdates';
 import { adminStatusHeaders, backendHttpBase, DEFAULT_BACKEND_WS_URL } from '@/lib/web-config';
@@ -59,7 +61,7 @@ function LatencyRow({ label, value }: { label: string; value: LatencySummary | u
   );
 }
 
-function Usage({ status }: { status: BackendStatus }) {
+function Usage({ status, names }: { status: BackendStatus; names: Record<string, string> }) {
   const { today, limits } = status;
   const percent = Math.round((today.budgetUsed / status.dailyExchangeLimit) * 100);
   const errors = Object.entries(today.errorsByCode);
@@ -112,7 +114,8 @@ function Usage({ status }: { status: BackendStatus }) {
           </dd>
         </dl>
         <p className="muted">
-          Mění se proměnnými backendu <code>AI_MODE</code>, <code>STT_PROVIDER</code>,{' '}
+          Hlas a tempo jdou změnit pro každou hračku zvlášť v části Hračky. Výchozí hodnoty se mění
+          proměnnými backendu <code>AI_MODE</code>, <code>STT_PROVIDER</code>,{' '}
           <code>TTS_PROVIDER</code>, <code>*_MODEL</code> a <code>TTS_VOICE</code>
           (docs/DEPLOYMENT.md). Bez <code>TTS_VOICE</code> mluví ElevenLabs dočasným hlasem Jessica,
           který končí 31. 12. 2026.
@@ -187,7 +190,7 @@ function Usage({ status }: { status: BackendStatus }) {
           <table className="table" data-testid="clients">
             <thead>
               <tr>
-                <th>ID</th>
+                <th>Klient</th>
                 <th>Druh</th>
                 <th>Verze</th>
                 <th>Naposledy</th>
@@ -196,9 +199,7 @@ function Usage({ status }: { status: BackendStatus }) {
             <tbody>
               {status.clients.map((c) => (
                 <tr key={c.id}>
-                  <td>
-                    <code>{c.id}</code>
-                  </td>
+                  <td>{names[c.id] ?? <code>{c.id}</code>}</td>
                   <td>{c.kind === 'device' ? 'zařízení' : 'simulátor'}</td>
                   <td>{c.version}</td>
                   <td>
@@ -222,22 +223,25 @@ export default async function AdminPage() {
   const wsUrl = process.env.BACKEND_WS_URL || DEFAULT_BACKEND_WS_URL;
   const base = backendHttpBase(wsUrl);
   const adminHeaders = await adminStatusHeaders(process.env);
-  const [health, status, firmware] = await Promise.all([
+  const [health, status, firmware, devices] = await Promise.all([
     fetchJson<HealthResponse>(`${base}/healthz`),
     fetchJson<BackendStatus>(`${base}/status`, adminHeaders),
     // Delší čas: databáze se po nečinnosti probouzí a seznam verzí je na GitHubu.
     fetchJson<FirmwareStatus>(`${base}/firmware`, adminHeaders, 15_000),
+    fetchJson<DevicesStatus>(`${base}/devices`, adminHeaders, 15_000),
   ]);
   const h = health.data;
+  const names = Object.fromEntries(
+    (devices.data?.devices ?? []).flatMap(({ id, settings }) =>
+      settings.label ? [[id, settings.label]] : [],
+    ),
+  );
 
   return (
     <div className="admin">
       <section className="card">
         <h1>Administrace</h1>
-        <p className="muted">
-          Stav backendu, spotřeba a limity. Nastavení osobnosti, hlasu a hlasitosti zařízení přijde
-          později (PRD 3.4).
-        </p>
+        <p className="muted">Nastavení hraček, verze firmwaru, stav backendu, spotřeba a limity.</p>
       </section>
       <section className="card">
         <h2>Backend</h2>
@@ -283,8 +287,18 @@ export default async function AdminPage() {
           )}
         </dl>
       </section>
+      {devices.data ? (
+        <Devices initial={devices.data} />
+      ) : (
+        h && (
+          <section className="card">
+            <h2>Hračky</h2>
+            <p className="error-text">Přehled /devices: {devices.error}</p>
+          </section>
+        )
+      )}
       {firmware.data ? (
-        <FirmwareUpdates initial={firmware.data} />
+        <FirmwareUpdates initial={firmware.data} names={names} />
       ) : (
         h && (
           <section className="card">
@@ -293,7 +307,7 @@ export default async function AdminPage() {
           </section>
         )
       )}
-      {status.data && <Usage status={status.data} />}
+      {status.data && <Usage status={status.data} names={names} />}
       <section className="card">
         <h2>Web</h2>
         <dl className="facts">

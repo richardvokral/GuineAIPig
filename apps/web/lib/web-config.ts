@@ -92,7 +92,7 @@ export function backendHttpBase(wsUrl: string): string {
 }
 
 /**
- * Hlavičky pro `GET /status` backendu (PROTOCOL.md 9): token `admin` s platností 60 s, podepsaný
+ * Hlavičky pro administrační rozhraní backendu (PROTOCOL.md 9): token `admin` s platností 60 s, podepsaný
  * stejným SESSION_TOKEN_SECRET. Jen na serveru webu, do prohlížeče se token nedostane.
  */
 export async function adminStatusHeaders(

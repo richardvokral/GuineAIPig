@@ -129,6 +129,50 @@ describe('ElevenLabs', () => {
     expect(Math.abs(size - 32_000)).toBeLessThanOrEqual(4);
   });
 
+  it('speaks with the voice of a particular toy', async () => {
+    const { calls, fetchImpl } = fakeFetch(() => streamed([pcmBytes(10)]));
+    const options = { model: 'eleven_flash_v2_5', voice: 'default', maxChars: 400, speed: 1.1 };
+    const tts = new ElevenLabsTextToSpeech(KEY, options, fetchImpl);
+    for await (const chunk of tts.synthesize('Ahoj.', {
+      signal: signal(),
+      voice: 'toy1',
+      speed: 0.9,
+    })) {
+      expect(chunk.length).toBeGreaterThan(0);
+    }
+    expect(calls[0]!.url).toContain('/v1/text-to-speech/toy1/stream');
+    expect(body(calls[0]!).voice_settings).toEqual({ speed: 0.9 });
+  });
+
+  it('lists voices of the account, own voices first', async () => {
+    const { calls, fetchImpl } = fakeFetch(() =>
+      json({
+        voices: [
+          { voice_id: 'v1', name: 'Jessica', category: 'premade' },
+          { voice_id: 'v2', name: 'Veverka', category: 'generated' },
+          { voice_id: 'v3', name: 'Anna', category: 'cloned' },
+          { name: 'bez ID' },
+        ],
+        has_more: false,
+      }),
+    );
+    const options = { model: 'eleven_flash_v2_5', voice: 'v1', maxChars: 400 };
+    const tts = new ElevenLabsTextToSpeech(KEY, options, fetchImpl);
+    expect(await tts.voices({ signal: signal() })).toEqual([
+      { id: 'v3', name: 'Anna', temporary: false },
+      { id: 'v2', name: 'Veverka', temporary: false },
+      { id: 'v1', name: 'Jessica', temporary: true },
+    ]);
+    expect(calls[0]!.url).toBe(
+      'https://api.elevenlabs.io/v2/voices?page_size=100&include_total_count=false',
+    );
+    expect(headers(calls[0]!).get('xi-api-key')).toBe(KEY);
+    const denied = fakeFetch(() => json({ detail: 'missing_permissions' }, 401));
+    await expect(
+      new ElevenLabsTextToSpeech(KEY, options, denied.fetchImpl).voices({ signal: signal() }),
+    ).rejects.toThrow(/401/);
+  });
+
   it('streams PCM from TTS across odd chunk boundaries', async () => {
     const bytes = pcmBytes(300);
     const { calls, fetchImpl } = fakeFetch(() =>

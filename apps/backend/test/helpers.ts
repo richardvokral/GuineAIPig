@@ -7,11 +7,10 @@ import {
   type ServerMessage,
 } from '@guineaipig/protocol';
 import { loadConfig, type Config } from '../src/config.js';
-import type { FirmwareService } from '../src/firmware.js';
 import { silentLogger } from '../src/logger.js';
 import { createMockProviders } from '../src/providers/mock.js';
 import type { Providers } from '../src/providers/types.js';
-import { startServer, type RunningServer } from '../src/server.js';
+import { startServer, type RunningServer, type ServerDeps } from '../src/server.js';
 
 export const TEST_SECRET = 'test-secret-that-is-at-least-32-chars-long';
 
@@ -40,14 +39,14 @@ export async function start(
   overrides: Partial<Config> = {},
   limits: Partial<Limits> = {},
   providers?: Partial<Providers>,
-  firmware?: FirmwareService,
+  deps: Pick<ServerDeps, 'firmware' | 'settings'> = {},
 ): Promise<RunningServer> {
   const config = testConfig(overrides, limits);
   return startServer({
     config,
     providers: { ...createMockProviders(config.mockLatencyMs), ...providers },
     logger: silentLogger,
-    ...(firmware ? { firmware } : {}),
+    ...deps,
   });
 }
 

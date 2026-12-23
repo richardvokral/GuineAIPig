@@ -662,3 +662,54 @@ main {
   align-items: center;
   gap: 8px;
 }
+
+/* ---------- administrace ---------- */
+
+/* Široké tabulky se na mobilu posouvají uvnitř karty. */
+.admin .card {
+  overflow-x: auto;
+}
+
+.device {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-top: 10px;
+}
+
+.device summary {
+  cursor: pointer;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px 20px;
+  margin: 16px 0;
+}
+
+.field-wide {
+  grid-column: 1 / -1;
+}
+
+.field label {
+  display: block;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.field input,
+.field select,
+.field textarea {
+  font: inherit;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+}
+
+.field .hint {
+  margin: 4px 0 0;
+}

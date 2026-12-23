@@ -209,6 +209,54 @@ test('admin page shows the firmware section without a database', async ({ page }
   await expect(page.getByTestId('firmware-approved')).toHaveText('Žádná verze není potvrzená.');
 });
 
+/** Krátce připojí hračku, aby ji administrace znala. */
+async function connectToy(id: string): Promise<void> {
+  const socket = new WebSocket('ws://127.0.0.1:8790/ws');
+  await new Promise<void>((resolve, reject) => {
+    socket.onerror = () => reject(new Error('backend is not reachable'));
+    socket.onmessage = () => resolve(); // welcome
+    socket.onopen = () =>
+      socket.send(
+        JSON.stringify({
+          type: 'hello',
+          protocol: 1,
+          client: { kind: 'device', id, version: '0.3.0' },
+          capabilities: ['firmware_update', 'radio'],
+        }),
+      );
+  });
+  socket.close();
+}
+
+test('admin edits each toy separately and the settings survive a reload', async ({ page }) => {
+  await connectToy('atom-0000000000a1');
+  await connectToy('atom-0000000000b2');
+  await page.goto('/admin');
+  const devices = page.getByTestId('devices');
+  const toy = (id: string) => devices.locator('details').filter({ hasText: id });
+  const first = toy('atom-0000000000a1');
+  await first.locator('summary').click();
+  await first.getByLabel('Název v administraci').fill('Obývák');
+  await first.getByLabel('Osobnost', { exact: true }).selectOption({ label: 'Vlastní popis' });
+  await first.getByLabel('Popis osobnosti').fill('Jsi zvědavá veverka.');
+  await first.getByLabel('Hlas').selectOption({ label: 'MOCK hlas A' });
+  await first.getByLabel('Tempo řeči').fill('1.1');
+  await first.getByLabel('Výchozí rádio').selectOption('Beat');
+  await first.getByRole('button', { name: 'Uložit' }).click();
+  await expect(first.getByRole('status')).toHaveText('Uloženo, platí od další věty.');
+  // Název se objeví i u verzí firmwaru.
+  await expect(page.getByTestId('firmware')).toContainText('Obývák');
+
+  await page.reload();
+  await expect(first.locator('summary')).toContainText('Obývák');
+  await first.locator('summary').click();
+  await expect(first.getByLabel('Popis osobnosti')).toHaveValue('Jsi zvědavá veverka.');
+  await expect(first.getByLabel('Hlas')).toHaveValue('mock-a');
+  await expect(first.getByLabel('Tempo řeči')).toHaveValue('1.1');
+  await expect(first.getByLabel('Výchozí rádio')).toHaveValue('Beat');
+  await expect(toy('atom-0000000000b2').locator('summary')).toContainText('Hračka bez názvu');
+});
+
 test('admin page shows daily usage and the simulator that connected', async ({ page }) => {
   await connect(page);
   await page.getByTestId('test-tone').click();

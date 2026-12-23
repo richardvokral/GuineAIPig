@@ -160,7 +160,7 @@ describe('/firmware and firmware_update', () => {
       settings: new MemorySettings(),
       fetch: fakeGithub().fetch,
     });
-    server = await start({ tokenSecret: TEST_SECRET }, {}, undefined, firmware);
+    server = await start({ tokenSecret: TEST_SECRET }, {}, undefined, { firmware });
     const { port } = server;
     const admin = (await createToken('admin', 'web-admin', TEST_SECRET, 60)).token;
     const deviceToken = (await createToken('device', 'device', TEST_SECRET, 3600)).token;
@@ -169,7 +169,7 @@ describe('/firmware and firmware_update', () => {
     expect((await request(port, deviceToken, '{"version":"0.3.0"}')).status).toBe(401);
     expect((await request(port, admin, 'nonsense')).status).toBe(400);
     expect((await request(port, admin, '{"version":"../0.3.0"}')).status).toBe(400);
-    expect((await request(port, admin, `{"version":"${'1'.repeat(2000)}"}`)).status).toBe(400);
+    expect((await request(port, admin, `{"version":"${'1'.repeat(20_000)}"}`)).status).toBe(400);
     expect((await request(port, admin, '{"version":"7.0.0"}')).status).toBe(404);
     const approved = await request(port, admin, '{"version":"0.3.0"}');
     expect(approved.status).toBe(200);
@@ -211,12 +211,13 @@ describe('/firmware and firmware_update', () => {
       delete: () => Promise.reject(new Error('database is down')),
       list: () => Promise.reject(new Error('database is down')),
     };
-    server = await start({}, {}, undefined, new FirmwareService({ settings }));
+    server = await start({}, {}, undefined, { settings });
     const device = await TestClient.connect(server.port);
     device.send(hello('0.2.0'));
     await device.next('welcome');
     device.utterance('a1');
     expect(await device.next('response_end')).toMatchObject({ reason: 'completed' });
     expect((await request(server.port)).status).toBe(500);
+    expect((await fetch(`http://127.0.0.1:${server.port}/devices`)).status).toBe(500);
   });
 });

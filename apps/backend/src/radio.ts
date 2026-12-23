@@ -81,6 +81,10 @@ export const STATIONS: readonly Station[] = [
 /** „Pusť rádio“ bez názvu stanice. */
 export const DEFAULT_STATION = STATIONS[0]!;
 
+export function stationByName(name: string | undefined): Station | undefined {
+  return STATIONS.find((station) => station.name === name);
+}
+
 /** `unknown` = chtěl stanici, kterou neznáme; `list` = ptá se, co umíme. */
 export type RadioRequest =
   { type: 'play'; station: Station } | { type: 'unknown' } | { type: 'list' };
@@ -128,9 +132,12 @@ const ALIAS_TO_STATION = new Map(
 
 /**
  * Věta o rádiu, nebo undefined (jde do LLM). Bez názvu stanice musí zaznít slovo „rádio“;
- * samotné „Rádio Beat“ stačí i bez slovesa.
+ * samotné „Rádio Beat“ stačí i bez slovesa. `defaultStation` hraje, když název nezazní.
  */
-export function detectRadio(transcript: string): RadioRequest | undefined {
+export function detectRadio(
+  transcript: string,
+  defaultStation: Station = DEFAULT_STATION,
+): RadioRequest | undefined {
   const words = normalizeWords(transcript);
   if (words.length === 0 || words.length > MAX_WORDS) return undefined;
   const mentionsRadio = words.some((word) => RADIO_WORDS.has(word));
@@ -150,7 +157,7 @@ export function detectRadio(transcript: string): RadioRequest | undefined {
   if (!mentionsRadio) return undefined;
   if (rest.length > 0 && rest.every((word) => LIST_WORDS.has(word))) return { type: 'list' };
   if (!wantsPlay) return undefined;
-  return rest.length === 0 ? { type: 'play', station: DEFAULT_STATION } : { type: 'unknown' };
+  return rest.length === 0 ? { type: 'play', station: defaultStation } : { type: 'unknown' };
 }
 
 const names = STATIONS.map((station) => station.name);

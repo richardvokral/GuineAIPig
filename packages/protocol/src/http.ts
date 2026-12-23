@@ -1,6 +1,6 @@
 /**
  * HTTP rozhraní backendu vedle WebSocketu (PROTOCOL.md oddíl 9): `/healthz` pro kontrolu
- * dostupnosti, `/status` a `/firmware` pro administraci webu. Typy sdílí backend i web.
+ * dostupnosti, `/status`, `/firmware` a `/devices` pro administraci webu. Typy sdílí backend i web.
  */
 import type { Limits } from './constants.js';
 import type { ClientKind, ErrorCode, FailedUpdate, Metrics, ServerMode } from './messages.js';
@@ -111,4 +111,59 @@ export interface FirmwareStatus {
 /** Tělo `POST /firmware`: potvrdit vydanou verzi, nebo potvrzení zrušit (`null`). */
 export interface FirmwareApproval {
   version: string | null;
+}
+
+/** Nastavení jedné hračky. Chybějící pole = výchozí hodnota backendu. */
+export interface DeviceSettings {
+  /** Název v administraci; hračka ho neříká. */
+  label?: string;
+  /** Jak se hračka jmenuje, když mluví. */
+  name?: string;
+  /** Osobnost z `options.personas`. Bez ní platí ta z `hello.persona`. */
+  persona?: string;
+  /** Vlastní popis osobnosti; platí jen s osobností `custom`. */
+  personality?: string;
+  /** S kým hračka mluví; platí jen s osobností `custom`. */
+  audience?: 'child' | 'adult';
+  /** ID hlasu u poskytovatele TTS. */
+  voice?: string;
+  /** Tempo řeči 0,7 až 1,2. */
+  speed?: number;
+  /** Stanice pro „pusť rádio“ bez názvu, z `options.stations`. */
+  station?: string;
+}
+
+export interface DeviceOption {
+  id: string;
+  label: string;
+}
+
+export interface DeviceInfo {
+  id: string;
+  version: string;
+  /** ISO 8601. */
+  lastSeenAt: string;
+  settings: DeviceSettings;
+}
+
+/** `GET /devices` a odpověď na `POST /devices`: jen s tokenem `admin`. */
+export interface DevicesStatus {
+  /** Jako u `FirmwareStatus`. */
+  storage: 'database' | 'memory';
+  /** Hračky, které se už někdy připojily; naposledy viděná první. */
+  devices: DeviceInfo[];
+  options: {
+    personas: DeviceOption[];
+    /** Hlasy účtu; prázdné, když je poskytovatel nevypíše (hlas pak jde zadat jen jako ID). */
+    voices: DeviceOption[];
+    stations: DeviceOption[];
+  };
+  /** Seznam hlasů se nepodařilo načíst. */
+  voicesError?: string;
+}
+
+/** Tělo `POST /devices`: nahradí celé nastavení hračky. */
+export interface DeviceSettingsUpdate {
+  id: string;
+  settings: DeviceSettings;
 }

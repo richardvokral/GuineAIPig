@@ -27,7 +27,14 @@ function deviceState(device: FirmwareDevice, approved: FirmwareStatus['approved'
 }
 
 /** Verze firmwaru a jejich potvrzení (PRD 3.6). Bez potvrzení se nic nenainstaluje. */
-export function FirmwareUpdates({ initial }: { initial: FirmwareStatus }) {
+export function FirmwareUpdates({
+  initial,
+  names,
+}: {
+  initial: FirmwareStatus;
+  /** Názvy hraček podle ID. */
+  names: Record<string, string>;
+}) {
   const [status, setStatus] = useState(initial);
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -125,7 +132,7 @@ export function FirmwareUpdates({ initial }: { initial: FirmwareStatus }) {
         <table className="table">
           <thead>
             <tr>
-              <th>ID</th>
+              <th>Hračka</th>
               <th>Verze</th>
               <th>Naposledy</th>
               <th>Stav</th>
@@ -134,9 +141,7 @@ export function FirmwareUpdates({ initial }: { initial: FirmwareStatus }) {
           <tbody>
             {devices.map((device) => (
               <tr key={device.id}>
-                <td>
-                  <code>{device.id}</code>
-                </td>
+                <td>{names[device.id] ?? <code>{device.id}</code>}</td>
                 <td>{device.version}</td>
                 <td>{date(device.lastSeenAt)}</td>
                 <td>{deviceState(device, approved)}</td>

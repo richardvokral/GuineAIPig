@@ -13,6 +13,7 @@ import {
   type Providers,
   type SpeechToText,
   type TextToSpeech,
+  type Voice,
 } from './types.js';
 
 /** Pod touto hlasitostí mock STT považuje nahrávku za ticho. */
@@ -117,6 +118,13 @@ export class MockTextToSpeech implements TextToSpeech {
   readonly name = 'mock-tts';
 
   constructor(private readonly latencyMs: number) {}
+
+  voices(): Promise<Voice[]> {
+    return Promise.resolve([
+      { id: 'mock-a', name: 'MOCK hlas A', temporary: false },
+      { id: 'mock-b', name: 'MOCK hlas B', temporary: true },
+    ]);
+  }
 
   async *synthesize(text: string, options: CallOptions): AsyncIterable<Int16Array> {
     await sleep(this.latencyMs, options.signal);

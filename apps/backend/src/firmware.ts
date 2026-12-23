@@ -93,7 +93,7 @@ export class FirmwareService {
   async status(): Promise<FirmwareStatus> {
     const [approved, devices, releases] = await Promise.all([
       this.approved(),
-      this.settings.list(DEVICE_PREFIX),
+      this.devices(),
       this.releases().then(
         (list) => ({ list, error: undefined }),
         (error: unknown) => ({
@@ -107,15 +107,20 @@ export class FirmwareService {
       approved: approved ?? null,
       releases: releases.list,
       ...(releases.error !== undefined ? { releasesError: releases.error } : {}),
-      devices: devices
-        .flatMap((value): FirmwareDevice[] => {
-          const parsed = DeviceSchema.safeParse(value);
-          if (!parsed.success) return [];
-          const { failedUpdate, ...device } = parsed.data;
-          return [{ ...device, ...(failedUpdate ? { failedUpdate } : {}) }];
-        })
-        .sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt)),
+      devices,
     };
+  }
+
+  /** Zařízení, která se už někdy připojila; naposledy viděné první. */
+  async devices(): Promise<FirmwareDevice[]> {
+    return (await this.settings.list(DEVICE_PREFIX))
+      .flatMap((value): FirmwareDevice[] => {
+        const parsed = DeviceSchema.safeParse(value);
+        if (!parsed.success) return [];
+        const { failedUpdate, ...device } = parsed.data;
+        return [{ ...device, ...(failedUpdate ? { failedUpdate } : {}) }];
+      })
+      .sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
   }
 
   /** Potvrdí vydanou verzi (i znovu: nové `updateId` = další pokus), nebo potvrzení zruší. */

@@ -2,6 +2,7 @@
  * ElevenLabs: STT (Scribe) a TTS (streamovaný hlas). API ověřené v dokumentaci 6. 12. 2026:
  * https://elevenlabs.io/docs/api-reference/speech-to-text/convert
  * https://elevenlabs.io/docs/api-reference/text-to-speech/stream
+ * Seznam hlasů ověřený 23. 12. 2026: https://elevenlabs.io/docs/api-reference/voices/search
  */
 import {
   AUDIO_FORMAT,
@@ -12,7 +13,15 @@ import {
 } from '@guineaipig/protocol';
 import { pcmFromBody, readJson, send, type Fetch } from './http.js';
 import { truncateAtSentence } from './persona.js';
-import type { AudioInput, CallOptions, SpeechToText, TextToSpeech } from './types.js';
+import {
+  ProviderError,
+  type AudioInput,
+  type CallOptions,
+  type SpeechOptions,
+  type SpeechToText,
+  type TextToSpeech,
+  type Voice,
+} from './types.js';
 
 export const ELEVENLABS_API = 'https://api.elevenlabs.io';
 
@@ -78,8 +87,32 @@ export class ElevenLabsTextToSpeech implements TextToSpeech {
     this.name = `elevenlabs:${options.model}`;
   }
 
-  async *synthesize(text: string, options: CallOptions): AsyncIterable<Int16Array> {
-    const { model, voice, maxChars, speed } = this.options;
+  /** Hlasy účtu, vlastní napřed. Klíč s omezenými právy je vypsat nemusí. */
+  async voices(options: CallOptions): Promise<Voice[]> {
+    const res = await send(
+      this.fetchImpl,
+      this.name,
+      'tts_failed',
+      `${ELEVENLABS_API}/v2/voices?page_size=100&include_total_count=false`,
+      { headers: { 'xi-api-key': this.apiKey }, signal: options.signal },
+    );
+    const json = await readJson<{ voices?: unknown }>(res, this.name, 'tts_failed');
+    if (!Array.isArray(json.voices)) {
+      throw new ProviderError('tts_failed', `${this.name}: unexpected list of voices`);
+    }
+    return (json.voices as Array<{ voice_id?: unknown; name?: unknown; category?: unknown }>)
+      .flatMap((voice): Voice[] =>
+        typeof voice.voice_id === 'string' && typeof voice.name === 'string'
+          ? [{ id: voice.voice_id, name: voice.name, temporary: voice.category === 'premade' }]
+          : [],
+      )
+      .sort((a, b) => Number(a.temporary) - Number(b.temporary) || a.name.localeCompare(b.name));
+  }
+
+  async *synthesize(text: string, options: SpeechOptions): AsyncIterable<Int16Array> {
+    const { model, maxChars } = this.options;
+    const voice = options.voice ?? this.options.voice;
+    const speed = options.speed ?? this.options.speed;
     const body: Record<string, unknown> = {
       text: truncateAtSentence(text, maxChars),
       model_id: model,

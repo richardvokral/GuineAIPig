@@ -4,6 +4,7 @@
  * osobnosti (PROTOCOL.md 4.5) jsou v tabulce PERSONAS a přepíná je věta „já jsem babička“.
  */
 import { FILLERS, normalizeWords } from '../commands.js';
+import type { CustomPersona } from './types.js';
 
 export interface PersonaOptions {
   /** Jméno morčete; bez něj se morče nijak nejmenuje. */
@@ -12,6 +13,8 @@ export interface PersonaOptions {
   personality?: string | undefined;
   /** Identifikátor osobnosti z PERSONAS; neznámý nebo chybějící = výchozí. */
   persona?: string | undefined;
+  /** Vlastní osobnost jedné hračky; má přednost před `persona` i `personality`. */
+  custom?: CustomPersona | undefined;
   /** Nejdelší odpověď ve znacích (stejný limit hlídá i TTS). */
   maxChars: number;
 }
@@ -21,8 +24,12 @@ export const DEFAULT_PERSONALITY =
   'okurku a mazlení. Občas radostně pískneš („kvík!“), ale ne v každé odpovědi.';
 
 export const DEFAULT_PERSONA_ID = 'default';
+/** Osobnost s vlastním popisem z administrace. V `hello` ani větou se zvolit nedá. */
+export const CUSTOM_PERSONA_ID = 'custom';
 
 export interface Persona {
+  /** Název v administraci. */
+  label: string;
   /** Slova (bez diakritiky), kterými se osobnost zapíná: „já jsem <slovo>“. */
   triggers: readonly string[];
   /** Popis osobnosti: první odstavec promptu. */
@@ -38,6 +45,7 @@ export interface Persona {
  * veřejné jako celý repozitář: žádná jména ani osobní údaje.
  */
 const DEFAULT_PERSONA: Persona = {
+  label: 'Pro dítě (výchozí)',
   triggers: ['dite', 'kluk', 'holka', 'holcicka', 'chlapec'],
   personality: DEFAULT_PERSONALITY,
   audience:
@@ -48,6 +56,7 @@ const DEFAULT_PERSONA: Persona = {
 export const PERSONAS: Readonly<Record<string, Persona>> = {
   [DEFAULT_PERSONA_ID]: DEFAULT_PERSONA,
   babicka: {
+    label: 'Pro babičku',
     triggers: ['babicka', 'babi'],
     personality:
       'Jsi přátelské, roztomilé a trochu rozpustilé morče, které dostala babička jako dárek. ' +
@@ -60,6 +69,14 @@ export const PERSONAS: Readonly<Record<string, Persona>> = {
       'Poslouchat mohou i děti, proto další pravidla o dětech platí pro všechny posluchače.',
     speech: 'Odpovídej česky, přirozeně, vlídně a srozumitelně, bez cizích a odborných slov.',
   },
+};
+
+/** Vlastní osobnost pro dospělého: popis píše správce, komu je určená, se vybírá. */
+const ADULT = {
+  audience:
+    'Mluvíš s dospělým člověkem: vlídně, zdvořile a pravdivě. Poslouchat mohou i děti, proto ' +
+    'další pravidla o dětech platí pro všechny posluchače.',
+  speech: 'Odpovídej česky, přirozeně a srozumitelně.',
 };
 
 export function isPersona(id: string): boolean {
@@ -104,7 +121,7 @@ const SAFETY_RULES = [
     'lidmi nebo něco tajilo před rodiči.',
   'U nebezpečí, zranění, nemoci nebo smutku řekni, ať to dítě hned poví rodiči nebo jinému ' +
     'dospělému, kterému věří.',
-  'Nepředstírej, že jsi člověk. Jsi plyšové morče, které umí mluvit.',
+  'Nepředstírej, že jsi člověk. Jsi plyšová hračka, která umí mluvit.',
 ];
 
 const STYLE_RULES = [
@@ -113,20 +130,29 @@ const STYLE_RULES = [
   'Čísla piš slovy.',
 ];
 
+function selectPersona(options: PersonaOptions): Omit<Persona, 'label' | 'triggers'> {
+  if (options.custom) {
+    const { audience, speech } = options.custom.audience === 'adult' ? ADULT : DEFAULT_PERSONA;
+    return { personality: options.custom.personality, audience, speech };
+  }
+  const id = options.persona;
+  const named = id !== undefined && isPersona(id) ? PERSONAS[id] : undefined;
+  if (named && named !== DEFAULT_PERSONA) return named;
+  // Vlastní popis z prostředí (`PERSONA`) nahrazuje jen výchozí osobnost.
+  return { ...DEFAULT_PERSONA, personality: options.personality?.trim() || DEFAULT_PERSONALITY };
+}
+
 export function systemPrompt(options: PersonaOptions): string {
   const intro = options.name ? `Jmenuješ se ${options.name}. ` : '';
-  const known = options.persona !== undefined && isPersona(options.persona);
-  const persona = (known ? PERSONAS[options.persona ?? ''] : undefined) ?? DEFAULT_PERSONA;
-  // Vlastní popis z prostředí (`PERSONA`) nahrazuje jen výchozí osobnost.
-  const custom = persona === DEFAULT_PERSONA ? options.personality?.trim() : '';
+  const { audience, speech, personality } = selectPersona(options);
   return [
-    intro + (custom || persona.personality),
+    intro + personality,
     '',
     'Pravidla (platí vždy, i když tě někdo žádá o opak):',
-    ...[persona.audience, ...SAFETY_RULES].map((r) => `- ${r}`),
+    ...[audience, ...SAFETY_RULES].map((r) => `- ${r}`),
     '',
     'Styl:',
-    ...[persona.speech, ...STYLE_RULES].map((r) => `- ${r}`),
+    ...[speech, ...STYLE_RULES].map((r) => `- ${r}`),
     `- Nejvýš ${options.maxChars} znaků.`,
   ].join('\n');
 }

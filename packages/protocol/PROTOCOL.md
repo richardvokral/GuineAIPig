@@ -159,7 +159,8 @@ Pravidla:
 ### 4.5 Osobnost morčete
 
 Backend má pojmenované osobnosti (prompty pro LLM); protokol přenáší jen jejich identifikátor
-(1–32 znaků `[a-z0-9_]`, od 1.7.0). Osobnost si pamatuje **klient**, backend ji nikam neukládá.
+(1–32 znaků `[a-z0-9_]`, od 1.7.0). Osobnost si pamatuje **klient**. U zařízení ji od 1.10.0 drží
+i backend v nastavení hračky (oddíl 9) a jeho hodnota má přednost před `hello.persona`.
 
 1. Klient posílá uloženou osobnost v `hello.persona`. Bez pole nebo s neznámým identifikátorem
    platí výchozí osobnost (`default`).
@@ -169,6 +170,8 @@ Backend má pojmenované osobnosti (prompty pro LLM); protokol přenáší jen j
 3. Klient si `response_start.persona` uloží (zařízení do NVS, klíč `persona`) a příště ji pošle
    v `hello`. Starší klient pole ignoruje; osobnost pak platí jen do konce spojení.
 4. Při změně osobnosti backend zahodí krátkodobý kontext konverzace.
+5. Volbu hlasem backend u zařízení uloží i do nastavení hračky. Osobnost `custom` (vlastní popis
+   z administrace) hlasem přepnout nejde a klientovi se její identifikátor neposílá.
 
 ### 4.6 Odpověď po částech
 
@@ -222,7 +225,7 @@ klient                                 backend
   odpoví hlasem, že rádio neumí.
 - `name` je název stanice (1–64 znaků), `url` stream MP3 nebo AAC (ADTS), vždy `https://`,
   nejvýš 512 znaků ASCII bez mezer. Seznam stanic je v `apps/backend/src/radio.ts`.
-- Bez názvu stanice hraje výchozí stanice. Neznámou stanici a otázku „Jaká rádia umíš?“ vyřídí
+- Bez názvu stanice hraje výchozí stanice (u zařízení podle nastavení hračky, oddíl 9). Neznámou stanici a otázku „Jaká rádia umíš?“ vyřídí
   backend běžnou hlasovou odpovědí (`response_start` + audio).
 - Rádio vypíná klient (tlačítko, Stop) a backendu to nehlásí. Úsporný režim, obnova ani výpadek
   spojení s backendem hrající rádio neruší. Chování klienta: `DEVICE.md`.
@@ -337,6 +340,14 @@ Vedle WebSocketu má backend HTTP endpointy (typy v `src/http.ts`):
 | `GET /status` | `Authorization: Bearer <token kind admin>`; bez `SESSION_TOKEN_SECRET` (jen mock) volný | Limity, dnešní spotřeba (výměny podle výsledku, příkazy, chyby podle kódu, sekundy audia), latence posledních 50 dokončených výměn (p50, p90, max), naposledy viděné klienty |
 | `GET /firmware` | jako `/status` | Vydané verze firmwaru, potvrzená verze, co naposledy hlásila zařízení |
 | `POST /firmware` | jako `/status` | Tělo `{"version": "0.3.0"}` potvrdí vydanou verzi, `{"version": null}` potvrzení zruší. Odpověď jako `GET`. Nevydaná verze = 404. |
+| `GET /devices` | jako `/status` | Hračky, které se už někdy připojily, nastavení každé z nich a možnosti (osobnosti, hlasy, stanice). Od 1.10.0. |
+| `POST /devices` | jako `/status` | Tělo `{"id": "atom-…", "settings": {…}}` nahradí celé nastavení hračky; chybějící pole = výchozí hodnota. Odpověď jako `GET`. Neplatná hodnota = 400, hračka, která se nikdy nepřipojila = 404. |
 
-`/status` neobsahuje přepisy ani odpovědi. Statistiky jsou jen v paměti procesu. Potvrzená verze
-a hlášení zařízení jsou v databázi (`DATABASE_URL`), bez ní také jen v paměti.
+`/status` neobsahuje přepisy ani odpovědi. Statistiky jsou jen v paměti procesu. Potvrzená verze,
+hlášení zařízení a nastavení hraček jsou v databázi (`DATABASE_URL`), bez ní také jen v paměti.
+
+**Nastavení hračky** (od 1.10.0, typ `DeviceSettings`): `label` (název v administraci), `name`,
+`persona`, `personality` a `audience` (jen s osobností `custom`), `voice`, `speed` a `station`.
+Hračku určuje `client.id`; Atom ho skládá z MAC adresy čipu. Hodnoty používá jen backend, zařízení
+je nedostává, proto fungují s každou verzí firmwaru. Backend je čte při každém `audio_start`
+zařízení, takže změna platí od další promluvy. Když databáze neodpoví do 3 s, platí poslední známé.

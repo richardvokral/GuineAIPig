@@ -15,10 +15,28 @@ export interface CallOptions {
   signal: AbortSignal;
 }
 
+/** Hlas konkrétní hračky; bez hodnot platí nastavení backendu. */
+export interface SpeechOptions extends CallOptions {
+  voice?: string | undefined;
+  speed?: number | undefined;
+}
+
+export interface Voice {
+  id: string;
+  name: string;
+  /** Výchozí hlas ElevenLabs, který poskytovatel vypíná (docs/DECISIONS.md). */
+  temporary: boolean;
+}
+
 export interface SpeechToText {
   readonly name: string;
   /** Vrátí přepis; prázdný řetězec = nic nerozpoznáno. */
   transcribe(audio: AudioInput, options: CallOptions & { language: string }): Promise<string>;
+}
+
+export interface CustomPersona {
+  personality: string;
+  audience: 'child' | 'adult';
 }
 
 export interface ChatInput {
@@ -26,6 +44,10 @@ export interface ChatInput {
   userText: string;
   /** Osobnost morčete (PROTOCOL.md 4.5); bez ní výchozí. */
   persona?: string | undefined;
+  /** Jméno konkrétní hračky; bez něj podle backendu. */
+  name?: string | undefined;
+  /** Vlastní osobnost hračky z administrace; má přednost před `persona`. */
+  custom?: CustomPersona | undefined;
 }
 
 export interface ChatModel {
@@ -42,7 +64,9 @@ export interface ChatModel {
 export interface TextToSpeech {
   readonly name: string;
   /** Proud bloků PCM s16le mono 16 kHz. */
-  synthesize(text: string, options: CallOptions): AsyncIterable<Int16Array>;
+  synthesize(text: string, options: SpeechOptions): AsyncIterable<Int16Array>;
+  /** Hlasy, které jdou zvolit; bez metody je poskytovatel neumí vypsat. */
+  voices?(options: CallOptions): Promise<Voice[]>;
 }
 
 export interface Providers {

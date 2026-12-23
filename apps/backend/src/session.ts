@@ -14,6 +14,7 @@ import {
   type AudioEndMessage,
   type AudioStartMessage,
   type CloseCode,
+  type DeviceSettings,
   type ErrorCode,
   type HelloMessage,
   type Limits,
@@ -23,13 +24,15 @@ import {
 } from '@guineaipig/protocol';
 import { detectCommand } from './commands.js';
 import type { ConnectionPolicy } from './config.js';
+import type { DeviceService } from './devices.js';
 import type { FirmwareService } from './firmware.js';
 import type { ConversationStore } from './history.js';
-import { RADIO_REPLIES, detectRadio, type RadioRequest } from './radio.js';
+import { RADIO_REPLIES, detectRadio, stationByName, type RadioRequest } from './radio.js';
 import type { UsageStats } from './stats.js';
 import type { DailyBudget, RateLimiter } from './limits.js';
 import type { Logger } from './logger.js';
 import {
+  CUSTOM_PERSONA_ID,
   DEFAULT_PERSONA_ID,
   FALLBACK_REPLY,
   detectPersona,
@@ -66,6 +69,8 @@ export interface SessionDeps {
   connection?: ConnectionPolicy;
   /** Aktualizace firmwaru na dálku (PROTOCOL.md 4.7); bez něj se nenabízí. */
   firmware?: FirmwareService;
+  /** Nastavení jednotlivých hraček z administrace; bez něj platí výchozí hodnoty. */
+  devices?: DeviceService;
   now?: () => number;
 }
 
@@ -85,6 +90,10 @@ interface Exchange {
   command?: boolean;
   /** Osobnost zvolená touto výměnou; pošle se v `response_start`. */
   persona?: string;
+  /** Nastavení hračky z administrace; načítá se už během nahrávání. */
+  loading: Promise<DeviceSettings>;
+  /** Totéž načtené; do té doby výchozí hodnoty. */
+  settings: DeviceSettings;
   /** Bajty audia odpovědi odeslané klientovi. */
   sentBytes: number;
 }
@@ -105,7 +114,7 @@ export class Session {
   private clientKind = '';
   /** Klient umí `play_radio` (PROTOCOL.md 4.8). */
   private canPlayRadio = false;
-  /** Osobnost morčete pro toto spojení (PROTOCOL.md 4.5). */
+  /** Osobnost z `hello` nebo zvolená hlasem (PROTOCOL.md 4.5); administrace má přednost. */
   private persona = DEFAULT_PERSONA_ID;
   private exchange: Exchange | undefined;
   private unexpectedAudioReported = false;
@@ -349,6 +358,8 @@ export class Session {
       timer: undefined,
       audioEndAt: 0,
       ended: false,
+      loading: Promise.resolve({}),
+      settings: {},
       sentBytes: 0,
     };
     this.exchange = ex;
@@ -365,6 +376,9 @@ export class Session {
     if (this.deps.dailyBudget.remaining <= 0) {
       this.fail(ex, 'daily_limit_reached', 'daily exchange limit reached');
       return;
+    }
+    if (this.clientKind === 'device' && this.deps.devices) {
+      ex.loading = this.deps.devices.load(this.clientId);
     }
     this.armTimer(ex, this.deps.limits.audioIdleTimeoutMs, 'no audio received in time');
   }
@@ -475,22 +489,35 @@ export class Session {
         return;
       }
 
-      const radio = detectRadio(userText);
+      ex.settings = await ex.loading;
+      if (ex.ended) return;
+
+      const radio = detectRadio(userText, stationByName(ex.settings.station));
       if (radio) {
         await this.handleRadio(ex, radio, userText, metrics);
         return;
       }
 
       // „Já jsem babička“: přepnout osobnost; odpoví už nová a klient si ji uloží.
-      const persona = detectPersona(userText);
-      if (persona !== undefined) {
-        if (persona !== this.persona) history.clear(this.clientId);
-        this.persona = persona;
-        ex.persona = persona;
+      // Vlastní osobnost z administrace se hlasem nepřepíná, náhodná věta by ji zahodila.
+      const custom = ex.settings.persona === CUSTOM_PERSONA_ID;
+      let persona = ex.settings.persona ?? this.persona;
+      const selected = custom ? undefined : detectPersona(userText);
+      if (selected !== undefined) {
+        if (selected !== persona) history.clear(this.clientId);
+        persona = this.persona = ex.persona = selected;
         this.log('info', 'persona_selected', { exchangeId: ex.id, persona });
+        void this.savePersona(selected);
       }
 
-      const input = { history: history.get(this.clientId), userText, persona: this.persona };
+      const { name, personality, audience = 'adult' } = ex.settings;
+      const input: ChatInput = {
+        history: history.get(this.clientId),
+        userText,
+        persona,
+        ...(name !== undefined ? { name } : {}),
+        ...(custom && personality !== undefined ? { custom: { personality, audience } } : {}),
+      };
       const fullText =
         this.deps.replyStreaming && providers.chat.replyStream
           ? await this.respondInParts(
@@ -521,6 +548,22 @@ export class Session {
     }
   }
 
+  /** Aby volbu hlasem nepřebila dřívější volba z administrace. */
+  private async savePersona(persona: string): Promise<void> {
+    if (this.clientKind !== 'device') return;
+    try {
+      await this.deps.devices?.setPersona(this.clientId, persona);
+    } catch (error) {
+      this.log('error', 'persona_save_failed', { error: String(error) });
+    }
+  }
+
+  /** Syntéza hlasem této hračky. */
+  private synthesize(ex: Exchange, text: string): AsyncIterable<Int16Array> {
+    const { voice, speed } = ex.settings;
+    return this.deps.providers.tts.synthesize(text, { signal: ex.abort.signal, voice, speed });
+  }
+
   private completeCommand(ex: Exchange, command: string, metrics: Metrics): void {
     if (ex.ended) return;
     ex.command = true;
@@ -547,8 +590,7 @@ export class Session {
       const reply = RADIO_REPLIES[this.canPlayRadio ? kind : 'unsupported'];
       this.remember(userText, reply);
       this.startResponse(ex, reply);
-      const audio = this.deps.providers.tts.synthesize(reply, { signal: ex.abort.signal });
-      await this.speak(ex, audio, metrics, this.now());
+      await this.speak(ex, this.synthesize(ex, reply), metrics, this.now());
       metrics.responseAudioMs = audioBytesToMs(ex.sentBytes);
     }
     this.completeCommand(ex, 'radio', metrics);
@@ -570,7 +612,7 @@ export class Session {
     if (ex.ended) return undefined;
     this.remember(input.userText, reply);
     this.startResponse(ex, reply);
-    await this.speak(ex, providers.tts.synthesize(reply, { signal }), metrics, this.now());
+    await this.speak(ex, this.synthesize(ex, reply), metrics, this.now());
     return undefined;
   }
 
@@ -584,8 +626,6 @@ export class Session {
     metrics: Metrics,
     deltas: AsyncIterable<string>,
   ): Promise<string | undefined> {
-    const { providers } = this.deps;
-    const signal = ex.abort.signal;
     const maxChars = this.deps.replyMaxChars ?? DEFAULT_REPLY_MAX_CHARS;
     const t = this.now();
     let raw = '';
@@ -601,12 +641,7 @@ export class Session {
         if (text === '') continue;
         metrics.llmMs = this.now() - t;
         this.startResponse(ex, text);
-        const speaking = this.speak(
-          ex,
-          providers.tts.synthesize(text, { signal }),
-          metrics,
-          this.now(),
-        );
+        const speaking = this.speak(ex, this.synthesize(ex, text), metrics, this.now());
         // Chyba syntézy se zpracuje níže při `await`; tady jen nesmí zůstat neošetřená.
         speaking.catch(() => undefined);
         first = { text, rawEnd, speaking };
@@ -620,7 +655,7 @@ export class Session {
       metrics.llmMs = this.now() - t;
       this.remember(input.userText, reply);
       this.startResponse(ex, reply);
-      await this.speak(ex, providers.tts.synthesize(reply, { signal }), metrics, this.now());
+      await this.speak(ex, this.synthesize(ex, reply), metrics, this.now());
       return undefined;
     }
 
@@ -634,7 +669,7 @@ export class Session {
       return undefined;
     }
     // Syntéza zbytku začíná hned, i když první část ještě odchází.
-    const restAudio = prefetch(providers.tts.synthesize(rest, { signal }));
+    const restAudio = prefetch(this.synthesize(ex, rest));
     await first.speaking;
     if (ex.ended) return undefined;
     await this.speak(ex, restAudio, metrics, this.now());
