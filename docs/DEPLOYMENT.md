@@ -35,8 +35,8 @@ Railway zůstává jako alternativa pro backend (oddíl 6).
   takže delší odpověď začne hrát dřív. Stojí to o jedno volání TTS víc na odpověď (znaků
   stejně). `REPLY_STREAMING=false` vrátí původní chování (celá odpověď najednou).
 - **Pojistky v kódu:** `DAILY_EXCHANGE_LIMIT` (výchozí 200 výměn za den),
-  `MAX_EXCHANGES_PER_MINUTE` (10 na klienta), délka promluvy 15 s, odpověď nejvýš
-  `REPLY_MAX_CHARS` znaků (400). **Pozor:** na Vercelu se limity a statistiky počítají zvlášť
+  `MAX_EXCHANGES_PER_MINUTE` (10 na klienta), obojí jde změnit i v `/admin`; délka promluvy 15 s,
+  délka odpovědi podle osobnosti (400 znaků, nejvýš 1 000). **Pozor:** na Vercelu se limity a statistiky počítají zvlášť
   v každé instanci funkce; při více instancích naráz může skutečný strop být vyšší. Proto nastav
   limit útraty i přímo u OpenAI a ElevenLabs.
 

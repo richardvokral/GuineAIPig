@@ -156,8 +156,8 @@ známá síť není v dosahu nebo po držení tlačítka 5 s. Logika je v `guine
 (`setup.hpp`, hostové testy), server a Wi-Fi v `guineapig_network`. Návod:
 [docs/FIRST_FLASH.md](../docs/FIRST_FLASH.md), oddíl 9. **Na desce nevyzkoušeno.**
 
-Osobnost morčete (klíč `persona`, např. `babicka`) posílá zařízení v `hello` a přepisuje ji
-věta „já jsem babička“ (`response_start.persona`, protokol 1.7.0).
+Osobnost (klíč `persona`) posílá zařízení v `hello` a přepisuje ji věta „já jsem Zuzka“
+(`response_start.persona`, protokol 1.7.0). Backend s databází se řídí nastavením v administraci.
 
 Po zapnutí zesilovače se před zvukem přehraje 60 ms ticha, aby náběh zesilovače nespolkl
 začátek krátkých zvuků (signál poslechu má 130 ms). Délka je odhad, na desce nezměřeno.

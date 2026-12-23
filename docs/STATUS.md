@@ -56,8 +56,8 @@
     STT přepíše jako „Pískej!“), stav automatu v kartě „Zařízení a spojení“. Hlídací časovače
     a pojistka přehrávání (když prohlížeč zvuk nedohraje, morče se nezasekne).
 
-  - Limity a přehled spotřeby: délka promluvy a odpovědi nově nastavitelné (`MAX_UTTERANCE_MS`,
-    `MAX_RESPONSE_MS`, s mezemi). Backend `GET /status` (protokol 1.2.0, `PROTOCOL.md` 9): dnešní
+  - Limity a přehled spotřeby: délka promluvy nastavitelná (`MAX_UTTERANCE_MS`), počty výměn
+    i v administraci. Backend `GET /status` (protokol 1.2.0, `PROTOCOL.md` 9): dnešní
     výměny podle výsledku, příkazy, chyby podle kódu, sekundy audia, latence posledních 50
     výměn (p50, p90, max), naposledy viděné klienty; bez přepisů. Přístup jen s tokenem `admin`,
     který si web podepíše sám (60 s) stejným `SESSION_TOKEN_SECRET`; WebSocket ho odmítne.
@@ -74,8 +74,8 @@
   OpenAI `gpt-6-luna` (Responses API, bez ukládání), hlas ElevenLabs `eleven_flash_v2_5`
   (výchozí; bez `TTS_VOICE` dočasný hlas Jessica, který ElevenLabs vypíná 31. 12. 2026)
   nebo OpenAI `gpt-4o-mini-tts`. Modely jdou změnit
-  (`*_MODEL`). Systémový prompt s pevnými pravidly pro děti a volitelnou osobností
-  (`PERSONA`, `PIG_NAME`), odpověď bez formátování a nejvýš `REPLY_MAX_CHARS` znaků. Bez
+  (`*_MODEL`). Systémový prompt s pevnými pravidly (zvlášť pro děti a pro dospělé)
+  a osobností z administrace, odpověď bez formátování. Bez
   klíčů backend v režimu live nenastartuje. `/admin` ukazuje použité modely.
 - **Konverzace (protokol 1.4.0):** po odpovědi morče bez signálu poslouchá další otázku
   (`trigger: follow_up`); když řeč nezazní do 5 s (v simulátoru nastavení „Čekání na další
@@ -401,6 +401,21 @@ firmwaru):**
 - **Neověřeno:** poslechem na hračce, hlavně s hlasem, který se trhal,
   modely hlasu `eleven_v4_turbo` a `eleven_multilingual_v2`, Scribe v2.
 
+**Osobnosti veverek a další nastavení v administraci (23. 12. 2026, protokol 1.12.0, bez nového
+firmwaru):**
+- `/admin` → Osobnosti: název, jména pro přepnutí hlasem, text, s kým mluví, nejdelší odpověď,
+  společný základ. Přidat, upravit i smazat jde bez nasazení. `/admin` → Limity: výměn za den a za
+  minutu. U hračky nově zrychlený režim (ano/ne) a přemýšlení modelu.
+- Výchozí veverka se raduje ze Secret Santy, zeptá se, kdo si ji vylosoval, a vyzve ho, ať řekne „já
+  jsem“ a jméno. Přepíná také „tady …“, „jmenuju se …“, „vylosoval si tě …“, „přepni na …“; „změň
+  osobnost“ vrací výchozí. Šest osobností pro konkrétní lidi je **jen v databázi** (osobní údaje).
+- Backend `apps/backend/src/shared.ts`, `GET`/`POST /shared`, klíče `shared.*` v tabulce `settings`.
+  Dlouhé odpovědi (až 1 000 znaků) se posílají postupně, aby se vešly do fronty hračky.
+- Ověřeno: testy, e2e úprav v administraci, skutečné odpovědi všech sedmi osobností (`gpt-6-luna`).
+- **Neověřeno na hračce:** jak přepis rozumí jménům, odpověď delší než 32 s, poslech.
+- Hlasitost, citlivost mikrofonu, délka ticha a wake-up slovo z webu pořád čekají na firmware 0.4.0
+  (neschválený). Hračka se dál budí slovem „Ahoj morče“.
+
 ## Historie
 
 | Datum | Co se stalo |
@@ -441,3 +456,4 @@ firmwaru):**
 | 23. 12. 2026 | Nastavení každé hračky zvlášť v administraci (osobnost, hlas, tempo, rádio), protokol 1.10.0, bez nového firmwaru. |
 | 23. 12. 2026 | Zásoba zvuku proti trhání hlasu, modely pro každou hračku a sledování rychlosti v databázi, protokol 1.11.0. |
 | 23. 12. 2026 | Kratší vymýšlení odpovědi: zrychlený režim OpenAI a krátká první věta. |
+| 23. 12. 2026 | Osobnosti veverek a společné nastavení v administraci, zrychlený režim po hračkách, protokol 1.12.0. |

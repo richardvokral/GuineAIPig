@@ -2,6 +2,25 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 23. 12. 2026 — Osobnosti veverek a nastavení v administraci
+
+Richard: v administraci má jít zvolit zrychlený režim a vůbec všechno; šest nových osobností pro
+konkrétní lidi a jedna výchozí, která se raduje ze Secret Santy a vyzve ke změně osobnosti.
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Texty osobností jen v databázi, v repozitáři pouze obecná výchozí; testy a dokumentace mají smyšlená jména | Obsahují jména, práci a rodinu skutečných lidí a repozitář je veřejný. Backend je nepíše ani do logu. |
+| Osobnosti jsou společné všem hračkám, hračka si jen pamatuje, kterou má | Kdo hračku dostane, se pozná až podle jména. „Vlastní popis“ u jedné hračky tím zanikl, nikdo ho nepoužíval. Zanikly i morčecí osobnosti pro dítě a pro babičku. |
+| Přepíná krátká věta se jménem; samotné jméno jen u výchozí osobnosti | Výchozí se na jméno ptá. Jinde by přepínala každá věta, kde někdo jméno osloví. Čtvrtý pád („přepni na Zuzku“) a záměnu i/y v přepisu pozná backend sám. |
+| Osobnost zařízení určuje databáze, paměť hračky jen bez ní | Jinak by se po smazání volby v administraci vrátila stará osobnost z hračky. |
+| Pro dospělé vlastní pevná pravidla místo dětských | Dětská pravidla zakazují násilí a alkohol, s nimi nejde mluvit o historii ani detektivkách. Léky, akutní nebezpečí, osobní údaje a vymyšlené informace hlídají obě sady; v administraci je změnit nejde. |
+| Délku odpovědi určuje osobnost (100 až 1 000 znaků), zvuk se posílá nejvýš 20 s před přehráváním | 800 znaků je asi minuta řeči, fronta ve firmwaru má 32 s a zbytek by zahodila. `maxResponseMs` je proto 80 s, firmware si ho bere z `welcome`. Zrušeno: `REPLY_MAX_CHARS`, `MAX_RESPONSE_MS`, `PERSONA`, `PIG_NAME`. |
+| Zrychlený režim a přemýšlení modelu u každé hračky, limity výměn společné | Limity jsou pojistka proti nákladům za všechny hračky dohromady. |
+| V administraci nejsou klíče, tajemství a technické hodnoty spojení | Klíče do databáze nepatří; chybná hodnota spojení by hračky odpojila a oprava na dálku by nešla. |
+
+Ověřeno se skutečným `gpt-6-luna`: 31 odpovědí všech sedmi osobností, 70 vět, které mají přepnout,
+11, které nemají, a 3 pro návrat k výchozí, bez chyby. Přepis (STT) skutečných jmen neověřen.
+
 ## 23. 12. 2026 — Kratší vymýšlení odpovědi
 
 Richard: jak zkrátit vymýšlení odpovědi; z nabídnutých možností zvolil obě. Na hračce trvalo

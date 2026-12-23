@@ -73,8 +73,9 @@ XiaoZhi provozuje desku na 24 kHz pro vstup i výstup. Před psaním firmwaru pi
 ### 3.2 Online konverzace
 
 - Česká řeč → STT → LLM → TTS → audio do hračky.
-- LLM má konfigurovatelnou osobnost: přátelské, roztomilé, občas pískající morče; stručné odpovědi a přirozená čeština.
-- **Obsahová pravidla jsou součástí požadavků na LLM**, ne až ladění osobnosti: odpovědi vhodné pro dítě, žádná nevhodná témata, žádné vyzvídání osobních údajů.
+- LLM má konfigurovatelnou osobnost, stručné odpovědi a přirozenou češtinu.
+- **Osobnosti** (Richard 23. 12. 2026): výchozí veverka se raduje, že se Secret Santa povedl, zeptá se, kdo si ji vylosoval a jestli pro ni bude mít dost oříšků, a vyzve ke změně osobnosti. Podle jména se pak změní na veverku pro konkrétního člověka. Společný základ: mají rády oříšky, jsou pozitivní, mají jemný smysl pro humor, působí jako milý společník, ne jako univerzální asistent, a vědí, jak ovládat rádio a hlasitost. Osobnosti se upravují v administraci; texty o skutečných lidech jsou jen v databázi, nikdy v repozitáři.
+- **Obsahová pravidla jsou součástí požadavků na LLM**, ne až ladění osobnosti, a v administraci je změnit nejde. S dítětem: odpovědi vhodné pro dítě, žádná nevhodná témata. S dospělým: historie, detektivky a podobná témata věcně ano; žádný sexuální nebo nenávistný obsah, návody k ublížení, rady ke změně léků ani vymyšlené aktuální informace. Vždy žádné vyzvídání osobních údajů.
 - **Příkazy rozpoznává backend z přepisu.** Na „pískej“ a podobné pokyny pošle zařízení zprávu k přehrání lokálního zvuku místo TTS odpovědi.
 - Krátkodobý kontext více po sobě jdoucích výměn.
 - Modely a poskytovatele zapouzdřit za rozhraními, aby je bylo možné vyměnit. První verzi implementovat pouze s jedním poskytovatelem, případně mock režimem.
@@ -110,8 +111,10 @@ XiaoZhi provozuje desku na 24 kHz pro vstup i výstup. Před psaním firmwaru pi
   přepisů a administrace je porovnává podle hračky, modelů a hlasu.
 - **Nastavení každé hračky zvlášť** (počítat asi s pěti kusy). Hračku určuje identifikátor z MAC
   adresy čipu, který posílá při každém připojení; v administraci jde pojmenovat.
-  - Bez nového firmwaru (hotovo): název, jméno, osobnost včetně vlastního popisu, hlas, tempo
-    řeči, výchozí rádio, modely pro přepis, odpověď a hlas. Platí od další věty.
+  - Bez nového firmwaru (hotovo): název, jméno, osobnost, hlas, tempo řeči, výchozí rádio,
+    modely pro přepis, odpověď a hlas, zrychlený režim a přemýšlení modelu. Společné všem
+    hračkám: texty osobností, slova pro jejich přepnutí, délka odpovědi, společný základ, denní
+    a minutový limit výměn. Platí od další věty.
   - S novým firmwarem (další krok, zatím neschválený): hlasitost, citlivost mikrofonu, délka
     ticha, wake-up slovo a verze firmwaru pro jednotlivou hračku. Dnes jdou tyto hodnoty měnit
     na stránce nastavení v hračce a hlasitost i hlasem.

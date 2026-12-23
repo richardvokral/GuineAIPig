@@ -193,7 +193,7 @@ proto v souboru musí zůstat i Wi-Fi a token).
 | `speech_thr` | 5–100 | 20 | Práh řeči v tisícinách plného rozsahu. |
 | `wake_word` | `ahoj_morce`, `ahoj` | `ahoj_morce` | Které wake-up slovo morče poslouchá. `ahoj` je záloha: reaguje na samotné „Ahoj“ (i „Ahoj mami“), takže se spouští častěji omylem. |
 | `wake_cutoff` | 300–995 | 700 („Ahoj morče“), 800 („Ahoj“) | Práh právě vybraného wake-up slova v tisícinách. Nižší = citlivější, víc falešných spuštění. |
-| `persona` | text | (výchozí) | Osobnost morčete, např. `babicka`. Platné názvy zná backend. |
+| `persona` | text | (výchozí) | ID osobnosti z administrace. S databází na backendu rozhoduje administrace a tahle hodnota se nepoužije. |
 | `silence_ms` | 500–3000 | 1000 | Ticho, které ukončí promluvu. |
 | `follow_up_ms` | 0–10000 | 5000 | Čekání na další otázku, 0 = vypnuto. |
 
@@ -217,17 +217,9 @@ Hlasitost jde změnit i hlasem: „Ahoj morče“ a po signálu „hlasitost 6�
 uloží do stejného klíče `volume` a kvíkne novou hlasitostí. Pozdější zápis souboru hlasem
 nastavenou hodnotu přepíše (nebo vrátí na výchozí, když v souboru řádek `volume` není).
 
-Stejně funguje osobnost. Pro dárek ji jde přednastavit řádkem v souboru:
-
-```csv
-persona,data,string,babicka
-```
-
-Nebo hlasem: „Ahoj morče“ a po signálu „já jsem babička“. Morče odpoví už jako morče pro
-babičku a osobnost si uloží do klíče `persona`. Zpět na výchozí: „já jsem dítě“ (nebo kluk,
-holka). Osobnosti a jejich texty jsou v `apps/backend/src/providers/persona.ts`.
-**Osobnost nastavená v administraci webu (`/admin` → Hračky) má před touto hodnotou přednost**;
-volba hlasem se zapíše i tam.
+Osobnost se mění hlasem: „Ahoj morče“ a po signálu „já jsem Zuzka“ (jméno, které má některá
+osobnost v `/admin` → Osobnosti). Zpět na výchozí: „změň osobnost“. Totéž jde nastavit v `/admin` →
+Hračky; volba hlasem se zapíše i tam.
 
 ## 9. Nastavení z mobilu a více Wi-Fi sítí
 
