@@ -1,9 +1,8 @@
 # Firmware AI morčete (ESP32-S3, M5Stack Atom VoiceS3R)
 
-> **Firmware NEBYL spuštěn na desce.** Nikdo ho zatím nenahrál do skutečného Atomu.
-> Ověřené je jen tohle: firmware se přeloží pro ESP32-S3 (lokálně v Dockeru, v CI) a hostové
-> testy jádra projdou na PC. Ovladače audia, Wi-Fi a WebSocket jsou kostry pro fázi 4,
-> ověřené jen překladem. Viz [Co je ověřené a co ne](#co-je-ověřené-a-co-ne).
+> **Co na desce funguje a co je ověřené jen testy, sleduje `docs/STATUS.md`.** Základ (konverzace,
+> wake-up slovo, hotspot, aktualizace na dálku, rádio) na skutečném Atomu běžel.
+> Podrobněji [Co je ověřené a co ne](#co-je-ověřené-a-co-ne).
 
 Fáze 3 z `PRD.md`: ESP-IDF projekt pro Atom, protokol v1 a stavový automat zařízení v C++
 s hostovými testy proti sdíleným fixtures a oddělené adaptéry pro audio, síť a úložiště.
@@ -21,7 +20,7 @@ s hostovými testy proti sdíleným fixtures a oddělené adaptéry pro audio, s
 | `components/guineapig_network/` | Adaptér sítě: Wi-Fi stanice a `WebSocketTransport` nad `esp_websocket_client`. **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                                                                                  |
 | `components/guineapig_audio/`   | Adaptér audia: I2S (mikrofon i reproduktor přes ES8311), pin zesilovače, nastavení kodeku ES8311 přes I2C (`espressif/esp_codec_dev`). Přehrávání na desce hrálo; nastavení kodeku a mikrofon **na desce nevyzkoušené**. |
 | `components/guineapig_wakeword/` | Detektor wake-up slova (microWakeWord): modely „Ahoj morče“ a záložní „Ahoj“ z `wakeword/models` vložené do firmwaru (vybírá klíč `wake_word` v NVS), TensorFlow Lite Micro a příznaky microfrontend. Zdroják detektoru nezná ESP-IDF a běží i v hostových testech. **Na desce nevyzkoušeno.** |
-| `components/guineapig_radio/` | Internetové rádio: stahování streamu a dekódování MP3/AAC (`espressif/esp_audio_codec`), převod na 16 kHz mono dělá jádro (`resampler.cpp`). **Na desce nevyzkoušeno.** |
+| `components/guineapig_radio/` | Internetové rádio: stahování streamu a dekódování MP3/AAC (`espressif/esp_audio_codec`), převod na 16 kHz mono dělá jádro (`resampler.cpp`). |
 | `components/guineapig_storage/` | Nastavení v NVS (Wi-Fi, adresa backendu, token). **Neladěno, vyžaduje desku (fáze 4).**                                                                                                                                                                                                                                |
 | `main/`                         | `app_main`: zapojení jádra a adaptérů, jedna smyčka událostí, tlačítko, piny desky (`board.hpp`), lokální zvuky z `assets/sounds/` vložené do firmwaru, `Kconfig.projbuild` s adresou backendu a nastavením poslechu.                                                                                                |
 | `host_tests/`                   | Samostatný CMake projekt bez ESP-IDF: testy jádra (doctest) proti `packages/protocol/fixtures`.                                                                                                                                                                                                                        |
@@ -200,7 +199,8 @@ stejně jako konverzace (`no_speech`, krátké kvíknutí).
 
 ## Aktualizace na dálku
 
-PRD 3.6, protokol `PROTOCOL.md` 4.7. **Na desce nevyzkoušeno.**
+PRD 3.6, protokol `PROTOCOL.md` 4.7. Na desce proběhla aktualizace 0.2.0 → 0.3.0 (Richard,
+23. 12. 2026); návrat k předchozí verzi jen v emulátoru.
 
 - Kdy stahovat, přepnout, potvrdit nebo vrátit: `guineapig_core/src/update.cpp` (hostové testy
   `test_update.cpp`). Stahování a zápis do flash: `guineapig_network/src/firmware_updater.cpp`.
@@ -212,7 +212,8 @@ PRD 3.6, protokol `PROTOCOL.md` 4.7. **Na desce nevyzkoušeno.**
 
 ## Internetové rádio
 
-PRD 3.5, protokol `PROTOCOL.md` 4.8, stavy `DEVICE.md`. **Na desce nevyzkoušeno.**
+PRD 3.5, protokol `PROTOCOL.md` 4.8, stavy `DEVICE.md`. Na desce hraje (Richard, 23. 12. 2026);
+výpadky streamu jsou ověřené jen v emulátoru.
 
 - `RadioPlayer` (`guineapig_radio/src/radio_player.cpp`) běží ve vlastní úloze: otevře stream,
   dekóduje ho a po 2 s zásoby začne plnit frontu přehrávání (nejvýš asi 8 s).
@@ -284,28 +285,19 @@ Ani tenhle postup zatím nikdo na desce nezkoušel.
 **Simulované nebo jen v testech:** síť, audio a čas v hostových testech jsou falešné
 implementace rozhraní z `ports.hpp`. Testy ověřují logiku jádra, ne hardware.
 
-**Neověřené, neladěné, vyžaduje desku (fáze 4):**
+**Běželo na desce (Richard, prosinec 2026):** start, kodek, tlačítko, lokální zvuky, Wi-Fi, TLS,
+konverzace s backendem, wake-up slovo „Ahoj morče“, hotspot s nastavením z mobilu, aktualizace na
+dálku 0.2.0 → 0.3.0 a rádio.
 
-- Firmware vůbec neběžel na desce: start, PSRAM, oddíly, velikosti zásobníků, paměť.
-- Audio: nastavení kodeku ES8311 (od 10. 12. 2026) je ověřené jen překladem; výchozí hlasitost
-  0 dB a zesílení mikrofonu 24 dB jsou odhad. Mikrofon nikdo nezkoušel. Formát I2S (Philips, 16 bit, mono, výchozí hodiny ESP-IDF), vzorkovací frekvence
-  16 kHz (XiaoZhi na této desce používá 24 kHz), zesílení, časování zesilovače (PA) a odhad
-  konce přehrávání (30 ms bez dalších dat) jsou nevyzkoušené předpoklady.
-- Tlačítko G41: předpoklad aktivní v nule s interním pull-upem, krátký stisk = událost
-  `button`. Dlouhý stisk ani režim nastavení nejsou.
-- Wi-Fi: jen připojení k síti z NVS s opakováním. Žádný provisioning portál, žádné hledání
-  známých sítí.
-- WebSocket: `esp_websocket_client` bez vlastního reconnectu (reconnect a backoff řídí jádro),
-  TLS přes balík kořenových CA z ESP-IDF. Zavření spojení blokuje smyčku až ~1 s. Chování při
-  výpadku Wi-Fi, TLS a skutečném backendu je nevyzkoušené.
-- Detektor ticha je jen práh hlasitosti (RMS bloku) jako v simulátoru, žádný VAD model.
-  Práh řeči, délka ticha a čekání na řeč nejsou vyzkoušené se skutečným mikrofonem; konverzace
-  (poslech další otázky po odpovědi) běží jen v hostových testech. Bez AEC by morče mohlo
-  slyšet dozvuk vlastní odpovědi jako řeč.
-- Wake-up slovo (od 10. 12. 2026) je ověřené jen v hostových testech na syntetických
-  nahrávkách a překladem; na desce ne (rychlost inference, práh, falešná spuštění).
-- Není AEC. Aktualizace na dálku a rádio jsou ověřené jen hostovými testy, překladem
-  a v emulátoru QEMU proti místnímu serveru bez TLS.
+**Na desce neověřené nebo neladěné:**
+
+- Časování zesilovače (PA) a odhad konce přehrávání (30 ms bez dalších dat) jsou předpoklady.
+- WebSocket: zavření spojení blokuje smyčku až ~1 s; chování při výpadku Wi-Fi nikdo cíleně
+  nezkoušel.
+- Detektor ticha je jen práh hlasitosti (RMS bloku) jako v simulátoru, žádný VAD model. Bez AEC by
+  morče mohlo slyšet dozvuk vlastní odpovědi jako řeč.
+- Záložní wake-up slovo „Ahoj“, falešná spuštění v běžném provozu a chování v plyši.
+- Návrat k předchozí verzi firmwaru a výpadky streamu rádia: jen hostové testy a emulátor QEMU.
 
 **Známé odchylky kodeku od TypeScriptu:** escape `\u0000` v řetězci, osamocené surrogate
 escapy (`\ud800`) a zanoření JSON hlubší než 1000 úrovní C++ odmítne, `JSON.parse` je přijme.

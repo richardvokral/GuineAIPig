@@ -226,6 +226,8 @@ persona,data,string,babicka
 Nebo hlasem: „Ahoj morče“ a po signálu „já jsem babička“. Morče odpoví už jako morče pro
 babičku a osobnost si uloží do klíče `persona`. Zpět na výchozí: „já jsem dítě“ (nebo kluk,
 holka). Osobnosti a jejich texty jsou v `apps/backend/src/providers/persona.ts`.
+**Osobnost nastavená v administraci webu (`/admin` → Hračky) má před touto hodnotou přednost**;
+volba hlasem se zapíše i tam.
 
 ## 9. Nastavení z mobilu a více Wi-Fi sítí
 
@@ -276,7 +278,8 @@ aktualizaci na dálku mohla dál běžet verze z druhého místa v paměti.
 
 ## 10. Přechod na aktualizace na dálku (jednou, přes USB)
 
-**Na desce nevyzkoušeno**; rozdělení paměti a návrat k předchozí verzi prošly v emulátoru.
+Přechod na 0.2.0 i aktualizace na 0.3.0 na dálku na desce prošly (Richard, 23. 12. 2026). Návrat
+k předchozí verzi je ověřený jen v emulátoru.
 
 Verze 0.2.0 a novější mají v paměti dvě místa pro firmware. Kdo má v desce verzi 0.1.0, musí
 jednou nahrát i nový zavaděč a rozdělení paměti. **Uložené nastavení (Wi-Fi, token, hesla)
@@ -294,6 +297,17 @@ Další verze už jdou na dálku: v administraci u vydané verze kliknout na **P
 o ní dozví při příštím připojení (oslovení, tlačítko, nejpozději za den), po 20 s klidu ji stáhne
 a potichu se restartuje. Když se nová verze do 10 minut nespojí s backendem nebo se mezitím
 vypne proud, vrátí se předchozí a administrace to ukáže; další pokus je nové potvrzení.
+
+## 11. Další hračka
+
+1. Kroky 1 až 5 s poslední vydanou verzí: nová deska nemá co ztratit, proto `merged-binary.bin`
+   od adresy 0x0.
+2. Oddíl 8: `nastaveni.txt` pro tenhle kus. V `/admin` vydat **vlastní token** a zvolit jiné
+   heslo `setup_pass`.
+3. Po prvním připojení se hračka sama objeví v `/admin` → **Hračky** jako „Hračka bez názvu“.
+   Pozná se podle posledních čtyř znaků ID, stejné má v názvu hotspotu. Pojmenovat a nastavit.
+
+Potvrzená verze firmwaru platí pro všechny hračky.
 
 ## Údaje o desce z dokumentace M5Stack
 

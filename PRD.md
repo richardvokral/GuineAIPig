@@ -36,7 +36,7 @@ Postavit cenově dostupného interaktivního plyšáka ve tvaru morčete. Hračk
 | Wi-Fi | Konfigurační portál v režimu vlastního hotspotu; uložené sítě v NVS | Žádná natvrdo zapsaná SSID ani hesla; přenos mezi domácnostmi bez přehrávání firmwaru. |
 | Backend | Node.js / TypeScript na **Railway**, websocket server | Dlouhodobá obousměrná spojení a streamované audio. Vercel už WebSockety umí, ale spojení končí s maximální délkou běhu funkce; Railway je podle dokumentace nechává otevřená neomezeně. Ping a reconnect jsou přesto povinné od fáze 1. |
 | Web | Next.js / TypeScript na Vercelu | Známý stack, snadné preview deploymenty a administrace. |
-| Databáze | Neon Postgres pro trvalou konfiguraci (poprvé pro potvrzenou verzi firmwaru, oddíl 3.6) | Známý stack. Bez databáze backend funguje dál, jen potvrzení verze nepřežije restart; žádná databáze jen pro samotnou konverzaci. |
+| Databáze | Neon Postgres pro trvalou konfiguraci (potvrzená verze firmwaru, oddíl 3.6; nastavení hraček, oddíl 3.4) | Známý stack. Bez databáze backend funguje dál, jen potvrzení verze nepřežije restart; žádná databáze jen pro samotnou konverzaci. |
 | Vývoj | GitHub monorepo `richardvokral/GuineAIPig`, cloudové AI agenty, GitHub Actions. **Commit vždy přímo do `main`.** | Jediný zdroj pravdy, opakovatelné buildy a automatické testy bez lokální instalace a hardwaru. Repozitář je veřejný, proto v něm nesmí být žádné klíče, hesla ani soukromé nahrávky. |
 | Simulace | Primárně virtuální morče v prohlížeči; Wokwi volitelně | Wokwi umí část ESP32-S3 a síťovou logiku, ale nesimuluje jeho I2S audio. Webový simulátor umožní testovat skutečnou konverzaci přes mikrofon a reproduktor počítače. |
 
@@ -106,6 +106,13 @@ XiaoZhi provozuje desku na 24 kHz pro vstup i výstup. Před psaním firmwaru pi
 - Při nenalezení známých sítí umožnit ruční vyvolání portálu; delší stisk tlačítka pro režim nastavení.
 - **Stavy signalizovat krátkými zvuky** (poslouchám, režim nastavení, offline, chyba). Deska nemá LED.
 - Webová administrace: stav online/offline, poslední spojení, testovací logy, osobnost, hlas, hlasitost a verze firmwaru (postupně).
+- **Nastavení každé hračky zvlášť** (počítat asi s pěti kusy). Hračku určuje identifikátor z MAC
+  adresy čipu, který posílá při každém připojení; v administraci jde pojmenovat.
+  - Bez nového firmwaru (hotovo): název, jméno, osobnost včetně vlastního popisu, hlas, tempo
+    řeči, výchozí rádio. Platí od další věty.
+  - S novým firmwarem (další krok, zatím neschválený): hlasitost, citlivost mikrofonu, délka
+    ticha, wake-up slovo a verze firmwaru pro jednotlivou hračku. Dnes jdou tyto hodnoty měnit
+    na stránce nastavení v hračce a hlasitost i hlasem.
 - Aktualizace firmwaru na dálku: oddíl 3.6. Neměnit síťová hesla přes backend.
 - Ukazatel stavu baterie pouze simulovaný, dokud není k dispozici reálná měřitelná telemetrie; běžná USB powerbanka nemusí stav zpřístupňovat.
 

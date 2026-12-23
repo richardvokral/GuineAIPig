@@ -2,6 +2,20 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 23. 12. 2026 — Nastavení každé hračky zvlášť
+
+Richard: víc věcí měnit na webu, nastavení patří ke konkrétní hračce (bude jich asi pět), pokud
+možno bez nahrávání firmwaru.
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Hračku určuje `client.id` (`atom-` + MAC adresa) | Posílá ho každý dosavadní firmware, nic se nemusí přidávat ani párovat. Poslední čtyři znaky jsou i v názvu hotspotu. |
+| Nejdřív jen to, co používá backend: název, jméno, osobnost, hlas, tempo, výchozí rádio | Funguje hned s firmwarem 0.3.0. Hlasitost, mikrofon a wake-up slovo jsou hodnoty v zařízení a potřebují novou zprávu a firmware. |
+| Nastavení se čte při začátku každé promluvy, ne při připojení | Změna platí od další věty. Čtení běží během mluvení, odpověď nezdržuje; po 3 s nebo při chybě databáze platí poslední známé hodnoty. |
+| Volba osobnosti hlasem se ukládá i do databáze; vlastní popis se hlasem přepnout nedá | Jediný zdroj pravdy je databáze. Náhodné „tady kluk“ by jinak zahodilo popis, který správce napsal. |
+| Vlastní popis nahrazuje jen osobnost, pravidla bezpečnosti platí vždy; věta „jsi plyšové morče“ v pravidlech je nově „jsi plyšová hračka“ | PRD 3.2. S popisem veverky by si prompt odporoval. |
+| Seznam hlasů z ElevenLabs `GET /v2/voices`, hlasy kategorie `premade` označené jako dočasné | Výběr místo opisování ID. Klíč s omezenými právy ho nemusí dostat, pak jde ID vložit ručně (elevenlabs.io/docs/api-reference/voices/search, 23. 12. 2026). |
+
 ## 22. 12. 2026 — Rádio, aktualizace firmwaru na dálku, veverka
 
 Richard: rádio a aktualizace zapsat do PRD a začít; novou verzi potvrzuje v administraci

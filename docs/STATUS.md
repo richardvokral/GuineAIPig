@@ -1,6 +1,6 @@
 # Stav projektu
 
-**Poslední aktualizace:** 22. 12. 2026  
+**Poslední aktualizace:** 23. 12. 2026  
 **Aktuální fáze:** 3 — Firmware v cloudu **hotová** (CI build a artefakty). **Fáze 4 začala:** firmware na desce startuje, tlačítko a lokální zvuk fungují. Fáze 2 hotová v simulátoru. **Fáze 1 hotová:** nasazeno na Vercelu, simulátor se skutečným mikrofonem a skutečnou AI (`AI_MODE=live`) funguje (ověřil Richard). Fáze 4+ potřebují desku. **Wake-up slovo „Ahoj morče“:** první model microWakeWord natrénovaný jen na syntetických hlasech, změřený a připravený k testu na PC; skutečnými hlasy ani na desce neověřený.
 
 ## Hotovo
@@ -365,6 +365,22 @@ nevyzkoušeno):**
 - **Neověřeno:** cokoli na desce, hlavně HTTPS stream při současném WebSocketu (paměť),
   plynulost na Wi-Fi, hlasitost rádia a rozpoznávání názvů stanic skutečným přepisem.
 
+**Ověřeno na desce (Richard, 23. 12. 2026, zpráva v chatu, bez logu):** aktualizace na dálku
+z 0.2.0 na 0.3.0 proběhla a rádio hraje. Nevíme, které stanice, jak dlouho, jak hračka rozumí
+názvům a jaká je volná paměť; návrat k předchozí verzi na desce nezkoušený.
+
+**Nastavení každé hračky zvlášť (23. 12. 2026, protokol 1.10.0, bez nového firmwaru):**
+- `/admin` → Hračky: název, jméno, osobnost (i vlastní popis), hlas, tempo řeči, výchozí rádio.
+  Platí od další věty. Hračky rozlišuje `client.id`, další kus se objeví sám po připojení.
+- Backend `apps/backend/src/devices.ts`, `GET`/`POST /devices` (`PROTOCOL.md` 9), uložení
+  v databázi pod klíči `toy.<id>`. Rozhodnutí v `docs/DECISIONS.md`.
+- Ověřeno testy: backend (dvě hračky zároveň, každá se svým nastavením, výpadek databáze, volba
+  hlasem), e2e úpravy v administraci, vzhled na počítači i mobilu. **Neověřeno:** na Vercelu
+  s Neonem a skutečnou hračkou, seznam hlasů se skutečným klíčem ElevenLabs.
+- **Návrh dalšího kroku (neschválený):** firmware 0.4.0, který z administrace převezme hlasitost,
+  citlivost mikrofonu, délku ticha a wake-up slovo, a potvrzení firmwaru jen pro vybranou hračku
+  (nejdřív vyzkoušet na testovacím kusu).
+
 ## Historie
 
 | Datum | Co se stalo |
@@ -401,3 +417,5 @@ nevyzkoušeno):**
 | 22. 12. 2026 | PRD 0.3: rádio, aktualizace firmwaru na dálku, veverka místo morčete. Hotspot na desce funguje (Richard). |
 | 22. 12. 2026 | Aktualizace firmwaru na dálku s potvrzením v administraci, protokol 1.8.0, firmware 0.2.0 (na desce nevyzkoušeno). |
 | 22. 12. 2026 | Internetové rádio: backend, simulátor i firmware 0.3.0, protokol 1.9.0 (na desce nevyzkoušeno). |
+| 23. 12. 2026 | Aktualizace na dálku 0.2.0 → 0.3.0 a rádio fungují na desce (Richard). |
+| 23. 12. 2026 | Nastavení každé hračky zvlášť v administraci (osobnost, hlas, tempo, rádio), protokol 1.10.0, bez nového firmwaru. |
