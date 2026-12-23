@@ -7,6 +7,11 @@ import { audioBytesToMs, msToAudioBytes } from '@guineaipig/protocol';
 
 /** Kolik zvuku má klient dostat napřed. Rychlý hlas ho vyrobí za zlomek téhle doby. */
 export const LEAD_MS = 400;
+/**
+ * O kolik zvuku smí být klient napřed. Fronta v zařízení pojme 32 s a co se nevejde, zahodí;
+ * delší odpověď se proto posílá průběžně, jak ji hračka přehrává.
+ */
+export const MAX_AHEAD_MS = 20_000;
 /** Pomalému hlasu se zásoba zvětšuje, ale déle než tohle se na ni nečeká. */
 const MAX_HOLD_MS = 1_500;
 /** Délka řeči podle textu (čeština, normální tempo); stačí hrubý odhad. */
@@ -34,6 +39,11 @@ export class Playout {
   private endsAt: number | undefined;
 
   constructor(private readonly now: () => number) {}
+
+  /** Jak dlouho s dalším zvukem počkat, aby se klientovi vešel do fronty. */
+  waitMs(): number {
+    return Math.max(0, (this.endsAt ?? 0) - this.now() - MAX_AHEAD_MS);
+  }
 
   /** Přibude řeč tohoto textu. */
   expect(text: string): void {

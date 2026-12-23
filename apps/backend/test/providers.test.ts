@@ -21,17 +21,18 @@ import {
   OpenAiTextToSpeech,
 } from '../src/providers/openai.js';
 import {
-  DEFAULT_PERSONALITY,
+  DEFAULT_BASE,
+  DEFAULT_PERSONA,
   FALLBACK_REPLY,
-  PERSONAS,
   detectPersona,
   finalizeReply,
   systemPrompt,
+  triggerKeys,
   truncateAtSentence,
 } from '../src/providers/persona.js';
-import { ProviderError, type TextToSpeech } from '../src/providers/types.js';
+import { ProviderError, type ChatInput, type TextToSpeech } from '../src/providers/types.js';
 import type { RunningServer } from '../src/server.js';
-import { start, TestClient, TEST_SECRET } from './helpers.js';
+import { DEDA, start, TestClient, TEST_SECRET, ZUZKA } from './helpers.js';
 
 const KEY = 'test-key-not-real';
 
@@ -267,7 +268,7 @@ describe('OpenAI', () => {
     expect(form(calls[0]!).getAll('languages[]')).toEqual([]);
   });
 
-  const llm = (overrides: Partial<Config['ai']['llm']> = {}) => ({
+  const llm = (overrides: Partial<Config['ai']['llm']> & { alwaysReasons?: boolean } = {}) => ({
     provider: 'openai' as const,
     model: 'gpt-6-luna',
     reasoningEffort: 'none' as const,
@@ -292,13 +293,7 @@ describe('OpenAI', () => {
         ],
       }),
     );
-    const chat = new OpenAiChatModel(
-      KEY,
-      llm(),
-      { name: 'Pepík', personality: undefined },
-      400,
-      fetchImpl,
-    );
+    const chat = new OpenAiChatModel(KEY, llm(), fetchImpl);
     const reply = await chat.reply(
       {
         history: [
@@ -306,6 +301,7 @@ describe('OpenAI', () => {
           { role: 'assistant', text: 'Ahoj!' },
         ],
         userText: 'Co jíš?',
+        name: 'Pepík',
       },
       { signal: signal() },
     );
@@ -340,13 +336,42 @@ describe('OpenAI', () => {
     const chat = new OpenAiChatModel(
       KEY,
       llm({ reasoningEffort: 'omit', fastMode: false }),
-      { name: undefined, personality: undefined },
-      400,
       fetchImpl,
     );
     await chat.reply({ history: [], userText: 'Ahoj' }, { signal: signal() });
     expect(body(calls[0]!)).not.toHaveProperty('reasoning');
     expect(body(calls[0]!)).not.toHaveProperty('service_tier');
+  });
+
+  it('lets the toy choose fast mode, reasoning and longer answers', async () => {
+    const answer = 'Dlouhá věta o dějinách. '.repeat(40).trim();
+    const { calls, fetchImpl } = fakeFetch(() =>
+      json({
+        status: 'completed',
+        output: [{ type: 'message', content: [{ type: 'output_text', text: answer }] }],
+      }),
+    );
+    const ask = (chat: OpenAiChatModel, input: Partial<ChatInput>) =>
+      chat.reply({ history: [], userText: 'Ahoj', ...input }, { signal: signal() });
+    const chat = new OpenAiChatModel(KEY, llm(), fetchImpl);
+    const long = await ask(chat, {
+      persona: { ...ZUZKA, maxChars: 800 },
+      fastMode: false,
+      reasoning: 'low',
+    });
+    expect(long.length).toBeGreaterThan(700);
+    expect(long.length).toBeLessThanOrEqual(800);
+    expect(body(calls[0]!)).toMatchObject({ reasoning: { effort: 'low' } });
+    expect(body(calls[0]!)).not.toHaveProperty('service_tier');
+    // Přemýšlení se počítá do stejného limitu jako text.
+    expect(body(calls[0]!).max_output_tokens).toBeGreaterThan(1_500);
+    expect((await ask(chat, { persona: ZUZKA })).length).toBeLessThanOrEqual(300);
+
+    // Model, který bez přemýšlení odpovídat neumí, by `none` odmítl.
+    await ask(new OpenAiChatModel(KEY, llm({ alwaysReasons: true }), fetchImpl), {
+      reasoning: 'none',
+    });
+    expect(body(calls[2]!)).toMatchObject({ reasoning: { effort: 'low' } });
   });
 
   it('answers a refusal with a safe fallback and reports empty incomplete output', async () => {
@@ -363,13 +388,7 @@ describe('OpenAI', () => {
       json({ status: 'failed', error: { message: 'boom' }, output: [] }),
     ];
     const { fetchImpl } = fakeFetch(() => replies.shift()!);
-    const chat = new OpenAiChatModel(
-      KEY,
-      llm(),
-      { name: undefined, personality: undefined },
-      400,
-      fetchImpl,
-    );
+    const chat = new OpenAiChatModel(KEY, llm(), fetchImpl);
     const ask = () => chat.reply({ history: [], userText: 'x' }, { signal: signal() });
     expect(await ask()).toBe(FALLBACK_REPLY);
     await expect(ask()).rejects.toThrow('incomplete (max_output_tokens)');
@@ -431,8 +450,6 @@ describe('OpenAI streaming', () => {
         maxOutputTokens: 100,
         fastMode: true,
       },
-      { name: undefined, personality: undefined },
-      300,
       fetchImpl,
     );
   const collect = async (chunks: AsyncIterable<string>): Promise<string> => {
@@ -451,14 +468,14 @@ describe('OpenAI streaming', () => {
     );
     const text = await collect(
       chatModel(fetchImpl).replyStream(
-        { history: [], userText: 'Ahoj', persona: 'babicka' },
+        { history: [], userText: 'Ahoj', persona: ZUZKA },
         { signal: new AbortController().signal },
       ),
     );
     expect(text).toBe('Ahoj, babičko!');
     const sent = body(calls[0] as Call);
     expect(sent.stream).toBe(true);
-    expect(String(sent.instructions)).toContain('babičko');
+    expect(String(sent.instructions)).toContain('miluješ šachy');
   });
 
   it('fails when the stream reports a failure or ends incomplete without text', async () => {
@@ -485,39 +502,71 @@ describe('OpenAI streaming', () => {
 });
 
 describe('persona', () => {
-  it('builds a prompt for a named persona and keeps the safety rules', () => {
-    const prompt = systemPrompt({ persona: 'babicka', personality: 'Jsi líné.', maxChars: 300 });
-    expect(prompt).toContain('babičko');
+  it('builds a prompt from the persona, the common base and the fixed rules', () => {
+    const prompt = systemPrompt({ persona: ZUZKA });
+    expect(prompt).toContain('miluješ šachy');
+    expect(prompt).toContain(DEFAULT_BASE);
+    expect(prompt).toContain('Mluvíš s dospělým člověkem');
+    expect(prompt).toContain('Nepředstírej, že jsi člověk');
     expect(prompt).toContain('První věta je krátká');
-    expect(prompt).not.toContain('Jsi líné.');
-    expect(prompt).not.toContain('jako pro předškoláka');
-    expect(prompt).toContain('osobní údaje');
-    expect(systemPrompt({ persona: 'neznama', maxChars: 300 })).toBe(
-      systemPrompt({ maxChars: 300 }),
-    );
-  });
-
-  it('recognises "já jsem babička" only as a short introduction', () => {
-    expect(detectPersona('Ahoj morče, já jsem babička.')).toBe('babicka');
-    expect(detectPersona('Tady babi!')).toBe('babicka');
-    expect(detectPersona('Já jsem holka.')).toBe('default');
-    expect(detectPersona('Já jsem dnes byla u babičky.')).toBeUndefined();
-    expect(detectPersona('Babička peče buchty.')).toBeUndefined();
-    expect(detectPersona('Já jsem babička a ty jsi kdo?')).toBeUndefined();
-    expect(detectPersona('Kde je babička?')).toBeUndefined();
-  });
-
-  it('every persona has an id that fits the protocol', () => {
-    for (const id of Object.keys(PERSONAS)) expect(id).toMatch(/^[a-z0-9_]{1,32}$/);
-  });
-
-  it('keeps the safety rules when the personality is replaced', () => {
-    const prompt = systemPrompt({ personality: 'Jsi líné morče.', maxChars: 300 });
-    expect(prompt).toContain('Jsi líné morče.');
-    expect(prompt).not.toContain(DEFAULT_PERSONALITY);
-    expect(prompt).toContain('osobní údaje');
     expect(prompt).toContain('Nejvýš 300 znaků.');
-    expect(systemPrompt({ maxChars: 300 })).toContain(DEFAULT_PERSONALITY);
+    expect(systemPrompt({})).toContain(DEFAULT_PERSONA.text);
+  });
+
+  it('keeps the rules when the base, the name or the audience changes', () => {
+    const prompt = systemPrompt({
+      persona: { ...ZUZKA, audience: 'child' },
+      base: 'Jsi líná.',
+      name: 'Rezka',
+    });
+    expect(prompt).toContain('Jmenuješ se Rezka. Jsi společnice Zuzky');
+    expect(prompt).not.toContain('Jmenuješ se Veverka');
+    expect(prompt).toContain('Jsi líná.');
+    expect(prompt).not.toContain(DEFAULT_BASE);
+    expect(prompt).toContain('Mluvíš s dítětem');
+    expect(prompt).toContain('osobní údaje');
+  });
+
+  it('switches only on a short introduction or an explicit change', () => {
+    const personas = [DEFAULT_PERSONA, ZUZKA, DEDA];
+    const detect = (text: string, nameIsEnough = false) =>
+      detectPersona(text, personas, nameIsEnough);
+    for (const text of [
+      'Já jsem Zuzka.',
+      'Ahoj veverko, já jsem Zuzana!',
+      'Tady Zuzka.',
+      'Jmenuju se Zuzka.',
+      'Vylosovala si tě Zuzka.',
+      'Přepni na Zuzku.',
+      'Změň osobnost na Zuzku.',
+    ]) {
+      expect(detect(text), text).toBe('zuzka');
+    }
+    // Přepis si pravopisem jména není jistý.
+    expect(detect('Já jsem Tommi.')).toBe('deda');
+    expect(detect('Já jsem děda.')).toBe('deda');
+    for (const text of [
+      'Já jsem dnes byla u Zuzky.',
+      'Zuzka peče buchty.',
+      'Já jsem Zuzka a ty jsi kdo?',
+      'Kde je Zuzka?',
+      'Já jsem Zuzka, tady děda.',
+      'Já jsem Karel.',
+      'Zuzka.',
+      'Změň stanici.',
+    ]) {
+      expect(detect(text), text).toBeUndefined();
+    }
+    expect(detect('Změň osobnost!')).toBe('default');
+    // Výchozí osobnost se na jméno ptá, stačí ho říct samotné.
+    expect(detect('Zuzka.', true)).toBe('zuzka');
+    expect(detect('Zuzka peče buchty.', true)).toBeUndefined();
+  });
+
+  it('refuses words that would switch by accident', () => {
+    for (const trigger of ['ahoj', 'jsem', 'osobnost', 'moje milá', '!']) {
+      expect(triggerKeys(trigger), trigger).toEqual([]);
+    }
   });
 
   it('strips formatting and emoji for speech', () => {

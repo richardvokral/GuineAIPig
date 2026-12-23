@@ -4,15 +4,42 @@ import {
   decodeServerMessage,
   pcm16ToBytes,
   type Limits,
+  type PersonaDefinition,
   type ServerMessage,
 } from '@guineaipig/protocol';
 import { loadConfig, type Config } from '../src/config.js';
 import { silentLogger } from '../src/logger.js';
 import { createMockProviders } from '../src/providers/mock.js';
 import type { Providers } from '../src/providers/types.js';
+import { MemorySettings } from '../src/settings.js';
 import { startServer, type RunningServer, type ServerDeps } from '../src/server.js';
 
 export const TEST_SECRET = 'test-secret-that-is-at-least-32-chars-long';
+
+/** Smyšlené osobnosti; skutečné jsou jen v databázi. */
+export const ZUZKA: PersonaDefinition = {
+  id: 'zuzka',
+  label: 'Zuzka',
+  triggers: ['Zuzka', 'Zuzana'],
+  text: 'Jmenuješ se Veverka. Jsi společnice Zuzky a miluješ šachy.',
+  audience: 'adult',
+  maxChars: 300,
+};
+export const DEDA: PersonaDefinition = {
+  ...ZUZKA,
+  id: 'deda',
+  label: 'Děda',
+  triggers: ['děda', 'Tomy'],
+};
+
+/** Úložiště, ve kterém už osobnosti jsou. */
+export async function settingsWith(...personas: PersonaDefinition[]): Promise<MemorySettings> {
+  const settings = new MemorySettings();
+  for (const persona of personas) {
+    await settings.set(`shared.persona.${persona.id}`, { persona });
+  }
+  return settings;
+}
 
 export function testConfig(overrides: Partial<Config> = {}, limits: Partial<Limits> = {}): Config {
   return {

@@ -1,8 +1,9 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useId, useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import type { DeviceInfo, DeviceOption, DeviceSettings, DevicesStatus } from '@guineaipig/protocol';
+import { Choice, Field, errorText, postJson } from './form';
 
 const date = (iso: string) => new Date(iso).toLocaleString('cs-CZ', { timeZone: 'Europe/Prague' });
 
@@ -13,89 +14,49 @@ const FIELDS = [
   'label',
   'name',
   'persona',
-  'personality',
-  'audience',
   'voice',
   'speed',
   'station',
   'sttModel',
   'llmModel',
   'ttsModel',
+  'fastMode',
+  'reasoning',
 ] as const satisfies ReadonlyArray<keyof DeviceSettings>;
 
 function toDraft(settings: DeviceSettings): Draft {
   return Object.fromEntries(FIELDS.map((key) => [key, String(settings[key] ?? '')])) as Draft;
 }
 
+function parse(key: keyof DeviceSettings, value: string): string | number | boolean {
+  if (key === 'speed') return Number(value.replace(',', '.'));
+  return key === 'fastMode' ? value === 'true' : value;
+}
+
 function toSettings(draft: Draft): DeviceSettings {
   const filled = FIELDS.flatMap((key) => {
     const value = draft[key].trim();
     if (value === '') return [];
-    return [[key, key === 'speed' ? Number(value.replace(',', '.')) : value]];
+    return [[key, parse(key, value)] as const];
   });
-  return Object.fromEntries(filled) as DeviceSettings;
-}
-
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string | undefined;
-  children: (id: string) => ReactNode;
-}) {
-  const id = useId();
-  return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      {children(id)}
-      {hint && <p className="hint">{hint}</p>}
-    </div>
-  );
-}
-
-function Choice({
-  id,
-  value,
-  empty,
-  options,
-  onChange,
-}: {
-  id: string;
-  value: string;
-  /** Popis volby „nenastaveno“. */
-  empty: string;
-  options: DeviceOption[];
-  onChange: (value: string) => void;
-}) {
-  const known = value === '' || options.some((option) => option.id === value);
-  return (
-    <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">{empty}</option>
-      {!known && <option value={value}>{value} (není v seznamu)</option>}
-      {options.map((option) => (
-        <option key={option.id} value={option.id}>
-          {option.label}
-        </option>
-      ))}
-    </select>
-  );
+  return Object.fromEntries(filled);
 }
 
 function DeviceForm({
   device,
+  personas,
   status,
   onSaved,
 }: {
   device: DeviceInfo;
+  personas: DeviceOption[];
   status: DevicesStatus;
   onSaved: (status: DevicesStatus) => void;
 }) {
   const [draft, setDraft] = useState(() => toDraft(device.settings));
   const [state, setState] = useState<'idle' | 'busy' | 'saved'>('idle');
   const [error, setError] = useState<string | undefined>();
-  const { personas, voices, stations, models } = status.options;
+  const { voices, stations, models, fastMode } = status.options;
   const set = (key: keyof DeviceSettings) => (value: string) => {
     setDraft((current) => ({ ...current, [key]: value }));
     setState('idle');
@@ -105,17 +66,10 @@ function DeviceForm({
     setState('busy');
     setError(undefined);
     try {
-      const res = await fetch('/api/devices', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ id: device.id, settings: toSettings(draft) }),
-      });
-      const body = (await res.json()) as DevicesStatus & { error?: string };
-      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-      onSaved(body);
+      onSaved(await postJson('/api/devices', { id: device.id, settings: toSettings(draft) }));
       setState('saved');
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
       setState('idle');
     }
   }
@@ -138,7 +92,7 @@ function DeviceForm({
             />
           )}
         </Field>
-        <Field label="Jak se hračka jmenuje" hint="Prázdné = výchozí jméno backendu.">
+        <Field label="Jak se hračka jmenuje" hint="Prázdné = jméno z popisu osobnosti.">
           {(id) => (
             <input
               id={id}
@@ -148,57 +102,17 @@ function DeviceForm({
             />
           )}
         </Field>
-        <Field
-          label="Osobnost"
-          hint={
-            draft.persona === 'custom'
-              ? 'Hlasem ji nejde přepnout.'
-              : 'Jde přepnout i hlasem, třeba „já jsem babička“.'
-          }
-        >
+        <Field label="Osobnost" hint="Přepíná se i hlasem, texty jsou v části Osobnosti.">
           {(id) => (
             <Choice
               id={id}
               value={draft.persona}
-              empty="Podle hračky"
-              options={personas}
+              empty={personas[0]?.label ?? 'Výchozí'}
+              options={personas.slice(1)}
               onChange={set('persona')}
             />
           )}
         </Field>
-        {draft.persona === 'custom' && (
-          <Field label="S kým mluví">
-            {(id) => (
-              <Choice
-                id={id}
-                value={draft.audience === 'child' ? 'child' : ''}
-                empty="S dospělým"
-                options={[{ id: 'child', label: 'S dítětem' }]}
-                onChange={set('audience')}
-              />
-            )}
-          </Field>
-        )}
-        {draft.persona === 'custom' && (
-          <div className="field-wide">
-            <Field
-              label="Popis osobnosti"
-              hint="Kdo hračka je, co má ráda, jak mluví a co ví o tom, komu patří. Pravidla bezpečnosti platí vždy."
-            >
-              {(id) => (
-                <textarea
-                  id={id}
-                  rows={5}
-                  maxLength={1500}
-                  required
-                  placeholder="Jsi zvědavá veverka, která bydlí na poličce…"
-                  value={draft.personality}
-                  onChange={(e) => set('personality')(e.target.value)}
-                />
-              )}
-            </Field>
-          </div>
-        )}
         <Field
           label="Hlas"
           hint={
@@ -267,6 +181,38 @@ function DeviceForm({
             )}
           </Field>
         ))}
+        <Field
+          label="Zrychlený režim (fast mode)"
+          hint="Odpověď začne dřív, model stojí dvojnásobek."
+        >
+          {(id) => (
+            <Choice
+              id={id}
+              value={draft.fastMode}
+              empty={`Výchozí (${fastMode ? 'ano' : 'ne'})`}
+              options={[
+                { id: 'true', label: 'Ano' },
+                { id: 'false', label: 'Ne' },
+              ]}
+              onChange={set('fastMode')}
+            />
+          )}
+        </Field>
+        <Field label="Přemýšlení modelu" hint="Víc přemýšlení = lepší odpověď, ale později.">
+          {(id) => (
+            <Choice
+              id={id}
+              value={draft.reasoning}
+              empty="Výchozí"
+              options={[
+                { id: 'none', label: 'Žádné (6.2 Sol: aspoň krátké)' },
+                { id: 'low', label: 'Krátké' },
+                { id: 'medium', label: 'Střední' },
+              ]}
+              onChange={set('reasoning')}
+            />
+          )}
+        </Field>
       </div>
       {error && <p className="error-text">Nepodařilo se uložit: {error}</p>}
       <div className="row">
@@ -318,7 +264,13 @@ export function Devices({ initial }: { initial: DevicesStatus }) {
               firmware {device.version}, naposledy {date(device.lastSeenAt)}
             </span>
           </summary>
-          <DeviceForm device={device} status={status} onSaved={saved} />
+          <DeviceForm
+            device={device}
+            // Osobnosti se mění i jinde na stránce, po obnovení přijdou v `initial`.
+            personas={initial.options.personas}
+            status={status}
+            onSaved={saved}
+          />
         </details>
       ))}
     </section>

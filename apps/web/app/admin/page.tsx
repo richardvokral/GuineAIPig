@@ -5,10 +5,12 @@ import type {
   ExchangesStatus,
   FirmwareStatus,
   HealthResponse,
+  SharedStatus,
 } from '@guineaipig/protocol';
 import { Devices } from '@/components/Devices';
 import { DeviceSetup } from '@/components/DeviceSetup';
 import { FirmwareUpdates } from '@/components/FirmwareUpdates';
+import { Shared } from '@/components/Shared';
 import { Speed } from '@/components/Speed';
 import { adminStatusHeaders, backendHttpBase, DEFAULT_BACKEND_WS_URL } from '@/lib/web-config';
 
@@ -95,23 +97,23 @@ function Usage({ status, names }: { status: BackendStatus; names: Record<string,
           </dd>
         </dl>
         <p className="muted">
-          Tohle jsou výchozí modely. Každé hračce jdou modely, hlas i tempo nastavit zvlášť v části
-          Hračky. Výchozí hodnoty se mění proměnnými backendu <code>AI_MODE</code>,{' '}
-          <code>STT_PROVIDER</code>, <code>TTS_PROVIDER</code>, <code>*_MODEL</code> a{' '}
-          <code>TTS_VOICE</code>
+          Tohle jsou výchozí modely. Každé hračce jdou modely, hlas, tempo i zrychlený režim
+          nastavit zvlášť v části Hračky. Výchozí hodnoty se mění proměnnými backendu{' '}
+          <code>AI_MODE</code>, <code>STT_PROVIDER</code>, <code>TTS_PROVIDER</code>,{' '}
+          <code>*_MODEL</code> a <code>TTS_VOICE</code>
           (docs/DEPLOYMENT.md). Bez <code>TTS_VOICE</code> mluví ElevenLabs dočasným hlasem Jessica,
           který končí 31. 12. 2026.
         </p>
       </section>
       <section className="card">
-        <h2>Limity</h2>
+        <h2>Platné limity</h2>
         <dl className="facts">
           <dt>Promluva</dt>
           <dd>
             {s(limits.minUtteranceMs)} až {s(limits.maxUtteranceMs)}
           </dd>
           <dt>Odpověď</dt>
-          <dd>nejvýš {s(limits.maxResponseMs)}</dd>
+          <dd>podle osobnosti, nejvýš {s(limits.maxResponseMs)}</dd>
           <dt>Zpracování</dt>
           <dd>timeout {s(limits.processingTimeoutMs)}</dd>
           <dt>Výměn za minutu</dt>
@@ -132,9 +134,9 @@ function Usage({ status, names }: { status: BackendStatus; names: Record<string,
           </dd>
         </dl>
         <p className="muted">
-          Mění se proměnnými prostředí backendu: <code>MAX_UTTERANCE_MS</code>,{' '}
-          <code>MAX_RESPONSE_MS</code>, <code>MAX_EXCHANGES_PER_MINUTE</code>,{' '}
-          <code>DAILY_EXCHANGE_LIMIT</code>, <code>IDLE_DISCONNECT_MS</code>,{' '}
+          Počty výměn se mění v části Limity pro všechny hračky, délka odpovědi u osobnosti. Zbytek
+          jsou technické hodnoty, na kterých závisí spojení a cena: proměnné prostředí backendu{' '}
+          <code>MAX_UTTERANCE_MS</code>, <code>IDLE_DISCONNECT_MS</code> a{' '}
           <code>MAX_CONNECTION_MS</code>.
         </p>
       </section>
@@ -179,12 +181,13 @@ export default async function AdminPage() {
   const wsUrl = process.env.BACKEND_WS_URL || DEFAULT_BACKEND_WS_URL;
   const base = backendHttpBase(wsUrl);
   const adminHeaders = await adminStatusHeaders(process.env);
-  const [health, status, firmware, devices, exchanges] = await Promise.all([
+  const [health, status, firmware, devices, shared, exchanges] = await Promise.all([
     fetchJson<HealthResponse>(`${base}/healthz`),
     fetchJson<BackendStatus>(`${base}/status`, adminHeaders),
     // Delší čas: databáze se po nečinnosti probouzí a seznam verzí je na GitHubu.
     fetchJson<FirmwareStatus>(`${base}/firmware`, adminHeaders, 15_000),
     fetchJson<DevicesStatus>(`${base}/devices`, adminHeaders, 15_000),
+    fetchJson<SharedStatus>(`${base}/shared`, adminHeaders, 15_000),
     fetchJson<ExchangesStatus>(`${base}/exchanges`, adminHeaders, 15_000),
   ]);
   const h = health.data;
@@ -201,7 +204,9 @@ export default async function AdminPage() {
     <div className="admin">
       <section className="card">
         <h1>Administrace</h1>
-        <p className="muted">Nastavení hraček, verze firmwaru, stav backendu, spotřeba a limity.</p>
+        <p className="muted">
+          Nastavení hraček, osobnosti, verze firmwaru, stav backendu, spotřeba a limity.
+        </p>
       </section>
       <section className="card">
         <h2>Backend</h2>
@@ -254,6 +259,16 @@ export default async function AdminPage() {
           <section className="card">
             <h2>Hračky</h2>
             <p className="error-text">Přehled /devices: {devices.error}</p>
+          </section>
+        )
+      )}
+      {shared.data ? (
+        <Shared initial={shared.data} />
+      ) : (
+        h && (
+          <section className="card">
+            <h2>Osobnosti</h2>
+            <p className="error-text">Přehled /shared: {shared.error}</p>
           </section>
         )
       )}

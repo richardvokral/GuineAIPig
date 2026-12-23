@@ -80,8 +80,8 @@ export class MockChatModel implements ChatModel {
     const make = MOCK_REPLIES[turn % MOCK_REPLIES.length] ?? MOCK_REPLIES[0];
     // Jiná než výchozí osobnost je v simulované odpovědi vidět.
     const persona =
-      input.persona !== undefined && input.persona !== DEFAULT_PERSONA_ID
-        ? `Osobnost ${input.persona}. `
+      input.persona !== undefined && input.persona.id !== DEFAULT_PERSONA_ID
+        ? `Osobnost ${input.persona.id}. `
         : '';
     return persona + make(input.userText);
   }

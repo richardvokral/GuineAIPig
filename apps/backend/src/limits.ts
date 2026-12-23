@@ -1,9 +1,9 @@
-/** Klouzavé okno: nejvýš `max` událostí za `windowMs` pro každý klíč. */
+/** Klouzavé okno: nejvýš `max` událostí za `windowMs` pro každý klíč. Limit jde měnit za běhu. */
 export class RateLimiter {
   private readonly events = new Map<string, number[]>();
 
   constructor(
-    private readonly max: number,
+    private readonly max: () => number,
     private readonly windowMs: number,
     private readonly now: () => number = Date.now,
   ) {}
@@ -12,7 +12,7 @@ export class RateLimiter {
   tryConsume(key: string): boolean {
     const t = this.now();
     const recent = (this.events.get(key) ?? []).filter((x) => t - x < this.windowMs);
-    if (recent.length >= this.max) {
+    if (recent.length >= this.max()) {
       this.events.set(key, recent);
       return false;
     }
@@ -28,7 +28,7 @@ export class DailyBudget {
   private used = 0;
 
   constructor(
-    readonly limit: number,
+    private readonly limit: () => number,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -42,7 +42,7 @@ export class DailyBudget {
 
   get remaining(): number {
     this.roll();
-    return Math.max(0, this.limit - this.used);
+    return Math.max(0, this.limit() - this.used);
   }
 
   /** Výměny započtené dnes. */
@@ -53,7 +53,7 @@ export class DailyBudget {
 
   tryConsume(): boolean {
     this.roll();
-    if (this.used >= this.limit) return false;
+    if (this.used >= this.limit()) return false;
     this.used++;
     return true;
   }

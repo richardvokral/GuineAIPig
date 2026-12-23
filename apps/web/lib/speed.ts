@@ -18,6 +18,7 @@ export interface SpeedGroup {
   clientId: string | undefined;
   models: ExchangeRecord['models'];
   voice: string | undefined;
+  fastMode: boolean | undefined;
   count: number;
   /** Průměry v ms. */
   firstAudioMs: number;
@@ -40,7 +41,7 @@ export function groupBySpeed(records: readonly ExchangeRecord[]): SpeedGroup[] {
     if (record.firstAudioMs === undefined) continue;
     const { stt, llm, tts } = record.models;
     const who = record.kind === 'device' ? record.clientId : '';
-    const key = [who, stt, llm, tts, record.voice ?? ''].join('|');
+    const key = [who, stt, llm, tts, record.voice ?? '', record.fastMode ?? ''].join('|');
     groups.set(key, [...(groups.get(key) ?? []), record]);
   }
   return [...groups].map(([key, items]) => {
@@ -52,6 +53,7 @@ export function groupBySpeed(records: readonly ExchangeRecord[]): SpeedGroup[] {
       clientId: latest.kind === 'device' ? latest.clientId : undefined,
       models: latest.models,
       voice: latest.voice,
+      fastMode: latest.fastMode,
       count: items.length,
       firstAudioMs: average(first),
       phases: Object.fromEntries(

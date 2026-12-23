@@ -28,11 +28,20 @@ interface Labels {
 }
 
 function describe(
-  { models, voice }: Pick<ExchangeRecord, 'models'> & { voice?: string | undefined },
+  {
+    models,
+    voice,
+    fastMode,
+  }: Pick<ExchangeRecord, 'models'> & {
+    voice?: string | undefined;
+    fastMode?: boolean | undefined;
+  },
   voices: Labels['voices'],
 ) {
   const speaker = voice === undefined ? 'výchozí hlas' : `hlas ${voices[voice] ?? voice}`;
-  return `${model(models.stt)}, ${model(models.llm)}, ${model(models.tts)}, ${speaker}`;
+  const parts = [model(models.stt), model(models.llm), model(models.tts), speaker];
+  if (fastMode !== undefined) parts.push(`zrychlený režim ${fastMode ? 'zapnutý' : 'vypnutý'}`);
+  return parts.join(', ');
 }
 
 function Bar({ group, scaleMs }: { group: SpeedGroup; scaleMs: number }) {

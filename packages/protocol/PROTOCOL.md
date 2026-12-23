@@ -161,22 +161,24 @@ Pravidla:
 3. Bez sítě zařízení po wake-up slovu přehraje náhodný zvuk z `squeak`, `squeak_long`, `purr`
    (stavový automat zařízení, `DEVICE.md`).
 
-### 4.5 Osobnost morčete
+### 4.5 Osobnost hračky
 
-Backend má pojmenované osobnosti (prompty pro LLM); protokol přenáší jen jejich identifikátor
-(1–32 znaků `[a-z0-9_]`, od 1.7.0). Osobnost si pamatuje **klient**. U zařízení ji od 1.10.0 drží
-i backend v nastavení hračky (oddíl 9) a jeho hodnota má přednost před `hello.persona`.
+Backend má pojmenované osobnosti (prompty pro LLM, od 1.12.0 v databázi a společné všem hračkám,
+oddíl 9); protokol přenáší jen jejich identifikátor (1–32 znaků `[a-z0-9_]`, od 1.7.0). Osobnost si
+pamatuje **klient**. U zařízení ji od 1.10.0 drží i backend v nastavení hračky (oddíl 9). Backend
+s databází se řídí jen svým nastavením, `hello.persona` platí pro simulátor a backend bez databáze.
 
 1. Klient posílá uloženou osobnost v `hello.persona`. Bez pole nebo s neznámým identifikátorem
    platí výchozí osobnost (`default`).
-2. Změnu rozpozná backend z přepisu: krátká věta „já jsem babička“ přepne na osobnost, která
-   má slovo „babička“ mezi spouštěči. Odpověď na tuto větu už tvoří nová osobnost a její
+2. Změnu rozpozná backend z přepisu: krátká věta „já jsem Zuzka“, „tady Zuzka“, „jmenuju se
+   Zuzka“, „vylosovala si tě Zuzka“ nebo „přepni na Zuzku“ přepne na osobnost, která má slovo
+   „Zuzka“ mezi spouštěči. Výchozí osobnost se na jméno ptá, stačí jí proto jméno samotné. „Změň
+   osobnost“ bez jména vrátí výchozí. Odpověď na tuto větu už tvoří nová osobnost a její
    `response_start` nese pole `persona`.
 3. Klient si `response_start.persona` uloží (zařízení do NVS, klíč `persona`) a příště ji pošle
    v `hello`. Starší klient pole ignoruje; osobnost pak platí jen do konce spojení.
 4. Při změně osobnosti backend zahodí krátkodobý kontext konverzace.
-5. Volbu hlasem backend u zařízení uloží i do nastavení hračky. Osobnost `custom` (vlastní popis
-   z administrace) hlasem přepnout nejde a klientovi se její identifikátor neposílá.
+5. Volbu hlasem backend u zařízení uloží i do nastavení hračky.
 
 ### 4.6 Odpověď po částech
 
@@ -246,7 +248,7 @@ Backend je posílá ve `welcome.limits` a sám je vynucuje. Výchozí hodnoty:
 | `minUtteranceMs` | 300 | `audio_too_short` |
 | `audioIdleTimeoutMs` | 5 000 | Během nahrávání žádný rámec ani `audio_end`: `timeout` |
 | `processingTimeoutMs` | 20 000 | Od `audio_end` do `response_start`: `timeout` |
-| `maxResponseMs` | 30 000 | Delší odpověď backend usekne (bez chyby) |
+| `maxResponseMs` | 30 000, backend posílá 80 000 | Delší odpověď backend usekne (bez chyby). Audio posílá nejvýš asi 20 s před přehráváním, aby se zařízení vešlo do fronty (32 s). |
 | `pingIntervalMs` | 15 000 | Interval `ping` v obou směrech |
 | `connectionTimeoutMs` | 45 000 | Backend od klienta nic nepřijal: zavření 4004. Klient bez `pong` do 10 s spojení zavře a připojí se znovu. |
 | `maxExchangesPerMinute` | 10 | `rate_limited` |
@@ -255,8 +257,9 @@ Backend je posílá ve `welcome.limits` a sám je vynucuje. Výchozí hodnoty:
 
 Denní limit výměn celého backendu (`DAILY_EXCHANGE_LIMIT`) vrací `daily_limit_reached`.
 Nastavitelné proměnnými prostředí backendu: `MAX_UTTERANCE_MS` (3 000–30 000),
-`MAX_RESPONSE_MS` (5 000–60 000), `MAX_EXCHANGES_PER_MINUTE`, `DAILY_EXCHANGE_LIMIT`. Klient se
-vždy řídí hodnotami z `welcome.limits`.
+`MAX_EXCHANGES_PER_MINUTE`, `DAILY_EXCHANGE_LIMIT`. Oba počty výměn jde od 1.12.0 změnit
+i v administraci (oddíl 9), ta má přednost a platí hned; `welcome` je pak neukazuje. Délku odpovědi
+určuje osobnost ve znacích. Klient se vždy řídí hodnotami z `welcome.limits`.
 
 ## 6. Chybové kódy
 
@@ -347,17 +350,20 @@ Vedle WebSocketu má backend HTTP endpointy (typy v `src/http.ts`):
 | `POST /firmware` | jako `/status` | Tělo `{"version": "0.3.0"}` potvrdí vydanou verzi, `{"version": null}` potvrzení zruší. Odpověď jako `GET`. Nevydaná verze = 404. |
 | `GET /devices` | jako `/status` | Hračky, které se už někdy připojily, nastavení každé z nich a možnosti (osobnosti, hlasy, stanice, modely). Od 1.10.0. |
 | `POST /devices` | jako `/status` | Tělo `{"id": "atom-…", "settings": {…}}` nahradí celé nastavení hračky; chybějící pole = výchozí hodnota. Odpověď jako `GET`. Neplatná hodnota = 400, hračka, která se nikdy nepřipojila = 404. |
+| `GET /shared` | jako `/status` | Osobnosti společné všem hračkám, jejich společný základ a limity výměn (typ `SharedStatus`). Od 1.12.0. |
+| `POST /shared` | jako `/status` | Jedna změna: `{"persona": {…}}` uloží osobnost, `{"deletePersona": "id"}` ji smaže (u výchozí vrátí původní text), `{"common": {…}}` nahradí společný základ a limity. Odpověď jako `GET`. Neplatná hodnota nebo slovo, které už má jiná osobnost = 400. |
 | `GET /exchanges` | jako `/status` | Časy posledních 500 výměn, nejnovější první (typ `ExchangeRecord`): fáze odpovědi, použité modely a hlas, výsledek, kolikrát klientovi došel zvuk. Od 1.11.0. |
 
 `/status` ani `/exchanges` neobsahují přepisy ani odpovědi. Statistiky v `/status` jsou jen
-v paměti procesu. Potvrzená verze, hlášení zařízení, nastavení hraček a časy výměn (nejvýš 20 000)
+v paměti procesu. Potvrzená verze, hlášení zařízení, nastavení hraček, osobnosti a časy výměn (nejvýš 20 000)
 jsou v databázi (`DATABASE_URL`), bez ní také jen v paměti.
 
 **Nastavení hračky** (od 1.10.0, typ `DeviceSettings`): `label` (název v administraci), `name`,
-`persona`, `personality` a `audience` (jen s osobností `custom`), `voice`, `speed`, `station`
-a od 1.11.0 `sttModel`, `llmModel` a `ttsModel` (ID `poskytovatel:model` z nabídky).
+`persona`, `voice`, `speed`, `station`, od 1.11.0 `sttModel`, `llmModel` a `ttsModel` (ID
+`poskytovatel:model` z nabídky) a od 1.12.0 `fastMode` (zrychlený režim LLM) a `reasoning` (jak
+dlouho LLM přemýšlí). Pole `personality` a `audience` z verze 1.10.0 nahradily osobnosti v `/shared`.
 Hračku určuje `client.id`; Atom ho skládá z MAC adresy čipu. Hodnoty používá jen backend, zařízení
 je nedostává, proto fungují s každou verzí firmwaru. Backend je čte při každém `audio_start`
-zařízení, takže změna platí od další promluvy. Když se nestihne načíst během nahrávání, čeká se na něj nejvýš 200 ms a pak platí poslední
-známé; hračka, kterou proces ještě nezná, čeká nejvýš 3 s od `audio_start`. Když vybraný hlas nebo
+zařízení, takže změna platí od další promluvy; stejně čte i společné nastavení. Když se nestihne
+načíst během nahrávání, čeká se na něj nejvýš 200 ms a pak platí poslední známé; hračka, kterou proces ještě nezná, čeká nejvýš 3 s od `audio_start`. Když vybraný hlas nebo
 model hlasu selže, hračka odpoví výchozím.

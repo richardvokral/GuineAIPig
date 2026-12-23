@@ -1,8 +1,17 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { CLOSE_CODES, createToken, type BackendStatus } from '@guineaipig/protocol';
+import { MAX_AHEAD_MS } from '../src/playout.js';
 import { ProviderError, sleep, type ChatTurn, type Providers } from '../src/providers/types.js';
 import type { RunningServer } from '../src/server.js';
-import { delay, start, testConfig, TestClient, TEST_SECRET } from './helpers.js';
+import {
+  delay,
+  settingsWith,
+  start,
+  testConfig,
+  TestClient,
+  TEST_SECRET,
+  ZUZKA,
+} from './helpers.js';
 
 let server: RunningServer | undefined;
 const clients: TestClient[] = [];
@@ -531,6 +540,34 @@ describe('exchange', () => {
     expect(await client.next('response_end')).toMatchObject({ reason: 'completed' });
   });
 
+  it('sends a long response only as fast as the toy can queue it', async () => {
+    const seconds = 22;
+    await setup(
+      {},
+      {},
+      {
+        chat: { name: 'chat', reply: () => Promise.resolve('Dlouhé vyprávění.') },
+        tts: {
+          name: 'fast',
+          async *synthesize() {
+            for (let i = 0; i < seconds; i++) yield new Int16Array(16_000);
+            await Promise.resolve();
+          },
+        },
+      },
+    );
+    const client = await ready();
+    client.utterance('long', 500);
+    await client.next('response_start');
+    await client.waitFor(() => client.binaryBytes() >= MAX_AHEAD_MS * 32);
+    await delay(300);
+    // Zařízení má místo na 32 s a přebytek zahodí.
+    expect(client.binaryBytes()).toBeLessThan(22_000 * 32);
+    const end = await client.next('response_end', 4_000);
+    expect(end).toMatchObject({ reason: 'completed', metrics: { responseAudioMs: 22_000 } });
+    expect(client.binaryBytes()).toBe(22_000 * 32);
+  });
+
   it('truncates responses longer than maxResponseMs', async () => {
     await setup({}, { maxResponseMs: 500 });
     const client = await ready();
@@ -798,10 +835,10 @@ describe('keep-alive and context', () => {
     expect(await client.next('response_end')).toMatchObject({ reason: 'error' });
   });
 
-  it('switches the persona on "já jsem babička" and tells the client to store it', async () => {
+  it('switches the persona on "já jsem Zuzka" and tells the client to store it', async () => {
     const personas: Array<string | undefined> = [];
     const histories: number[] = [];
-    const texts = ['Co máš rád?', 'Ahoj morče, já jsem babička.', 'Jak se máš?'];
+    const texts = ['Co máš rád?', 'Ahoj veverko, já jsem Zuzka.', 'Jak se máš?'];
     await setup(
       {},
       {},
@@ -810,24 +847,25 @@ describe('keep-alive and context', () => {
         chat: {
           name: 'chat',
           reply: ({ persona, history }) => {
-            personas.push(persona);
+            personas.push(persona?.id);
             histories.push(history.length);
             return Promise.resolve('Kvík!');
           },
         },
       },
+      { settings: await settingsWith(ZUZKA) },
     );
     const client = await ready({ id: 'gift-1' });
     client.utterance('p1', 800);
     expect((await client.next('response_start')).persona).toBeUndefined();
     await client.next('response_end');
     client.utterance('p2', 800);
-    expect((await client.next('response_start')).persona).toBe('babicka');
+    expect((await client.next('response_start')).persona).toBe('zuzka');
     await client.next('response_end');
     client.utterance('p3', 800);
     expect((await client.next('response_start')).persona).toBeUndefined();
     await client.next('response_end');
-    expect(personas).toEqual(['default', 'babicka', 'babicka']);
+    expect(personas).toEqual(['default', 'zuzka', 'zuzka']);
     // Změna osobnosti zahodí dosavadní kontext.
     expect(histories).toEqual([0, 0, 2]);
   });
@@ -841,19 +879,20 @@ describe('keep-alive and context', () => {
         chat: {
           name: 'chat',
           reply: ({ persona }) => {
-            personas.push(persona);
+            personas.push(persona?.id);
             return Promise.resolve('Kvík!');
           },
         },
       },
+      { settings: await settingsWith(ZUZKA) },
     );
-    const stored = await ready({ id: 'gift-2', persona: 'babicka' });
+    const stored = await ready({ id: 'gift-2', persona: 'zuzka' });
     stored.utterance('p1', 800);
     await stored.next('response_end');
     const unknown = await ready({ id: 'gift-3', persona: 'neznama' });
     unknown.utterance('p2', 800);
     await unknown.next('response_end');
-    expect(personas).toEqual(['babicka', 'default']);
+    expect(personas).toEqual(['zuzka', 'default']);
   });
 
   it('keeps short-term conversation context across reconnects of the same client', async () => {

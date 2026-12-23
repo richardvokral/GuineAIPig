@@ -1,6 +1,6 @@
 /**
  * HTTP rozhraní backendu vedle WebSocketu (PROTOCOL.md oddíl 9): `/healthz` pro kontrolu
- * dostupnosti, `/status`, `/firmware`, `/devices` a `/exchanges` pro administraci webu. Typy sdílí backend i web.
+ * dostupnosti, `/status`, `/firmware`, `/devices`, `/shared` a `/exchanges` pro administraci webu. Typy sdílí backend i web.
  */
 import type { Limits } from './constants.js';
 import type {
@@ -114,12 +114,8 @@ export interface DeviceSettings {
   label?: string;
   /** Jak se hračka jmenuje, když mluví. */
   name?: string;
-  /** Osobnost z `options.personas`. Bez ní platí ta z `hello.persona`. */
+  /** ID osobnosti (`PersonaDefinition`); chybějící nebo smazaná = výchozí. */
   persona?: string;
-  /** Vlastní popis osobnosti; platí jen s osobností `custom`. */
-  personality?: string;
-  /** S kým hračka mluví; platí jen s osobností `custom`. */
-  audience?: 'child' | 'adult';
   /** ID hlasu u poskytovatele TTS. */
   voice?: string;
   /** Tempo řeči 0,7 až 1,2. */
@@ -130,7 +126,56 @@ export interface DeviceSettings {
   sttModel?: string;
   llmModel?: string;
   ttsModel?: string;
+  /** Zrychlený režim LLM za vyšší cenu. */
+  fastMode?: boolean;
+  /** Jak dlouho LLM před odpovědí přemýšlí. */
+  reasoning?: Reasoning;
 }
+
+export const REASONING_LEVELS = ['none', 'low', 'medium'] as const;
+export type Reasoning = (typeof REASONING_LEVELS)[number];
+
+/** Osobnost společná všem hračkám. Hračka si ji vybírá v nastavení nebo hlasem. */
+export interface PersonaDefinition {
+  /** Formát `hello.persona`. */
+  id: string;
+  /** Název v administraci. */
+  label: string;
+  /** Slova, kterými se zapíná hlasem: „já jsem <slovo>“. */
+  triggers: string[];
+  /** Kdo hračka je, co ví a jak mluví. */
+  text: string;
+  /** S kým mluví; podle toho platí pevná obsahová pravidla. */
+  audience: 'child' | 'adult';
+  /** Nejdelší odpověď ve znacích. */
+  maxChars: number;
+}
+
+/** Nastavení společné všem hračkám. Chybějící pole = výchozí hodnota backendu. */
+export interface CommonSettings {
+  /** Společný základ, který dostane LLM u každé osobnosti. */
+  base?: string;
+  /** Výměn za den (UTC) dohromady. */
+  dailyExchangeLimit?: number;
+  /** Výměn za minutu na jednu hračku. */
+  maxExchangesPerMinute?: number;
+}
+
+/** `GET /shared` a odpověď na `POST /shared`: jen s tokenem `admin`. */
+export interface SharedStatus {
+  /** Jako u `FirmwareStatus`. */
+  storage: 'database' | 'memory';
+  /** Výchozí první. */
+  personas: PersonaDefinition[];
+  /** ID výchozí osobnosti: jde upravit, smazáním se vrátí původní text. */
+  defaultPersona: string;
+  common: CommonSettings;
+  defaults: Required<CommonSettings>;
+}
+
+/** Tělo `POST /shared`: právě jedna změna. */
+export type SharedUpdate =
+  { persona: PersonaDefinition } | { deletePersona: string } | { common: CommonSettings };
 
 export interface DeviceOption {
   id: string;
@@ -163,6 +208,8 @@ export interface DevicesStatus {
     voices: DeviceOption[];
     stations: DeviceOption[];
     models: { stt: ModelOptions; llm: ModelOptions; tts: ModelOptions };
+    /** Co platí bez volby. */
+    fastMode: boolean;
   };
   /** Seznam hlasů se nepodařilo načíst. */
   voicesError?: string;
@@ -190,6 +237,8 @@ export interface ExchangeRecord extends Metrics {
   utteranceMs: number;
   /** Použité modely, ID `poskytovatel:model`. */
   models: { stt: string; llm: string; tts: string };
+  /** Zrychlený režim LLM. */
+  fastMode?: boolean;
   /** ID hlasu, když ho má hračka nastavený. */
   voice?: string;
   /** Vybraný hlas nebo model hlasu selhal a mluvil výchozí; text chyby. */

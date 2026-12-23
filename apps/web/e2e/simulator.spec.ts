@@ -237,12 +237,12 @@ test('admin edits each toy separately and the settings survive a reload', async 
   const first = toy('atom-0000000000a1');
   await first.locator('summary').click();
   await first.getByLabel('Název v administraci').fill('Obývák');
-  await first.getByLabel('Osobnost', { exact: true }).selectOption({ label: 'Vlastní popis' });
-  await first.getByLabel('Popis osobnosti').fill('Jsi zvědavá veverka.');
   await first.getByLabel('Hlas', { exact: true }).selectOption({ label: 'MOCK hlas A' });
   await first.getByLabel('Tempo řeči').fill('1.1');
   await first.getByLabel('Výchozí rádio').selectOption('Beat');
   await first.getByLabel('Model odpovědí').selectOption('mock-llm');
+  await first.getByLabel('Zrychlený režim (fast mode)').selectOption('Ne');
+  await first.getByLabel('Přemýšlení modelu').selectOption('Krátké');
   await first.getByRole('button', { name: 'Uložit' }).click();
   await expect(first.getByRole('status')).toHaveText('Uloženo, platí od další věty.');
   // Název se objeví i u verzí firmwaru.
@@ -251,12 +251,66 @@ test('admin edits each toy separately and the settings survive a reload', async 
   await page.reload();
   await expect(first.locator('summary')).toContainText('Obývák');
   await first.locator('summary').click();
-  await expect(first.getByLabel('Popis osobnosti')).toHaveValue('Jsi zvědavá veverka.');
   await expect(first.getByLabel('Hlas', { exact: true })).toHaveValue('mock-a');
   await expect(first.getByLabel('Tempo řeči')).toHaveValue('1.1');
   await expect(first.getByLabel('Výchozí rádio')).toHaveValue('Beat');
   await expect(first.getByLabel('Model odpovědí')).toHaveValue('mock-llm');
+  await expect(first.getByLabel('Zrychlený režim (fast mode)')).toHaveValue('false');
+  await expect(first.getByLabel('Přemýšlení modelu')).toHaveValue('low');
   await expect(toy('atom-0000000000b2').locator('summary')).toContainText('Hračka bez názvu');
+});
+
+test('admin adds a persona for all toys, edits the common base and the limits', async ({
+  page,
+}) => {
+  await connectToy('atom-0000000000c3');
+  await page.goto('/admin');
+  const personas = page.getByTestId('personas');
+  const persona = (name: string) => personas.locator('details').filter({ hasText: name });
+  await expect(personas.locator('details').first()).toContainText('Secret Santy');
+  await personas.getByRole('button', { name: 'Přidat osobnost' }).click();
+  const added = persona('Nová osobnost');
+  await added.getByLabel('Název').fill('Zuzka');
+  await added.getByLabel('Jména pro přepnutí hlasem').fill('ahoj');
+  await added.getByLabel('Popis osobnosti').fill('Jsi zvědavá veverka.');
+  await added.getByLabel('Nejdelší odpověď (znaků)').fill('800');
+  await added.getByRole('button', { name: 'Uložit' }).click();
+  await expect(added.locator('.error-text')).toContainText('„ahoj“ nejde použít');
+  await added.getByLabel('Jména pro přepnutí hlasem').fill('Zuzka, Zuzana');
+  await added.getByRole('button', { name: 'Uložit' }).click();
+  const zuzka = persona('„já jsem Zuzka“ / „já jsem Zuzana“');
+  await expect(zuzka).toBeVisible();
+
+  // Hned jde vybrat u hračky.
+  const toy = page
+    .getByTestId('devices')
+    .locator('details')
+    .filter({ hasText: 'atom-0000000000c3' });
+  if ((await toy.getAttribute('open')) === null) await toy.locator('summary').click();
+  await toy.getByLabel('Osobnost', { exact: true }).selectOption({ label: 'Zuzka' });
+  await toy.getByRole('button', { name: 'Uložit' }).click();
+  await expect(toy.getByRole('status')).toBeVisible();
+
+  const base = persona('Společný základ');
+  await base.locator('summary').click();
+  await base.getByLabel('Text pro všechny osobnosti').fill('Máš ráda oříšky.');
+  await base.getByRole('button', { name: 'Uložit' }).click();
+  await expect(base.getByRole('status')).toBeVisible();
+  const limits = page.getByTestId('shared-limits');
+  await limits.getByLabel('Výměn za minutu').fill('30');
+  await limits.getByRole('button', { name: 'Uložit' }).click();
+  await expect(limits.getByRole('status')).toBeVisible();
+
+  await page.reload();
+  await expect(limits.getByLabel('Výměn za minutu')).toHaveValue('30');
+  await base.locator('summary').click();
+  await expect(base.getByLabel('Text pro všechny osobnosti')).toHaveValue('Máš ráda oříšky.');
+  await zuzka.locator('summary').click();
+  await expect(zuzka.getByLabel('Popis osobnosti')).toHaveValue('Jsi zvědavá veverka.');
+  await expect(zuzka.getByLabel('Nejdelší odpověď (znaků)')).toHaveValue('800');
+  await zuzka.getByRole('button', { name: 'Smazat' }).click();
+  await zuzka.getByRole('button', { name: 'Opravdu smazat' }).click();
+  await expect(zuzka).toHaveCount(0);
 });
 
 test('admin page shows daily usage and the simulator that connected', async ({ page }) => {

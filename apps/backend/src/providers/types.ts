@@ -1,4 +1,4 @@
-import type { ModelOptions, ServerMode } from '@guineaipig/protocol';
+import type { ModelOptions, PersonaDefinition, Reasoning, ServerMode } from '@guineaipig/protocol';
 
 /** Promluva ve formátu protokolu: PCM s16le mono. */
 export interface AudioInput {
@@ -34,20 +34,18 @@ export interface SpeechToText {
   transcribe(audio: AudioInput, options: CallOptions & { language: string }): Promise<string>;
 }
 
-export interface CustomPersona {
-  personality: string;
-  audience: 'child' | 'adult';
-}
-
 export interface ChatInput {
   history: readonly ChatTurn[];
   userText: string;
-  /** Osobnost morčete (PROTOCOL.md 4.5); bez ní výchozí. */
-  persona?: string | undefined;
-  /** Jméno konkrétní hračky; bez něj podle backendu. */
+  /** Osobnost hračky (PROTOCOL.md 4.5); bez ní výchozí. */
+  persona?: PersonaDefinition | undefined;
+  /** Společný základ osobností; bez něj vestavěný. */
+  base?: string | undefined;
+  /** Jméno konkrétní hračky; bez něj podle osobnosti. */
   name?: string | undefined;
-  /** Vlastní osobnost hračky z administrace; má přednost před `persona`. */
-  custom?: CustomPersona | undefined;
+  /** Zrychlený režim a přemýšlení; bez hodnot platí nastavení backendu. */
+  fastMode?: boolean | undefined;
+  reasoning?: Reasoning | undefined;
 }
 
 export interface ChatModel {

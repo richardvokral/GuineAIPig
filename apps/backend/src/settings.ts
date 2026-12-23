@@ -13,6 +13,28 @@ export interface SettingsStore {
   list(prefix: string): Promise<unknown[]>;
 }
 
+/**
+ * Čtení začíná s nahráváním, odpověď ho potřebuje až po přepisu. Databáze, která se probouzí
+ * déle, konverzaci nezdrží: platí poslední známé hodnoty.
+ */
+const LOAD_TIMEOUT_MS = 3_000;
+
+/** Výsledek čtení, nebo výjimka po `timeoutMs`. */
+export async function loadWithin<T>(reading: Promise<T>, timeoutMs = LOAD_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  reading.catch(() => undefined); // může selhat až po vypršení času
+  try {
+    return await Promise.race([
+      reading,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('timeout')), timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export class MemorySettings implements SettingsStore {
   readonly storage = 'memory';
   private readonly values = new Map<string, unknown>();

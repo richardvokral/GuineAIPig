@@ -6,20 +6,15 @@ import { z } from 'zod';
 import {
   IdSchema,
   PersonaSchema,
+  REASONING_LEVELS,
   type DeviceSettings,
   type FirmwareDevice,
 } from '@guineaipig/protocol';
 import type { Logger } from './logger.js';
-import { CUSTOM_PERSONA_ID, isPersona } from './providers/persona.js';
 import { stationByName } from './radio.js';
-import type { SettingsStore } from './settings.js';
+import { loadWithin, type SettingsStore } from './settings.js';
 
 const SETTINGS_PREFIX = 'toy.';
-/**
- * Čtení začíná s nahráváním, odpověď ho potřebuje až po přepisu. Databáze, která se probouzí
- * déle, konverzaci nezdrží: platí poslední známé hodnoty.
- */
-const LOAD_TIMEOUT_MS = 3_000;
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const modelId = z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/);
@@ -28,14 +23,14 @@ const FIELDS = {
   label: text(40),
   name: text(40),
   persona: PersonaSchema,
-  personality: text(1500),
-  audience: z.enum(['child', 'adult']),
   voice: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
   speed: z.number().min(0.7).max(1.2),
   station: text(64),
   sttModel: modelId,
   llmModel: modelId,
   ttsModel: modelId,
+  fastMode: z.boolean(),
+  reasoning: z.enum(REASONING_LEVELS),
 };
 
 const SettingsSchema = z.object(FIELDS).partial();
@@ -46,12 +41,6 @@ export const DeviceUpdateSchema = z.object({
   settings: z
     .strictObject(FIELDS)
     .partial()
-    .refine((s) => !s.persona || s.persona === CUSTOM_PERSONA_ID || isPersona(s.persona), {
-      message: 'unknown persona',
-    })
-    .refine((s) => s.persona !== CUSTOM_PERSONA_ID || s.personality !== undefined, {
-      message: 'custom persona needs a personality',
-    })
     .refine((s) => !s.station || stationByName(s.station) !== undefined, {
       message: 'unknown station',
     }),
@@ -80,6 +69,11 @@ export class DeviceService {
 
   constructor(private readonly options: DeviceServiceOptions) {}
 
+  /** Nastavení přežije restart, takže rozhoduje administrace, ne paměť hračky. */
+  get persistent(): boolean {
+    return this.options.settings.storage === 'database';
+  }
+
   /** Poslední nastavení, které tenhle proces načetl nebo uložil. */
   known(id: string): DeviceSettings | undefined {
     return this.cache.get(id);
@@ -87,27 +81,14 @@ export class DeviceService {
 
   /** Nastavení pro konverzaci. Nikdy neselže: bez databáze platí poslední známé, jinak výchozí. */
   async load(id: string): Promise<DeviceSettings> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const reading = this.read(id);
-    reading.catch(() => undefined); // může selhat až po vypršení času
     try {
-      return await Promise.race([
-        reading,
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error('timeout')),
-            this.options.loadTimeoutMs ?? LOAD_TIMEOUT_MS,
-          );
-        }),
-      ]);
+      return await loadWithin(this.read(id), this.options.loadTimeoutMs);
     } catch (error) {
       this.options.logger.warn('device_settings_unavailable', {
         clientId: id,
         error: String(error),
       });
       return this.known(id) ?? {};
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -133,7 +114,7 @@ export class DeviceService {
     await this.write(id, settings);
   }
 
-  /** „Já jsem babička“: volba platí, i když administrace předtím nastavila jinou osobnost. */
+  /** „Já jsem Zuzka“: volba platí, i když administrace předtím nastavila jinou osobnost. */
   async setPersona(id: string, persona: string): Promise<void> {
     await this.write(id, { ...(await this.read(id)), persona });
   }

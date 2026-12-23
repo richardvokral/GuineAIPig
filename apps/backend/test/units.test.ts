@@ -63,7 +63,11 @@ describe('reply in parts', () => {
 describe('RateLimiter', () => {
   it('allows max events per window per key', () => {
     let now = 0;
-    const limiter = new RateLimiter(2, 1000, () => now);
+    const limiter = new RateLimiter(
+      () => 2,
+      1000,
+      () => now,
+    );
     expect(limiter.tryConsume('a')).toBe(true);
     expect(limiter.tryConsume('a')).toBe(true);
     expect(limiter.tryConsume('a')).toBe(false);
@@ -76,7 +80,10 @@ describe('RateLimiter', () => {
 describe('DailyBudget', () => {
   it('resets at UTC midnight', () => {
     let now = Date.UTC(2026, 11, 6, 23, 59);
-    const budget = new DailyBudget(1, () => now);
+    const budget = new DailyBudget(
+      () => 1,
+      () => now,
+    );
     expect(budget.tryConsume()).toBe(true);
     expect(budget.tryConsume()).toBe(false);
     expect(budget.remaining).toBe(0);
@@ -122,10 +129,9 @@ describe('loadConfig', () => {
   });
 
   it('reads utterance and response limits within bounds', () => {
-    const config = loadConfig({ MAX_UTTERANCE_MS: '10000', MAX_RESPONSE_MS: '20000' });
-    expect(config.limits).toMatchObject({ maxUtteranceMs: 10_000, maxResponseMs: 20_000 });
+    const config = loadConfig({ MAX_UTTERANCE_MS: '10000' });
+    expect(config.limits).toMatchObject({ maxUtteranceMs: 10_000, maxResponseMs: 80_000 });
     expect(() => loadConfig({ MAX_UTTERANCE_MS: '120000' })).toThrow(ConfigError);
-    expect(() => loadConfig({ MAX_RESPONSE_MS: '1000' })).toThrow(ConfigError);
   });
 
   it('turns standby and renewal on by default only on Vercel', () => {

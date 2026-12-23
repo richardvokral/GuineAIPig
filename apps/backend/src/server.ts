@@ -26,11 +26,16 @@ import { FirmwareService, UnknownFirmwareError } from './firmware.js';
 import { ConversationStore } from './history.js';
 import { DailyBudget, RateLimiter } from './limits.js';
 import type { Logger } from './logger.js';
-import { CUSTOM_PERSONA_ID, PERSONAS } from './providers/persona.js';
 import type { Providers } from './providers/types.js';
 import { STATIONS } from './radio.js';
 import { Session, type Transport } from './session.js';
 import { MemorySettings, PostgresSettings, type SettingsStore } from './settings.js';
+import {
+  InvalidPersonaError,
+  SharedService,
+  SharedUpdateSchema,
+  toCommonSettings,
+} from './shared.js';
 import { UsageStats } from './stats.js';
 import { SERVER_VERSION } from './version.js';
 
@@ -46,7 +51,16 @@ export interface RunningServer extends Backend {
   readonly port: number;
 }
 
-const ROUTES = ['ws', 'healthz', 'status', 'firmware', 'devices', 'exchanges', 'root'] as const;
+const ROUTES = [
+  'ws',
+  'healthz',
+  'status',
+  'firmware',
+  'devices',
+  'shared',
+  'exchanges',
+  'root',
+] as const;
 
 export type Route = (typeof ROUTES)[number] | undefined;
 
@@ -74,7 +88,8 @@ export interface ServerDeps {
   firmware?: FirmwareService;
 }
 
-const MAX_BODY_BYTES = 10_000;
+/** Popis osobnosti smí mít 5 000 znaků, s diakritikou až dvojnásobek bajtů. */
+const MAX_BODY_BYTES = 20_000;
 const VOICES_TIMEOUT_MS = 5_000;
 /** Kolik posledních výměn dostane administrace. */
 const EXCHANGES_LIMIT = 500;
@@ -122,7 +137,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown, headers = 
 }
 
 /**
- * `/status`, `/firmware`, `/devices` a `/exchanges` jen s tokenem `admin` (PROTOCOL.md 7 a 9). Bez tajemství
+ * `/status`, `/firmware`, `/devices`, `/shared` a `/exchanges` jen s tokenem `admin` (PROTOCOL.md 7 a 9). Bez tajemství
  * je autentizace vypnutá jako u WebSocketu (jen lokální mock; nasazený backend tajemství mít musí).
  */
 export async function authorizeAdmin(
@@ -145,8 +160,6 @@ function rejectUpgrade(socket: Duplex, status: number, text: string): void {
 export function createBackend({ config, providers, logger, ...deps }: ServerDeps): Backend {
   const sessions = new Set<Session>();
   const history = new ConversationStore(config.historyTtlMs, config.historyMaxTurns);
-  const rateLimiter = new RateLimiter(config.limits.maxExchangesPerMinute, 60_000);
-  const dailyBudget = new DailyBudget(config.dailyExchangeLimit);
   const stats = new UsageStats();
   const database = config.databaseUrl ? new Database(config.databaseUrl) : undefined;
   const settings =
@@ -154,6 +167,16 @@ export function createBackend({ config, providers, logger, ...deps }: ServerDeps
   const exchanges =
     deps.exchanges ?? (database ? new PostgresExchangeLog(database) : new MemoryExchangeLog());
   const firmware = deps.firmware ?? new FirmwareService({ settings });
+  const shared = new SharedService({
+    settings,
+    logger,
+    limits: {
+      dailyExchangeLimit: config.dailyExchangeLimit,
+      maxExchangesPerMinute: config.limits.maxExchangesPerMinute,
+    },
+  });
+  const rateLimiter = new RateLimiter(() => shared.values.maxExchangesPerMinute, 60_000);
+  const dailyBudget = new DailyBudget(() => shared.values.dailyExchangeLimit);
   const devices = new DeviceService({ settings, seen: () => firmware.devices(), logger });
   const startedAt = Date.now();
   const uptimeS = () => Math.round((Date.now() - startedAt) / 1000);
@@ -195,8 +218,9 @@ export function createBackend({ config, providers, logger, ...deps }: ServerDeps
   }
 
   async function devicesStatus(): Promise<DevicesStatus> {
-    const [list, voices] = await Promise.all([
+    const [list, { personas }, voices] = await Promise.all([
       devices.list(),
+      shared.status(),
       Promise.resolve(
         providers.tts.voices?.({ signal: AbortSignal.timeout(VOICES_TIMEOUT_MS) }) ?? [],
       ).then(
@@ -216,16 +240,14 @@ export function createBackend({ config, providers, logger, ...deps }: ServerDeps
         settings: values,
       })),
       options: {
-        personas: [
-          ...Object.entries(PERSONAS).map(([id, { label }]) => ({ id, label })),
-          { id: CUSTOM_PERSONA_ID, label: 'Vlastní popis' },
-        ],
+        personas: personas.map(({ id, label }) => ({ id, label })),
         voices: voices.found.map(({ id, name, temporary }) => ({
           id,
           label: temporary ? `${name} (dočasný)` : name,
         })),
         stations: STATIONS.map(({ name }) => ({ id: name, label: name })),
         models: providers.models.options,
+        fastMode: config.ai.llm.fastMode,
       },
       ...(voices.error !== undefined ? { voicesError: voices.error } : {}),
     };
@@ -260,7 +282,7 @@ export function createBackend({ config, providers, logger, ...deps }: ServerDeps
       sendJson(res, 404, { error: error.message });
       return;
     }
-    // Jen názvy polí: vlastní popis může být osobní.
+    // Jen názvy polí: jména hraček můžou být osobní.
     logger.info('device_settings_saved', {
       clientId: body.data.id,
       fields: Object.keys(body.data.settings),
@@ -268,14 +290,36 @@ export function createBackend({ config, providers, logger, ...deps }: ServerDeps
     sendJson(res, 200, await devicesStatus());
   }
 
-  function handleStatus(res: ServerResponse): void {
+  async function handleSharedUpdate(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = SharedUpdateSchema.safeParse(await readJson(req));
+    if (!body.success) {
+      sendJson(res, 400, { error: z.prettifyError(body.error).slice(0, 500) });
+      return;
+    }
+    const update = body.data;
+    try {
+      if ('persona' in update) await shared.savePersona(update.persona);
+      else if ('deletePersona' in update) await shared.deletePersona(update.deletePersona);
+      else await shared.saveCommon(toCommonSettings(update.common));
+    } catch (error) {
+      if (!(error instanceof InvalidPersonaError)) throw error;
+      sendJson(res, 400, { error: error.message });
+      return;
+    }
+    logger.info('shared_settings_saved', { change: Object.keys(update)[0] });
+    sendJson(res, 200, await shared.status());
+  }
+
+  async function handleStatus(res: ServerResponse): Promise<void> {
+    await shared.load(); // limity změněné v administraci
+    const { dailyExchangeLimit, maxExchangesPerMinute } = shared.values;
     const body: BackendStatus = {
       mode: providers.mode,
       version: SERVER_VERSION,
       uptimeS: uptimeS(),
       authRequired: config.tokenSecret !== undefined,
-      limits: { ...config.limits },
-      dailyExchangeLimit: config.dailyExchangeLimit,
+      limits: { ...config.limits, maxExchangesPerMinute },
+      dailyExchangeLimit,
       connection: { ...config.connection },
       providers: { stt: providers.stt.name, llm: providers.chat.name, tts: providers.tts.name },
       ...stats.snapshot(dailyBudget.usedToday),
@@ -311,6 +355,14 @@ export function createBackend({ config, providers, logger, ...deps }: ServerDeps
     }
     if (req.method === 'GET' && route === 'devices') {
       admin(req, res, async () => sendJson(res, 200, await devicesStatus()));
+      return;
+    }
+    if (req.method === 'GET' && route === 'shared') {
+      admin(req, res, async () => sendJson(res, 200, await shared.status()));
+      return;
+    }
+    if (req.method === 'POST' && route === 'shared') {
+      admin(req, res, () => handleSharedUpdate(req, res));
       return;
     }
     if (req.method === 'GET' && route === 'exchanges') {
@@ -364,11 +416,11 @@ export function createBackend({ config, providers, logger, ...deps }: ServerDeps
       logger,
       logTranscripts: config.logTranscripts,
       replyStreaming: config.ai.replyStreaming,
-      replyMaxChars: config.ai.replyMaxChars,
       stats,
       connection: config.connection,
       firmware,
       devices,
+      shared,
       exchanges,
     });
     sessions.add(session);

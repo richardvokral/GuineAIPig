@@ -12,7 +12,13 @@ import {
 } from '@guineaipig/protocol';
 import type { AiConfig } from '../config.js';
 import { pcmFromBody, readJson, send, sseFromBody, type Fetch } from './http.js';
-import { FALLBACK_REPLY, finalizeReply, systemPrompt, truncateAtSentence } from './persona.js';
+import {
+  DEFAULT_PERSONA,
+  FALLBACK_REPLY,
+  finalizeReply,
+  systemPrompt,
+  truncateAtSentence,
+} from './persona.js';
 import {
   ProviderError,
   type AudioInput,
@@ -80,39 +86,43 @@ interface ResponsesOutput {
   }>;
 }
 
+/** Tokeny navíc pro modely, které přemýšlejí, aby zbylo i na odpověď. */
+const REASONING_TOKENS = 1_100;
+
 export class OpenAiChatModel implements ChatModel {
   readonly name: string;
 
   constructor(
     private readonly apiKey: string,
-    private readonly llm: AiConfig['llm'],
-    private readonly persona: AiConfig['persona'],
-    private readonly maxChars: number,
+    private readonly llm: AiConfig['llm'] & {
+      /** Model neumí odpovídat bez přemýšlení (`none` odmítne). */
+      alwaysReasons?: boolean | undefined;
+    },
     private readonly fetchImpl: Fetch = fetch,
   ) {
     this.name = `openai:${llm.model}`;
   }
 
   private request(input: ChatInput, options: CallOptions, stream: boolean): Promise<Response> {
+    const { persona = DEFAULT_PERSONA } = input;
+    const wanted = input.reasoning ?? this.llm.reasoningEffort;
+    const effort = wanted === 'none' && this.llm.alwaysReasons ? 'low' : wanted;
+    const thinks = effort !== 'none' && effort !== 'omit';
     const body: Record<string, unknown> = {
       model: this.llm.model,
-      instructions: systemPrompt({
-        name: input.name ?? this.persona.name,
-        personality: this.persona.personality,
-        persona: input.persona,
-        custom: input.custom,
-        maxChars: this.maxChars,
-      }),
+      instructions: systemPrompt(input),
       input: [
         ...input.history.map((turn) => ({ role: turn.role, content: turn.text })),
         { role: 'user', content: input.userText },
       ],
-      max_output_tokens: this.llm.maxOutputTokens,
+      // Česky vychází přes dva znaky na token; přemýšlení se počítá do stejného limitu.
+      max_output_tokens:
+        Math.max(this.llm.maxOutputTokens, persona.maxChars) + (thinks ? REASONING_TOKENS : 0),
       // Bez ukládání odpovědí u OpenAI (výchozí `store: true` je drží 30 dní).
       store: false,
     };
-    if (this.llm.reasoningEffort !== 'omit') body.reasoning = { effort: this.llm.reasoningEffort };
-    if (this.llm.fastMode) body.service_tier = 'fast';
+    if (effort !== 'omit') body.reasoning = { effort };
+    if (input.fastMode ?? this.llm.fastMode) body.service_tier = 'fast';
     if (stream) body.stream = true;
     return send(this.fetchImpl, this.name, 'llm_failed', `${OPENAI_API}/v1/responses`, {
       method: 'POST',
@@ -159,7 +169,8 @@ export class OpenAiChatModel implements ChatModel {
   async reply(input: ChatInput, options: CallOptions): Promise<string> {
     const res = await this.request(input, options, false);
     const json = await readJson<ResponsesOutput>(res, this.name, 'llm_failed');
-    return finalizeReply(this.extract(json), this.maxChars) || FALLBACK_REPLY;
+    const { maxChars } = input.persona ?? DEFAULT_PERSONA;
+    return finalizeReply(this.extract(json), maxChars) || FALLBACK_REPLY;
   }
 
   private extract(json: ResponsesOutput): string {
@@ -197,8 +208,7 @@ export interface OpenAiTtsOptions {
 
 /** Pokyn pro hlas (jen modely gpt-*-tts; tts-1 ho nebere). */
 export const OPENAI_VOICE_INSTRUCTIONS =
-  'Mluv česky s přirozenou českou výslovností. Hlas je vlídné, veselé a roztomilé morče, ' +
-  'které si povídá s dítětem.';
+  'Mluv česky s přirozenou českou výslovností. Hlas patří vlídné a veselé plyšové veverce.';
 
 export class OpenAiTextToSpeech implements TextToSpeech {
   readonly name: string;

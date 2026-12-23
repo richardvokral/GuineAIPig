@@ -20,8 +20,8 @@ export const STT_MODELS: readonly SttModel[] = [
 export interface LlmModel {
   model: string;
   label: string;
-  /** Jen když model neumí výchozí `LLM_REASONING_EFFORT`. */
-  reasoning?: Pick<AiConfig['llm'], 'reasoningEffort' | 'maxOutputTokens'>;
+  /** Přemýšlení nejde vypnout (`none` model odmítne), nejméně `low`. */
+  alwaysReasons?: boolean;
 }
 
 export const LLM_MODELS: readonly LlmModel[] = [
@@ -30,8 +30,7 @@ export const LLM_MODELS: readonly LlmModel[] = [
   {
     model: 'gpt-6.2-sol',
     label: 'GPT-6.2 Sol (nejchytřejší, asi o 0,3 s pomalejší, 20× dražší)',
-    // Uvažování vypnout nejde; tokeny navíc, aby zbylo i na odpověď.
-    reasoning: { reasoningEffort: 'low', maxOutputTokens: 1500 },
+    alwaysReasons: true,
   },
 ];
 

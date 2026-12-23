@@ -36,15 +36,20 @@ import type { DailyBudget, RateLimiter } from './limits.js';
 import type { Logger } from './logger.js';
 import { Playout } from './playout.js';
 import {
-  CUSTOM_PERSONA_ID,
   DEFAULT_PERSONA_ID,
   FALLBACK_REPLY,
   detectPersona,
   finalizeReply,
-  isPersona,
 } from './providers/persona.js';
-import { ProviderError, type ChatInput, type Pipeline, type Providers } from './providers/types.js';
+import {
+  ProviderError,
+  sleep,
+  type ChatInput,
+  type Pipeline,
+  type Providers,
+} from './providers/types.js';
 import { firstSegmentEnd, prefetch } from './reply-stream.js';
+import type { SharedService } from './shared.js';
 import { SERVER_VERSION } from './version.js';
 
 /** Minimální rozhraní spojení, aby šla relace testovat i bez skutečného WebSocketu. */
@@ -65,8 +70,8 @@ export interface SessionDeps {
   logTranscripts: boolean;
   /** Odpověď po částech (PROTOCOL.md 4.6); bez něj celá odpověď najednou. */
   replyStreaming?: boolean;
-  /** Nejdelší odpověď ve znacích při odpovědi po částech. */
-  replyMaxChars?: number;
+  /** Osobnosti a nastavení společné všem hračkám. */
+  shared: SharedService;
   /** Přehled spotřeby pro `/status`; bez něj se nic nepočítá. */
   stats?: UsageStats;
   /** Úsporný režim a obnova spojení; bez něj vypnuto. */
@@ -96,9 +101,9 @@ interface Exchange {
   command?: boolean;
   /** Osobnost zvolená touto výměnou; pošle se v `response_start`. */
   persona?: string;
-  /** Nastavení hračky z administrace; načítá se už během nahrávání. */
-  loading: Promise<DeviceSettings>;
-  /** Totéž načtené; do té doby výchozí hodnoty. */
+  /** Čtení nastavení z databáze; běží už během nahrávání. */
+  loading: Promise<unknown>;
+  /** Nastavení hračky z administrace; do načtení výchozí hodnoty. */
   settings: DeviceSettings;
   /** Jak dlouho se na nastavení čekalo. */
   settingsMs: number;
@@ -112,17 +117,15 @@ interface Exchange {
   sentBytes: number;
 }
 
-/** Výchozí limit délky odpovědi ve znacích (stejný jako REPLY_MAX_CHARS). */
-const DEFAULT_REPLY_MAX_CHARS = 400;
 /** Na kratší zbytek odpovědi se druhá syntéza nespouští. */
 const MIN_REST_CHARS = 20;
 
 /**
  * O kolik smí databáze zdržet odpověď, když neodpověděla už během nahrávání. Pak platí poslední
- * známé nastavení hračky.
+ * známé nastavení.
  */
 const SETTINGS_GRACE_MS = 200;
-/** Hračka, kterou tenhle proces ještě nezná; čtení samo skončí dřív (`DeviceService.load`). */
+/** Dokud tenhle proces nastavení nezná; čtení samo skončí dřív (`loadWithin`). */
 const FIRST_SETTINGS_WAIT_MS = 5_000;
 
 /** Jedna WebSocket relace: hello → welcome → konverzační výměny. Viz PROTOCOL.md. */
@@ -134,7 +137,7 @@ export class Session {
   /** Klient umí `play_radio` (PROTOCOL.md 4.8). */
   private canPlayRadio = false;
   /** Osobnost z `hello` nebo zvolená hlasem (PROTOCOL.md 4.5); administrace má přednost. */
-  private persona = DEFAULT_PERSONA_ID;
+  private persona: string | undefined;
   private exchange: Exchange | undefined;
   private unexpectedAudioReported = false;
   private lastActivity: number;
@@ -283,7 +286,7 @@ export class Session {
     this.clientId = hello.client.id;
     this.clientKind = hello.client.kind;
     this.canPlayRadio = hello.capabilities?.includes('radio') ?? false;
-    if (hello.persona !== undefined && isPersona(hello.persona)) this.persona = hello.persona;
+    this.persona = hello.persona;
     this.send({
       type: 'welcome',
       protocol: PROTOCOL_VERSION,
@@ -299,10 +302,9 @@ export class Session {
     this.deps.stats?.clientConnected(hello.client.id, hello.client.kind, hello.client.version);
     this.log('info', 'session_ready', {
       clientVersion: hello.client.version,
-      persona: this.persona,
     });
+    void this.loadSettings(); // než hračka domluví, bude známé
     if (hello.client.kind === 'device') {
-      void this.deps.devices?.load(this.clientId); // než hračka domluví, bude známé
       void this.offerFirmware(hello);
     }
   }
@@ -380,7 +382,7 @@ export class Session {
       timer: undefined,
       audioEndAt: 0,
       ended: false,
-      loading: Promise.resolve({}),
+      loading: Promise.resolve(),
       settings: {},
       settingsMs: 0,
       pipeline: this.deps.providers,
@@ -403,9 +405,7 @@ export class Session {
       this.fail(ex, 'daily_limit_reached', 'daily exchange limit reached');
       return;
     }
-    if (this.clientKind === 'device' && this.deps.devices) {
-      ex.loading = this.deps.devices.load(this.clientId);
-    }
+    ex.loading = this.loadSettings();
     this.armTimer(ex, this.deps.limits.audioIdleTimeoutMs, 'no audio received in time');
   }
 
@@ -517,9 +517,8 @@ export class Session {
         return;
       }
 
-      const known = this.deps.devices?.known(this.clientId) !== undefined;
       const graceLeft = Math.max(0, SETTINGS_GRACE_MS - ex.settingsMs);
-      await this.applySettings(ex, known ? graceLeft : FIRST_SETTINGS_WAIT_MS);
+      await this.applySettings(ex, this.settingsKnown ? graceLeft : FIRST_SETTINGS_WAIT_MS);
       if (ex.ended) return;
 
       const radio = detectRadio(userText, stationByName(ex.settings.station));
@@ -528,30 +527,38 @@ export class Session {
         return;
       }
 
-      // „Já jsem babička“: přepnout osobnost; odpoví už nová a klient si ji uloží.
-      // Vlastní osobnost z administrace se hlasem nepřepíná, náhodná věta by ji zahodila.
-      const custom = ex.settings.persona === CUSTOM_PERSONA_ID;
-      let persona = ex.settings.persona ?? this.persona;
-      const selected = custom ? undefined : detectPersona(userText);
+      // „Já jsem Zuzka“: přepnout osobnost; odpoví už nová a klient si ji uloží.
+      const { shared } = this.deps;
+      let persona = shared.persona(this.personaId(ex));
+      const selected = detectPersona(userText, shared.personas, persona.id === DEFAULT_PERSONA_ID);
       if (selected !== undefined) {
-        if (selected !== persona) history.clear(this.clientId);
-        persona = this.persona = ex.persona = selected;
-        this.log('info', 'persona_selected', { exchangeId: ex.id, persona });
+        if (selected !== persona.id) history.clear(this.clientId);
+        persona = shared.persona(selected);
+        this.persona = ex.persona = selected;
+        this.log('info', 'persona_selected', { exchangeId: ex.id });
         void this.savePersona(selected);
       }
 
-      const { name, personality, audience = 'adult' } = ex.settings;
+      const { name, fastMode, reasoning } = ex.settings;
       const input: ChatInput = {
         history: history.get(this.clientId),
         userText,
         persona,
+        base: shared.values.base,
         ...(name !== undefined ? { name } : {}),
-        ...(custom && personality !== undefined ? { custom: { personality, audience } } : {}),
+        ...(fastMode !== undefined ? { fastMode } : {}),
+        ...(reasoning !== undefined ? { reasoning } : {}),
       };
       const { chat } = ex.pipeline;
       const fullText =
         this.deps.replyStreaming && chat.replyStream
-          ? await this.respondInParts(ex, input, metrics, chat.replyStream(input, { signal }))
+          ? await this.respondInParts(
+              ex,
+              input,
+              persona.maxChars,
+              metrics,
+              chat.replyStream(input, { signal }),
+            )
           : await this.respondAtOnce(ex, input, metrics);
       if (ex.ended) return;
       metrics.responseAudioMs = audioBytesToMs(ex.sentBytes);
@@ -584,21 +591,46 @@ export class Session {
     }
   }
 
-  /** Převezme nastavení hračky, pokud se do `maxWaitMs` načte; jinak poslední známé. */
+  /** Společné nastavení a nastavení této hračky; simulátor vlastní nemá. */
+  private loadSettings(): Promise<unknown> {
+    const { devices, shared } = this.deps;
+    return Promise.all([
+      shared.load(),
+      this.clientKind === 'device' ? devices?.load(this.clientId) : undefined,
+    ]);
+  }
+
+  private get settingsKnown(): boolean {
+    const { devices, shared } = this.deps;
+    if (this.clientKind !== 'device' || !devices) return shared.known;
+    return shared.known && devices.known(this.clientId) !== undefined;
+  }
+
+  /**
+   * Která osobnost odpovídá. S databází rozhoduje administrace; osobnost, kterou si pamatuje
+   * klient, platí jen pro simulátor a backend bez databáze.
+   */
+  private personaId(ex: Exchange): string | undefined {
+    const { devices } = this.deps;
+    const inAdmin = this.clientKind === 'device' && devices?.persistent && this.settingsKnown;
+    return ex.settings.persona ?? (inAdmin ? undefined : this.persona);
+  }
+
+  /** Převezme nastavení, pokud se do `maxWaitMs` načte; jinak poslední známé. */
   private async applySettings(ex: Exchange, maxWaitMs: number): Promise<void> {
     const { devices, providers } = this.deps;
-    if (this.clientKind !== 'device' || !devices) return;
     const startedAt = this.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const loaded = await Promise.race([
+    await Promise.race([
       ex.loading,
-      new Promise<undefined>((resolve) => {
-        timer = setTimeout(() => resolve(undefined), maxWaitMs);
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, maxWaitMs);
       }),
     ]);
     clearTimeout(timer);
     ex.settingsMs += this.now() - startedAt;
-    ex.settings = loaded ?? devices.known(this.clientId) ?? {};
+    if (this.clientKind !== 'device' || !devices) return;
+    ex.settings = devices.known(this.clientId) ?? {};
     const { sttModel: stt, llmModel: llm, ttsModel: tts } = ex.settings;
     if (stt ?? llm ?? tts) ex.pipeline = providers.models.pick({ stt, llm, tts });
   }
@@ -677,7 +709,7 @@ export class Session {
     if (ex.ended) return undefined;
     this.remember(input.userText, reply);
     this.startResponse(ex, reply);
-    await this.speak(ex, reply, this.synthesize(ex, reply), metrics, this.now());
+    await this.speak(ex, reply, prefetch(this.synthesize(ex, reply)), metrics, this.now());
     return undefined;
   }
 
@@ -688,10 +720,10 @@ export class Session {
   private async respondInParts(
     ex: Exchange,
     input: ChatInput,
+    maxChars: number,
     metrics: Metrics,
     deltas: AsyncIterable<string>,
   ): Promise<string | undefined> {
-    const maxChars = this.deps.replyMaxChars ?? DEFAULT_REPLY_MAX_CHARS;
     const t = this.now();
     let raw = '';
     let first: { text: string; rawEnd: number; speaking: Promise<void> } | undefined;
@@ -780,6 +812,11 @@ export class Session {
       this.armTimer(ex, this.deps.limits.processingTimeoutMs, 'speech synthesis stalled');
       for await (const pcm of audio) {
         if (ex.ended) return;
+        const waitMs = ex.playout.waitMs();
+        if (waitMs > 0) {
+          clearTimeout(ex.timer);
+          await sleep(waitMs, ex.abort.signal);
+        }
         this.armTimer(ex, this.deps.limits.processingTimeoutMs, 'speech synthesis stalled');
         metrics.ttsMs ??= this.now() - startedAt;
         let bytes: Uint8Array = pcm16ToBytes(pcm);
@@ -882,6 +919,7 @@ export class Session {
       ...(ex.command ? { command: true } : {}),
       utteranceMs: audioBytesToMs(ex.bytes),
       models: { stt: pipeline.stt.name, llm: pipeline.chat.name, tts: pipeline.tts.name },
+      ...(settings.fastMode !== undefined ? { fastMode: settings.fastMode } : {}),
       ...(settings.voice !== undefined ? { voice: settings.voice } : {}),
       ...(ex.voiceError !== undefined ? { voiceError: ex.voiceError } : {}),
       settingsMs: ex.settingsMs,

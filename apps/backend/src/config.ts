@@ -21,6 +21,9 @@ const optionalText = (max: number) =>
     z.string().trim().max(max).optional(),
   );
 
+/** Pojistka; délku odpovědi určuje osobnost ve znacích (nejvýš 1000, asi 70 ms na znak). */
+const MAX_RESPONSE_MS = 80_000;
+
 const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(0).max(65535).default(8787),
   HOST: z.string().default('0.0.0.0'),
@@ -48,12 +51,6 @@ const EnvSchema = z.object({
     .min(3_000)
     .max(30_000)
     .default(DEFAULT_LIMITS.maxUtteranceMs),
-  MAX_RESPONSE_MS: z.coerce
-    .number()
-    .int()
-    .min(5_000)
-    .max(60_000)
-    .default(DEFAULT_LIMITS.maxResponseMs),
   MAX_EXCHANGES_PER_MINUTE: z.coerce
     .number()
     .int()
@@ -82,14 +79,11 @@ const EnvSchema = z.object({
     .enum(['true', 'false', '1', '0', ''])
     .optional()
     .transform((v) => v !== 'false' && v !== '0'),
-  REPLY_MAX_CHARS: z.coerce.number().int().min(50).max(2000).default(400),
   // Odpověď po částech (PROTOCOL.md 4.6). `false` = původní chování: celá odpověď najednou.
   REPLY_STREAMING: z
     .enum(['true', 'false', '1', '0', ''])
     .optional()
     .transform((v) => v !== 'false' && v !== '0'),
-  PIG_NAME: optionalText(40),
-  PERSONA: optionalText(1500),
   OPENAI_API_KEY: optionalText(500),
   ELEVENLABS_API_KEY: optionalText(500),
   // Neon Postgres pro trvalé nastavení (PRD 3.6). Bez ní jen v paměti procesu.
@@ -150,11 +144,8 @@ export interface AiConfig {
     fastMode: boolean;
   };
   tts: { provider: TtsProvider; model: string; voice: string; speed?: number };
-  /** Nejdelší odpověď ve znacích (zobrazí se i přečte stejná). */
-  replyMaxChars: number;
   /** První větu odpovědi poslat do TTS hned, zbytek za ní (PROTOCOL.md 4.6). */
   replyStreaming: boolean;
-  persona: { name: string | undefined; personality: string | undefined };
   keys: { openai: string | undefined; elevenlabs: string | undefined };
 }
 
@@ -238,9 +229,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       voice: e.TTS_VOICE ?? DEFAULT_VOICES[e.TTS_PROVIDER],
       ...(e.TTS_SPEED !== undefined ? { speed: e.TTS_SPEED } : {}),
     },
-    replyMaxChars: e.REPLY_MAX_CHARS,
     replyStreaming: e.REPLY_STREAMING,
-    persona: { name: e.PIG_NAME, personality: e.PERSONA },
     keys: { openai: e.OPENAI_API_KEY, elevenlabs: e.ELEVENLABS_API_KEY },
   };
   if (e.AI_MODE === 'live') checkLiveAi(ai);
@@ -255,7 +244,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     limits: {
       ...DEFAULT_LIMITS,
       maxUtteranceMs: e.MAX_UTTERANCE_MS,
-      maxResponseMs: e.MAX_RESPONSE_MS,
+      maxResponseMs: MAX_RESPONSE_MS,
       maxExchangesPerMinute: e.MAX_EXCHANGES_PER_MINUTE,
     },
     logLevel: e.LOG_LEVEL,

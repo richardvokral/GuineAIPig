@@ -1,5 +1,6 @@
 import type { ModelOptions } from '@guineaipig/protocol';
 import type { Config } from '../config.js';
+import { MAX_REPLY_CHARS } from '../shared.js';
 import { ElevenLabsSpeechToText, ElevenLabsTextToSpeech } from './elevenlabs.js';
 import type { Fetch } from './http.js';
 import { createMockProviders } from './mock.js';
@@ -46,9 +47,14 @@ export function createProviders(config: Config, fetchImpl: Fetch = fetch): Provi
       ? new ElevenLabsSpeechToText(key(provider), model, fetchImpl)
       : new OpenAiSpeechToText(key(provider), model, fetchImpl);
   const makeChat = (llm: Config['ai']['llm']): ChatModel =>
-    new OpenAiChatModel(key('openai'), llm, ai.persona, ai.replyMaxChars, fetchImpl);
+    new OpenAiChatModel(
+      key('openai'),
+      { ...llm, alwaysReasons: LLM_MODELS.find((m) => m.model === llm.model)?.alwaysReasons },
+      fetchImpl,
+    );
   const makeTts = (model: string): TextToSpeech => {
-    const options = { model, voice: ai.tts.voice, maxChars: ai.replyMaxChars, speed: ai.tts.speed };
+    const { voice, speed } = ai.tts;
+    const options = { model, voice, speed, maxChars: MAX_REPLY_CHARS };
     return ai.tts.provider === 'elevenlabs'
       ? new ElevenLabsTextToSpeech(key('elevenlabs'), options, fetchImpl)
       : new OpenAiTextToSpeech(key('openai'), options, fetchImpl);
@@ -63,8 +69,8 @@ export function createProviders(config: Config, fetchImpl: Fetch = fetch): Provi
     if (ai.keys[provider]) sttChoices.add(label, makeStt({ provider, model }));
   }
   const llmChoices = new Choices(chat);
-  for (const { model, label, reasoning } of LLM_MODELS) {
-    llmChoices.add(label, makeChat({ ...ai.llm, model, ...reasoning }));
+  for (const { model, label } of LLM_MODELS) {
+    llmChoices.add(label, makeChat({ ...ai.llm, model }));
   }
   const ttsChoices = new Choices(tts);
   if (ai.tts.provider === 'elevenlabs') {
