@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { verifyToken } from '@guineaipig/protocol';
-import { decideAccess } from '../lib/access';
+import { decideAccess, isPublicPath } from '../lib/access';
 import { checkBasicAuth, constantTimeEqual } from '../lib/basic-auth';
 import {
   DEFAULT_SETTINGS,
@@ -131,6 +131,15 @@ describe('decideAccess', () => {
     expect(decideAccess(env, null)).toMatchObject({ allow: false, status: 401, challenge: true });
     expect(decideAccess(env, auth('spatne'))).toMatchObject({ allow: false, status: 401 });
     expect(decideAccess(env, auth('heslo'))).toEqual({ allow: true });
+  });
+});
+
+describe('isPublicPath', () => {
+  it('opens only the squirrel guide', () => {
+    expect(isPublicPath('/veverka')).toBe(true);
+    for (const path of ['/', '/admin', '/simulator', '/api/token', '/veverka/admin', '/veverka2']) {
+      expect(isPublicPath(path)).toBe(false);
+    }
   });
 });
 

@@ -785,3 +785,79 @@ main {
 .speed-recent summary {
   cursor: pointer;
 }
+
+/* ---------- veřejný návod /veverka ---------- */
+
+.guide {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.guide-hero {
+  text-align: center;
+  margin-bottom: 24px;
+}
+
+.guide-hero h1 {
+  margin: 0;
+}
+
+.guide-hero p {
+  margin: 4px 0 16px;
+}
+
+.guide-squirrel {
+  font-size: 5rem;
+  line-height: 1.2;
+}
+
+.guide-hero nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.guide-hero nav a {
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  text-decoration: none;
+}
+
+.guide .card h2 {
+  font-size: 1.35rem;
+}
+
+.guide ol,
+.guide ul {
+  padding-left: 1.4rem;
+}
+
+.guide-phrases > div {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.guide-phrases dt {
+  font-weight: 600;
+}
+
+.guide-phrases dd {
+  margin: 0;
+}
+
+.guide details {
+  border-top: 1px solid var(--border);
+}
+
+.guide summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 12px 0;
+}
+
+.guide details p {
+  margin-top: 0;
+}

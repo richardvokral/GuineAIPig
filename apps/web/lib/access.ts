@@ -3,6 +3,13 @@ import { checkBasicAuth } from './basic-auth';
 export type AccessDecision =
   { allow: true } | { allow: false; status: 401 | 503; body: string; challenge: boolean };
 
+/** Stránky bez hesla: jen návod pro toho, kdo hračku dostal. Přesná shoda, nic pod nimi. */
+const PUBLIC_PATHS: ReadonlySet<string> = new Set(['/veverka', '/veverka/']);
+
+export function isPublicPath(pathname: string): boolean {
+  return PUBLIC_PATHS.has(pathname);
+}
+
 /**
  * Kdo smí na web (simulátor, administrace, /api/token).
  * - S WEB_ACCESS_PASSWORD: HTTP Basic Auth, uživatelské jméno libovolné.

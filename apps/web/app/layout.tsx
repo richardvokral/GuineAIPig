@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { SiteHeader } from '@/components/SiteHeader';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -13,15 +13,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="cs">
       <body>
-        <header className="site-header">
-          <Link href="/" className="brand">
-            🐹 AI morče
-          </Link>
-          <nav>
-            <Link href="/simulator">Simulátor</Link>
-            <Link href="/admin">Administrace</Link>
-          </nav>
-        </header>
+        <SiteHeader />
         <main>{children}</main>
       </body>
     </html>

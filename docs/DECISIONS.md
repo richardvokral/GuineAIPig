@@ -2,6 +2,15 @@
 
 Nové záznamy přidávej nahoru. Formát: datum, rozhodnutí, důvod, případně zdroj.
 
+## 24. 12. 2026 — Veřejný návod `/veverka`
+
+Richard: veřejná stránka se základním návodem, jak s veverkou mluvit a nastavit novou Wi-Fi.
+
+| Rozhodnutí | Důvod |
+| --- | --- |
+| Bez hesla je jen přesná adresa `/veverka`, zbytek webu zůstává za `WEB_ACCESS_PASSWORD` | Hesla chrání placenou AI a administraci. Nová stránka se sama veřejnou nestane. |
+| Stránka je statická, bez odkazů na chráněné stránky, bez hesel, jmen a adresy backendu | Přednačtení chráněného odkazu by vyvolalo přihlašovací okno. Heslo `setup_pass` má každý kus vlastní a předává se s hračkou. |
+
 ## 23. 12. 2026 — Osobnosti veverek a nastavení v administraci
 
 Richard: v administraci má jít zvolit zrychlený režim a vůbec všechno; šest nových osobností pro

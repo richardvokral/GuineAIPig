@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { decideAccess } from '@/lib/access';
+import { decideAccess, isPublicPath } from '@/lib/access';
 
-/** Celý web je za heslem (viz lib/access.ts). */
+/** Web je za heslem kromě veřejného návodu (viz lib/access.ts). */
 export function proxy(request: NextRequest) {
+  if (isPublicPath(request.nextUrl.pathname)) return NextResponse.next();
   const decision = decideAccess(process.env, request.headers.get('authorization'));
   if (decision.allow) return NextResponse.next();
   const headers: Record<string, string> = { 'Cache-Control': 'no-store' };

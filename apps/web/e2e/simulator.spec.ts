@@ -335,3 +335,10 @@ test('simulator settings survive a reload', async ({ page }) => {
   await page.reload();
   await expect(page.getByTestId('volume')).toHaveValue('40');
 });
+
+test('the public squirrel guide has no links to protected pages', async ({ page }) => {
+  await page.goto('/veverka');
+  await expect(page.getByRole('heading', { name: 'Jak na veverku' })).toBeVisible();
+  await expect(page.getByText('Morce-XXXX').first()).toBeVisible();
+  await expect(page.locator('a[href^="/"]')).toHaveCount(0);
+});

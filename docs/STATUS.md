@@ -1,6 +1,6 @@
 # Stav projektu
 
-**Poslední aktualizace:** 23. 12. 2026  
+**Poslední aktualizace:** 24. 12. 2026  
 **Aktuální fáze:** 3 — Firmware v cloudu **hotová** (CI build a artefakty). **Fáze 4 začala:** firmware na desce startuje, tlačítko a lokální zvuk fungují. Fáze 2 hotová v simulátoru. **Fáze 1 hotová:** nasazeno na Vercelu, simulátor se skutečným mikrofonem a skutečnou AI (`AI_MODE=live`) funguje (ověřil Richard). Fáze 4+ potřebují desku. **Wake-up slovo „Ahoj morče“:** první model microWakeWord natrénovaný jen na syntetických hlasech, změřený a připravený k testu na PC; skutečnými hlasy ani na desce neověřený.
 
 ## Hotovo
@@ -416,6 +416,14 @@ firmwaru):**
 - Hlasitost, citlivost mikrofonu, délka ticha a wake-up slovo z webu pořád čekají na firmware 0.4.0
   (neschválený). Hračka se dál budí slovem „Ahoj morče“.
 
+**Veřejný návod `/veverka` (24. 12. 2026):** stránka webu bez hesla pro toho, kdo hračku dostal: jak
+s ní mluvit, tlačítko, nová Wi-Fi přes hotspot, řešení potíží. Ostatní stránky a `/api/*` jsou dál
+za heslem (`isPublicPath` v `apps/web/lib/access.ts`). Návod píše „Ahoj morče“ a `Morce-XXXX`;
+po změně wake-up slova nebo názvu hotspotu ho upravit. Ověřeno testy a místním buildem s heslem;
+podle návodu na skutečné hračce nikdo nepostupoval.
+
+**Návrh (neschválený):** nahrávání vzorků „ahoj“ přímo hračkou pro doladění wake-up slova.
+
 ## Historie
 
 | Datum | Co se stalo |
@@ -457,3 +465,4 @@ firmwaru):**
 | 23. 12. 2026 | Zásoba zvuku proti trhání hlasu, modely pro každou hračku a sledování rychlosti v databázi, protokol 1.11.0. |
 | 23. 12. 2026 | Kratší vymýšlení odpovědi: zrychlený režim OpenAI a krátká první věta. |
 | 23. 12. 2026 | Osobnosti veverek a společné nastavení v administraci, zrychlený režim po hračkách, protokol 1.12.0. |
+| 24. 12. 2026 | Veřejný návod k veverce na `/veverka` (bez hesla). |
