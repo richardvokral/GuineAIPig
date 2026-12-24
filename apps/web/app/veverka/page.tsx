@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 const PHRASES = [
-  ['Povídání', '„Ahoj morče!“ … píp … „Co máš nejradši k jídlu?“'],
+  ['Povídání', '„Ahoj!“ … píp … „Co máš nejradši k jídlu?“'],
   ['Představení', '„Já jsem Jana.“ Když tě zná, začne si s tebou povídat po tvém.'],
   ['Zpátky na začátek', '„Změň osobnost.“'],
   ['Rádio', '„Pusť rádio Beat.“ „Pusť Radiožurnál.“ „Jaká rádia umíš?“'],
@@ -43,8 +43,7 @@ export default function SquirrelGuide() {
             pískne ještě dvakrát.
           </li>
           <li>
-            Řekni <strong>„Ahoj morče“</strong> (ano, i když je to veverka), nebo krátce stiskni
-            tlačítko.
+            Řekni <strong>„Ahoj“</strong>, nebo krátce stiskni tlačítko.
           </li>
           <li>
             Počkej na <strong>pípnutí</strong> a pak mluv. Když asi vteřinu mlčíš, začne odpovídat.
@@ -128,10 +127,17 @@ export default function SquirrelGuide() {
       <section className="card prose" id="potize">
         <h2>Když něco nejde</h2>
         <details>
-          <summary>Nereaguje na „Ahoj morče“</summary>
+          <summary>Nereaguje na „Ahoj“</summary>
           <p>
-            Řekni to zblízka, zřetelně a bez pauzy. Když hraje rádio nebo mluví, neposlouchá.
-            Vždycky jde použít tlačítko.
+            Řekni to zblízka, zřetelně a chvíli počkej na pípnutí. Když hraje rádio nebo mluví,
+            neposlouchá. Vždycky jde použít tlačítko.
+          </p>
+        </details>
+        <details>
+          <summary>Ozve se, i když na ni nikdo nemluví</summary>
+          <p>
+            Slyšela „ahoj“, které patřilo někomu jinému, nebo podobné slovo. Zastav ji tlačítkem,
+            nebo pět vteřin mlč a přestane poslouchat sama.
           </p>
         </details>
         <details>

@@ -418,7 +418,7 @@ firmwaru):**
 
 **Veřejný návod `/veverka` (24. 12. 2026):** stránka webu bez hesla pro toho, kdo hračku dostal: jak
 s ní mluvit, tlačítko, nová Wi-Fi přes hotspot, řešení potíží. Ostatní stránky a `/api/*` jsou dál
-za heslem (`isPublicPath` v `apps/web/lib/access.ts`). Návod píše „Ahoj morče“ a `Morce-XXXX`;
+za heslem (`isPublicPath` v `apps/web/lib/access.ts`). Návod píše „Ahoj“ (Richard, 24. 12. 2026: hračka se budí na „Ahoj“, `wake_word=ahoj`; výchozí ve firmwaru je dál „Ahoj morče“, každý další kus se musí přepnout) a `Morce-XXXX`;
 po změně wake-up slova nebo názvu hotspotu ho upravit. Ověřeno testy a místním buildem s heslem;
 podle návodu na skutečné hračce nikdo nepostupoval.
 
